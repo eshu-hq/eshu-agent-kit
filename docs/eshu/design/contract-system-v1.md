@@ -5,7 +5,7 @@ Status: proposed design, epic tracked on GitHub (`type:epic`,
 Audience: maintainers and implementing agents.
 Companion contributor summary:
 [Contract System Contributor Summary](../contract-system-contributor-summary.md).
-Background analysis: [Architecture Review 2026-07](https://github.com/eshu-hq/eshu/blob/main/docs/internal/architecture-review-2026-07.md).
+Background analysis: Architecture Review 2026-07 (historical; purged from `eshu-hq/eshu` in PR #11688).
 
 ## 1. Problem
 
