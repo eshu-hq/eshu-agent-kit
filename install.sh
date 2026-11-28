@@ -33,14 +33,30 @@ link_dir() {
 }
 
 link_files() {
-	local pattern="$1" dest="$2" mode="${3:-link}"
+	local pattern="$1" dest="$2" mode="${3:-link}" f base out tmp
 	mkdir -p "$dest"
 	for f in $pattern; do
 		[ -f "$f" ] || continue
+		if [ ! -r "$f" ] || [ ! -s "$f" ]; then
+			echo "error: refusing to install from empty or unreadable file: $f" >&2
+			return 1
+		fi
+		base="$(basename "$f")"
+		out="$dest/$base"
+		if [ ! -L "$out" ] && [ "$f" -ef "$out" ]; then
+			echo "error: refusing to overwrite kit source file in place: $f" >&2
+			return 1
+		fi
 		if [ "$mode" = copy ]; then
-			rm -f "$dest/$(basename "$f")" && cp "$f" "$dest/$(basename "$f")" # rm first: cp would write through an old symlink into the kit source
+			tmp="$(mktemp "$dest/.install-XXXXXX")" || return 1
+			if ! cp -p "$f" "$tmp" || [ ! -s "$tmp" ]; then
+				rm -f "$tmp"
+				echo "error: failed to copy kit file: $f" >&2
+				return 1
+			fi
+			mv -f "$tmp" "$out" # atomic rename replaces any old symlink without touching its target
 		else
-			ln -sfn "$f" "$dest/$(basename "$f")"
+			ln -sfn "$f" "$out"
 		fi
 	done
 }
@@ -130,12 +146,12 @@ ask_model() {
 
 # Rewrite the model line of one agent file into the global directory.
 write_agent_file() {
-	local src="$1" dest="$2" model="$3"
-	# Never write an empty or model-less agent file: an empty source (or
-	# a broken checkout) must fail loudly instead of installing 0-byte
-	# agents, and an empty model would write a blank `model:` line.
-	if [ ! -s "$src" ]; then
-		echo "error: refusing to install from empty agent file: $src" >&2
+	local src="$1" dest="$2" model="$3" base out tmp
+	# Never write an empty or model-less agent file: an empty or unreadable
+	# source (or a broken checkout) must fail loudly instead of installing
+	# 0-byte agents, and an empty model would write a blank `model:` line.
+	if [ ! -r "$src" ] || [ ! -s "$src" ]; then
+		echo "error: refusing to install from empty or unreadable agent file: $src" >&2
 		return 1
 	fi
 	if [ -z "$model" ]; then
@@ -143,11 +159,30 @@ write_agent_file() {
 		return 1
 	fi
 	mkdir -p "$dest"
-	awk -v m="$model" '
+	base="$(basename "$src")"
+	out="$dest/$base"
+	if [ ! -L "$out" ] && [ "$src" -ef "$out" ]; then
+		echo "error: refusing to overwrite kit source file in place: $src" >&2
+		return 1
+	fi
+	# Write to a sibling temp file and rename into place so an existing
+	# symlink at $out (e.g. from older kit installs that symlinked global
+	# agents into $KIT_DIR) is replaced atomically instead of truncated
+	# through the symlink into $src, and a failed write never leaves a
+	# 0-byte agent behind.
+	tmp="$(mktemp "$dest/.agent-XXXXXX")" || return 1
+	if ! KIT_AGENT_MODEL="$model" awk '
+	BEGIN { m = ENVIRON["KIT_AGENT_MODEL"] }
 	!done && /^model = / { printf "model = \"%s\"\n", m; done=1; next }
 	!done && /^model: /  { printf "model: %s\n", m;      done=1; next }
 	{ print }
-	' "$src" >"$dest/$(basename "$src")"
+	' "$src" >"$tmp" || [ ! -s "$tmp" ]; then
+		rm -f "$tmp"
+		echo "error: failed to write non-empty agent file from: $src" >&2
+		return 1
+	fi
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$out"
 }
 
 install_agents_for() {
@@ -184,9 +219,25 @@ install_agents_global() {
 # that did not stamp it left the launcher resolving to this kit instead of
 # the consuming repo -- the exact bug the launcher fix addressed.
 stamp_version_pin() {
-	local target="$1"
+	local target="$1" src="$KIT_DIR/VERSION" out tmp
+	if [ ! -r "$src" ] || [ ! -s "$src" ]; then
+		echo "error: refusing to stamp empty or unreadable VERSION: $src" >&2
+		return 1
+	fi
 	mkdir -p "$target"
-	cat "$KIT_DIR/VERSION" >"$target/.agent-kit-version"
+	out="$target/.agent-kit-version"
+	if [ ! -L "$out" ] && [ "$src" -ef "$out" ]; then
+		echo "error: refusing to overwrite kit VERSION in place: $src" >&2
+		return 1
+	fi
+	tmp="$(mktemp "$target/.agent-kit-version-XXXXXX")" || return 1
+	if ! cat "$src" >"$tmp" || [ ! -s "$tmp" ]; then
+		rm -f "$tmp"
+		echo "error: failed to write version pin: $out" >&2
+		return 1
+	fi
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$out"
 }
 
 install_agents_repo() {
