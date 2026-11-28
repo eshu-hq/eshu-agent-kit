@@ -155,5 +155,41 @@ fi
 [ ! -e "${work}/ux-out2" ] &&
 	ok "refused model leaves nothing behind" || no "refused model leaves nothing behind"
 
+# 10. Upgrading over a symlinked agent file pointing at the kit source must
+# replace the symlink atomically without truncating the source to 0 bytes.
+mkdir -p "${work}/ux-sym-out"
+ln -sfn "${work}/ok-src.md" "${work}/ux-sym-out/ok-src.md"
+if write_agent_file "${work}/ok-src.md" "${work}/ux-sym-out" "new-model" 2>/dev/null &&
+	[ ! -L "${work}/ux-sym-out/ok-src.md" ] &&
+	[ -s "${work}/ux-sym-out/ok-src.md" ] &&
+	grep -q '^model: new-model$' "${work}/ux-sym-out/ok-src.md" &&
+	grep -q '^model: real-model$' "${work}/ok-src.md"; then
+	ok "symlinked agent destination is replaced without truncating source"
+else
+	no "symlinked agent destination is replaced without truncating source"
+fi
+
+# 11. Unreadable agent source fails loudly and leaves no 0-byte file behind.
+cp "${work}/ok-src.md" "${work}/unreadable-src.md"
+chmod 000 "${work}/unreadable-src.md"
+if write_agent_file "${work}/unreadable-src.md" "${work}/ux-out3" "new-model" 2>/dev/null; then
+	no "unreadable agent source is refused"
+else
+	ok "unreadable agent source is refused"
+fi
+chmod 644 "${work}/unreadable-src.md"
+[ ! -e "${work}/ux-out3/unreadable-src.md" ] &&
+	ok "refused unreadable source leaves no 0-byte file" || no "refused unreadable source leaves no 0-byte file"
+
+# 12. Destination directory symlinked to the source directory is refused
+# instead of overwriting the kit source in place.
+ln -sfn "${work}" "${work}/ux-same-dir"
+if write_agent_file "${work}/ok-src.md" "${work}/ux-same-dir" "new-model" 2>/dev/null; then
+	no "in-place overwrite through dir symlink is refused"
+else
+	grep -q '^model: real-model$' "${work}/ok-src.md" &&
+		ok "in-place overwrite through dir symlink is refused" || no "in-place overwrite through dir symlink is refused"
+fi
+
 printf '\ninstall-ux mirror: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
