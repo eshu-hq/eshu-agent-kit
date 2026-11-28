@@ -155,5 +155,22 @@ for _ in $(seq 1 "$role_count"); do agy_answers="${agy_answers}pro\n"; done
 # shellcheck disable=SC2059  # \n separators are the point here.
 printf "$agy_answers" | HOME="$home10" "$kit/install.sh" --agents --global agy >/dev/null
 grep -q '^model: pro$' "$home10/.gemini/config/agents/scan-eshu.md"
+# Rerunning with EOF preserves the previously configured per-agent model.
+HOME="$home10" "$kit/install.sh" --agents --global agy </dev/null >/dev/null
+grep -q '^model: pro$' "$home10/.gemini/config/agents/scan-eshu.md"
+
+# 12. Auto-detection: when harness home dirs exist, bare --global installs only
+# detected harnesses; --all installs every harness.
+home11="$work/home11"
+mkdir -p "$home11/.claude" "$home11/.codex"
+HOME="$home11" "$kit/install.sh" --global </dev/null >/dev/null 2>&1
+[ -e "$home11/.claude/skills" ]
+[ -e "$home11/.codex/skills" ]
+[ ! -e "$home11/.cursor/skills" ]
+[ ! -e "$home11/.config/muse/agents" ]
+[ ! -e "$home11/.gemini/config/skills" ]
+HOME="$home11" "$kit/install.sh" --global --all </dev/null >/dev/null 2>&1
+[ -e "$home11/.cursor/skills" ]
+[ -e "$home11/.gemini/config/skills" ]
 
 echo 'global harness selection passed'

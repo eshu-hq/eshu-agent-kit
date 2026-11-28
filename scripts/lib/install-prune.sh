@@ -56,12 +56,22 @@ prune_resolve() {
 # ever removes unmarked user files, real directories, or links pointing
 # outside the kit.
 prune_owns_entry() {
-	local e="$1" resolved content kit_real
+	local e="$1" resolved content kit_real vdir vdir_real
 	if [ -L "$e" ]; then
 		resolved="$(prune_resolve "$e")"
 		kit_real="$(cd "$KIT_DIR" 2>/dev/null && pwd -P)"
+		vdir="${ESHU_AGENT_KIT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/eshu-agent-kit}/versions"
+		vdir_real=""
+		[ -d "$vdir" ] && vdir_real="$(cd "$vdir" 2>/dev/null && pwd -P)"
 		case "$resolved" in
-		"$KIT_DIR"/* | "$kit_real"/*) return 0 ;;
+		"$KIT_DIR"/* | "$kit_real"/* | "$vdir"/*) return 0 ;;
+		esac
+		if [ -n "$vdir_real" ]; then
+			case "$resolved" in
+			"$vdir_real"/*) return 0 ;;
+			esac
+		fi
+		case "$resolved" in
 		?*) return 1 ;;
 		esac
 		case "$(readlink "$e")" in

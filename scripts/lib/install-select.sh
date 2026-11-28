@@ -8,10 +8,30 @@
 DEFAULT_REPO_PART_ORDER="skills agents hooks rules"
 DEFAULT_GLOBAL_PART_ORDER="skills agents hooks"
 
+# detect_harnesses -- populate DETECTED_HARNESSES with harnesses whose home
+# directory already exists under $HOME / XDG paths.
+detect_harnesses() {
+	DETECTED_HARNESSES=()
+	[ -d "$HOME/.claude" ] && DETECTED_HARNESSES+=(claude)
+	[ -d "$HOME/.codex" ] && DETECTED_HARNESSES+=(codex)
+	if [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" ] || [ -d "${XDG_DATA_HOME:-$HOME/.local/share}/opencode" ]; then
+		DETECTED_HARNESSES+=(opencode)
+	fi
+	if [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/muse" ] || [ -d "$HOME/.agents" ]; then
+		DETECTED_HARNESSES+=(muse)
+	fi
+	[ -d "$HOME/.cursor" ] && DETECTED_HARNESSES+=(cursor)
+	if [ -d "$HOME/.gemini/config" ] || [ -d "$HOME/.gemini/antigravity-cli" ]; then
+		DETECTED_HARNESSES+=(agy)
+	fi
+	return 0
+}
+
 print_install_help() {
 	cat <<'HELP'
-Usage: ./install.sh [PARTS...] [--repo DIR [--aliases FILE] | --global [HARNESS...]]
-       ./install.sh --pick [--repo DIR | --global [HARNESS...]]
+Usage: ./install.sh [PARTS...] [--repo DIR [--aliases FILE] | --global [HARNESS...|--all]]
+       ./install.sh --pick [--repo DIR | --global [HARNESS...|--all]]
+       ./install.sh --doctor [--repo DIR]
        ./install.sh --uninstall ... (see --uninstall usage)
        ./install.sh (-h|--help)
 
@@ -24,20 +44,34 @@ Parts (pick any; repeatable; order does not matter):
 
 Scopes:
   --repo DIR           install into one repo checkout (stamps the kit pin)
-  --global [HARNESS]   install machine-wide; one or more of
-                       claude codex opencode muse cursor agy, or all (default)
+  --global [HARNESS]   install machine-wide; auto-detects installed harnesses
+                       when omitted (falls back to all when none are detected).
+                       Pass --all, all, or one or more of:
+                       claude codex opencode muse cursor agy
 
 With no PARTS the installer keeps its historical defaults: bare --repo
 installs skills, bare --global installs skills and agents. --rules only
 works with --repo. --hooks --global needs exactly one harness
 (muse|claude|opencode|agy). --uninstall stays exclusive and cannot be combined.
+Upgrading global agents preserves existing per-agent model choices.
 
-Flags:
-  --force      uninstall only: also remove kit alias wrappers
-  --no-prune   keep stale kit-owned artifacts instead of removing them
-               (may appear anywhere; uninstall ignores it)
+Versioned & diagnostic flags:
+  --version TAG        stage and install an immutable version into
+                       ~/.local/share/eshu-agent-kit/versions/<TAG>/
+                       (TAG: vX.Y.Z, latest, pin [reads DIR/.agent-kit-version], or main)
+  --stage              stage this local checkout into versions/<VERSION>/ first
+  --refresh            re-download/re-stage even if versions/<TAG>/ exists
+  --doctor             check installed harnesses, staged versions, 0-byte files,
+                       legacy agent symlinks, dangling links, and git identity
+  --all                select every harness for --global modes
+  --force              uninstall only: also remove kit alias wrappers
+  --no-prune           keep stale kit-owned artifacts instead of removing them
+                       (may appear anywhere; uninstall ignores it)
 
 Examples:
+  ./install.sh --version v0.2.0 --global             stage v0.2.0 and install detected harnesses
+  ./install.sh --version pin --repo ~/myrepo         install the version pinned in .agent-kit-version
+  ./install.sh --doctor --repo ~/myrepo              diagnose global + repo install health
   ./install.sh --agents --hooks --repo ~/myrepo      one call, two parts
   ./install.sh --agents --hooks --global muse        agents and hooks, one call
   ./install.sh --pick --repo ~/myrepo                choose parts interactively
@@ -153,6 +187,14 @@ install_parts_global() {
 	*" rules "*)
 		echo "error: --rules only works with --repo" >&2
 		return 1
+		;;
+	*" hooks "*)
+		# Global hooks are an explicit single-harness opt-in; never let
+		# auto-detection pick a harness when the caller named none.
+		[ "$#" -gt 0 ] || {
+			echo "usage: ./install.sh --hooks --global (muse|claude|opencode|agy)" >&2
+			return 1
+		}
 		;;
 	esac
 	resolve_harnesses "$@" || return 1

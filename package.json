@@ -1,0 +1,46 @@
+{
+  "name": "@eshu-hq/agent-kit",
+  "version": "0.2.0",
+  "description": "Shared agent kit of skills, subagent roles, hooks, and rules for eshu-hq repos across Claude Code, Codex, OpenCode, Antigravity (agy), Muse, and Cursor.",
+  "type": "module",
+  "license": "MIT",
+  "author": "eshu-hq <https://github.com/eshu-hq>",
+  "homepage": "https://github.com/eshu-hq/eshu-agent-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eshu-hq/eshu-agent-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/eshu-hq/eshu-agent-kit/issues"
+  },
+  "bin": {
+    "eshu-agent-kit": "bin/eshu-agent-kit.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    ".agy/",
+    ".claude/",
+    ".claude-plugin/",
+    ".codex/",
+    ".cursor/",
+    ".opencode/",
+    "agents/",
+    "bin/",
+    "hooks/",
+    "!hooks/tests/",
+    "plugins/",
+    "rules/",
+    "scripts/",
+    "!scripts/tests/",
+    "skills/",
+    "templates/",
+    "install.sh",
+    "VERSION",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "bash scripts/run-tests.sh"
+  }
+}
