@@ -182,8 +182,8 @@ fake_gh_bin="${work}/fake-gh"
 mkdir -p "${push_repo}" "${fake_gh_bin}"
 git init -q --bare "${bare_remote}"
 git -C "${push_repo}" init -q -b main
-git -C "${push_repo}" config user.email "test@example.com"
-git -C "${push_repo}" config user.name "Test"
+git -C "${push_repo}" config user.email "dev@eshu-hq.dev"
+git -C "${push_repo}" config user.name "Dev User"
 git -C "${push_repo}" remote add origin "${bare_remote}"
 printf 'a\n' >"${push_repo}/a.go"
 printf 'b\n' >"${push_repo}/b.go"
@@ -247,6 +247,66 @@ if [ "${p_ok_rc}" -eq 0 ]; then
 	ok "PreToolUse allows git push once commits touch the P1-cited file"
 else
 	no "PreToolUse allows git push once commits touch the P1-cited file (rc=${p_ok_rc})"
+fi
+
+# 8b. Pre-push placeholder git author guard blocks r <r@x>, host-only domains, and example.com; allows valid/noreply emails.
+auth_repo="${work}/auth-repo"
+auth_bare="${work}/auth-bare.git"
+mkdir -p "${auth_repo}"
+git init -q --bare "${auth_bare}"
+git -C "${auth_repo}" init -q -b main
+git -C "${auth_repo}" config user.name "Allen Sanabria"
+git -C "${auth_repo}" config user.email "asanabria6910@gmail.com"
+git -C "${auth_repo}" remote add origin "${auth_bare}"
+printf 'base\n' >"${auth_repo}/f.txt"
+git -C "${auth_repo}" add f.txt && git -C "${auth_repo}" commit -q -m "base"
+git -C "${auth_repo}" push -q -u origin main
+git -C "${auth_repo}" checkout -q -b feat/author-guard
+git -C "${auth_repo}" push -q -u origin feat/author-guard
+
+auth_payload='{"hook_event_name":"PreToolUse","tool_name":"bash","session_id":"'"${msid}"'","cwd":"'"${auth_repo}"'","tool_input":{"command":"git push origin feat/author-guard"}}'
+for bad_case in "r|r@x" "ubuntu|ubuntu@ip-10-0-1-5" "Test User|test@example.com"; do
+	bname="${bad_case%%|*}"
+	bemail="${bad_case#*|}"
+	git -C "${auth_repo}" reset -q --hard origin/feat/author-guard
+	printf '%s\n' "${bad_case}" >"${auth_repo}/f.txt"
+	git -C "${auth_repo}" -c user.name="${bname}" -c user.email="${bemail}" add f.txt
+	git -C "${auth_repo}" -c user.name="${bname}" -c user.email="${bemail}" commit -q -m "bad author"
+	set +e
+	auth_err="$(printf '%s' "${auth_payload}" | bash "${repo}/.muse/hooks/pr-watch-guard.sh" 2>&1)"
+	auth_rc=$?
+	set -e
+	if [ "${auth_rc}" -eq 2 ] && grep -q 'placeholder/invalid git identity' <<<"${auth_err}"; then
+		ok "PreToolUse blocks git push with placeholder author: ${bname} <${bemail}>"
+	else
+		no "PreToolUse blocks git push with placeholder author: ${bname} <${bemail}> (rc=${auth_rc})"
+	fi
+done
+
+# Explicit override allows the push.
+set +e
+printf '%s' "${auth_payload}" | KIT_GIT_AUTHOR_GUARD_OFF=1 bash "${repo}/.muse/hooks/pr-watch-guard.sh" 2>/dev/null
+ov_rc=$?
+set -e
+if [ "${ov_rc}" -eq 0 ]; then
+	ok "KIT_GIT_AUTHOR_GUARD_OFF=1 overrides placeholder author guard"
+else
+	no "KIT_GIT_AUTHOR_GUARD_OFF=1 overrides placeholder author guard (rc=${ov_rc})"
+fi
+
+# GitHub noreply email is accepted.
+git -C "${auth_repo}" reset -q --hard origin/feat/author-guard
+printf 'noreply\n' >"${auth_repo}/f.txt"
+git -C "${auth_repo}" -c user.name="Allen Sanabria" -c user.email="12345+allen@users.noreply.github.com" add f.txt
+git -C "${auth_repo}" -c user.name="Allen Sanabria" -c user.email="12345+allen@users.noreply.github.com" commit -q -m "good author"
+set +e
+printf '%s' "${auth_payload}" | bash "${repo}/.muse/hooks/pr-watch-guard.sh" 2>/dev/null
+nr_rc=$?
+set -e
+if [ "${nr_rc}" -eq 0 ]; then
+	ok "PreToolUse allows git push with GitHub noreply author"
+else
+	no "PreToolUse allows git push with GitHub noreply author (rc=${nr_rc})"
 fi
 
 # 9. Telemetry recorded across harnesses in skills-usage.jsonl.

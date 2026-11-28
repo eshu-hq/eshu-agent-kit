@@ -1,0 +1,175 @@
+# Release workflow for eshu-agent-kit: validates version parity, runs shell
+# and docs verification, packs a verified release tarball + npm tarball +
+# SHA256SUMS, smoke-tests both install paths in an isolated HOME, and publishes
+# a GitHub Release on SemVer tag pushes (`v*.*.*`).
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to validate/pack (e.g. v0.2.0; dry-run without publishing)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  SHELLCHECK_VERSION: v0.11.0
+  SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+  SHFMT_VERSION: v3.12.0
+  SHFMT_SHA256: d9fbb2a9c33d13f47e7618cf362a914d029d02a6df124064fff04fd688a745ea
+  RIPGREP_VERSION: 15.2.0
+  RIPGREP_SHA256: 33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v5.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+
+      - name: Verify version parity across tag, VERSION, package.json, and plugin.json
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          kit_ver="$(tr -d '[:space:]' < VERSION)"
+          pkg_ver="$(node -p "require('./package.json').version")"
+          plugin_ver="$(node -p "require('./.claude-plugin/plugin.json').version")"
+          if [ "${kit_ver}" != "v${pkg_ver}" ] || [ "${pkg_ver}" != "${plugin_ver}" ]; then
+            echo "version mismatch: VERSION=${kit_ver}, package.json=${pkg_ver}, plugin.json=${plugin_ver}" >&2
+            exit 1
+          fi
+          tag="${kit_ver}"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            tag="${INPUT_TAG}"
+          fi
+          if [ "${tag}" != "${kit_ver}" ]; then
+            echo "tag mismatch: tag=${tag} expected=${kit_ver}" >&2
+            exit 1
+          fi
+          printf 'RELEASE_TAG=%s\n' "${tag}" >> "${GITHUB_ENV}"
+          echo "version parity ok: ${tag}"
+
+      - name: Install shellcheck, shfmt, and ripgrep
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.local/bin"
+          curl -sL -o /tmp/shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION#v}.linux.x86_64.tar.xz"
+          printf '%s  /tmp/shellcheck.tar.xz\n' "${SHELLCHECK_SHA256}" | sha256sum -c -
+          tar -xf /tmp/shellcheck.tar.xz -C /tmp
+          mv "/tmp/shellcheck-v${SHELLCHECK_VERSION#v}/shellcheck" "${HOME}/.local/bin/shellcheck"
+          curl -sL -o /tmp/shfmt \
+            "https://github.com/mvdan/sh/releases/download/${SHFMT_VERSION}/shfmt_${SHFMT_VERSION}_linux_amd64"
+          printf '%s  /tmp/shfmt\n' "${SHFMT_SHA256}" | sha256sum -c -
+          chmod +x /tmp/shfmt
+          mv /tmp/shfmt "${HOME}/.local/bin/shfmt"
+          curl -sL -o /tmp/rg.tar.gz \
+            "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          printf '%s  /tmp/rg.tar.gz\n' "${RIPGREP_SHA256}" | sha256sum -c -
+          tar -xzf /tmp/rg.tar.gz -C /tmp
+          mv "/tmp/ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl/rg" "${HOME}/.local/bin/rg"
+          printf '%s\n' "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+
+      - name: Shell lint and full test suite
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(git ls-files '*.sh')
+          shellcheck --severity=error "${scripts[@]}"
+          test -z "$(shfmt --diff "${scripts[@]}")"
+          over="$(awk -v cap=500 'FNR>cap{print FILENAME":"FNR}' "${scripts[@]}")"
+          test -z "${over}" || { printf 'over the 500-line cap:\n%s\n' "${over}"; exit 1; }
+          bash scripts/run-tests.sh </dev/null
+          bash scripts/check-docs-stale.sh --all && test ! -s .eshu-doc-state/stale.jsonl
+          bash scripts/check-md-links.sh
+          bash scripts/layer-lint.sh
+
+      - name: Pack release tarball, npm tarball, checksums, and smoke-test both
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tgz_name="eshu-agent-kit-${RELEASE_TAG}.tar.gz"
+          stage_tmp="$(mktemp -d)"
+          trap 'rm -rf "${stage_tmp}"' EXIT
+          pkg_dir="${stage_tmp}/eshu-agent-kit-${RELEASE_TAG}"
+          mkdir -p "${pkg_dir}"
+          for item in .agy .claude .claude-plugin .codex .cursor .opencode agents bin hooks plugins rules scripts skills templates install.sh VERSION README.md package.json; do
+            if [ -e "${item}" ]; then
+              cp -Rp "${item}" "${pkg_dir}/${item}"
+            fi
+          done
+          rm -rf "${pkg_dir}/scripts/tests" "${pkg_dir}/hooks/tests"
+          tar -czf "dist/${tgz_name}" -C "${stage_tmp}" "eshu-agent-kit-${RELEASE_TAG}"
+
+          npm_tgz="$(npm pack --pack-destination dist | tail -n 1)"
+          (cd dist && sha256sum "${tgz_name}" "${npm_tgz}" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+          # Smoke-test 1: versioned tarball staging via install.sh --version + --doctor.
+          rel_root="${stage_tmp}/rel"
+          mkdir -p "${rel_root}/${RELEASE_TAG}"
+          cp "dist/${tgz_name}" dist/SHA256SUMS "${rel_root}/${RELEASE_TAG}/"
+          HOME="${stage_tmp}/home-tar" XDG_DATA_HOME="${stage_tmp}/xdg-tar" \
+            ESHU_AGENT_KIT_RELEASE_BASE="file://${rel_root}" \
+            bash ./install.sh --version "${RELEASE_TAG}" --global --all </dev/null
+          HOME="${stage_tmp}/home-tar" XDG_DATA_HOME="${stage_tmp}/xdg-tar" \
+            bash "${stage_tmp}/xdg-tar/eshu-agent-kit/current/install.sh" --doctor
+
+          # Smoke-test 2: npm tarball npx entrypoint stages runtime and passes doctor.
+          mkdir -p "${stage_tmp}/npm-unpack"
+          tar -xzf "dist/${npm_tgz}" -C "${stage_tmp}/npm-unpack"
+          HOME="${stage_tmp}/home-npm" XDG_DATA_HOME="${stage_tmp}/xdg-npm" \
+            node "${stage_tmp}/npm-unpack/package/bin/eshu-agent-kit.mjs" --version
+          HOME="${stage_tmp}/home-npm" XDG_DATA_HOME="${stage_tmp}/xdg-npm" \
+            node "${stage_tmp}/npm-unpack/package/bin/eshu-agent-kit.mjs" --global --all </dev/null
+          HOME="${stage_tmp}/home-npm" XDG_DATA_HOME="${stage_tmp}/xdg-npm" \
+            node "${stage_tmp}/npm-unpack/package/bin/eshu-agent-kit.mjs" doctor
+
+          printf 'TAR_PATH=dist/%s\n' "${tgz_name}" >> "${GITHUB_ENV}"
+          printf 'NPM_PATH=dist/%s\n' "${npm_tgz}" >> "${GITHUB_ENV}"
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          trap 'rm -f "${notes}"' EXIT
+          cat > "${notes}" <<EOF
+          ## Install ${RELEASE_TAG}
+
+          \`\`\`bash
+          # Universal curl installer (auto-detects installed harnesses, stages ~/.local/share/eshu-agent-kit/versions/${RELEASE_TAG})
+          curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/${RELEASE_TAG}/install.sh | bash -s -- --version ${RELEASE_TAG} --global
+
+          # Universal npx installer (Node >= 18)
+          npx -y github:eshu-hq/eshu-agent-kit#${RELEASE_TAG} --global
+
+          # Diagnose installation health
+          ~/.local/share/eshu-agent-kit/current/install.sh --doctor
+
+          # Claude Code Plugin Marketplace
+          # claude plugin marketplace add eshu-hq/eshu-agent-kit
+          # claude plugin install eshu-agent-kit@eshu-agent-kit
+          \`\`\`
+          EOF
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${TAR_PATH}" "${NPM_PATH}" dist/SHA256SUMS --clobber
+          else
+            gh release create "${RELEASE_TAG}" "${TAR_PATH}" "${NPM_PATH}" dist/SHA256SUMS \
+              --title "eshu-agent-kit ${RELEASE_TAG}" \
+              --generate-notes \
+              --notes-file "${notes}"
+          fi

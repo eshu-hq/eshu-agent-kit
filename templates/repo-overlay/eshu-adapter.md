@@ -127,7 +127,7 @@ where its process differs; the skill text never names Eshu paths directly.
 | `fill-in: verification details` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-verification-details.md § the custom lint plugins | `docs/eshu/agent-verification-details.md` |
 | `fill-in: timing proof rules` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/timing-proof-rules.md | `docs/eshu/timing-proof-rules.md` |
 | `fill-in: naming standard` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/naming.md | `docs/eshu/naming.md` |
-| `fill-in: restack rule` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/reducer-target-tree.md (Restack rule, the dirgate ledger trap) | `docs/eshu/design/reducer-target-tree.md` |
+| `fill-in: restack rule` | `docs/internal/design/reducer-target-tree.md` (Restack rule, the dirgate ledger trap; purged upstream in `eshu-hq/eshu#11688`, kept in kit mirror) | `docs/eshu/design/reducer-target-tree.md` |
 | `fill-in: contract system` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/contract-system-v1.md and https://github.com/eshu-hq/eshu/blob/main/docs/internal/contract-system-contributor-summary.md | `docs/eshu/design/contract-system-v1.md`, `docs/eshu/contract-system-contributor-summary.md` |
 | `fill-in: telemetry precedent` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/telemetry-discipline-precedent.md | `docs/eshu/telemetry-discipline-precedent.md` |
 | `fill-in: query engineering` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/query-engineering.md | `docs/eshu/query-engineering.md` |

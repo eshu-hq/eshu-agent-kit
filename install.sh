@@ -1,21 +1,77 @@
 #!/usr/bin/env bash
 # Install eshu-agent-kit skills, agents, hooks, and rules into a harness or a repo checkout.
 # Usage: ./install.sh --help for the full reference. Common forms:
-#   ./install.sh --global [harness...] | ./install.sh --repo /path/to/repo [--aliases manifest.tsv]
+#   ./install.sh --global [harness...|--all] | ./install.sh --repo /path/to/repo [--aliases manifest.tsv]
+#   ./install.sh --version v0.2.0 --global | ./install.sh --doctor [--repo /path/to/repo]
 #   ./install.sh --agents --hooks --repo /path/to/repo   (one call, several parts)
 #   ./install.sh --pick [--repo DIR | --global [harness...]]   (choose parts interactively)
-# Harness names for the global modes: claude, codex, opencode, muse, cursor, agy, or all.
-# No harness name means all. The global modes ask a model ID per agent; the
-# default is the kit value from agents/roles.json, so plain Enter keeps it.
-# Piped or empty stdin also keeps every default. Repo modes never prompt.
+# Harness names for the global modes: claude, codex, opencode, muse, cursor, agy, or all/--all.
+# When omitted, --global auto-detects installed harnesses (falling back to all if none exist).
+# Global agent upgrades preserve existing per-agent model choices; Enter or EOF keeps defaults.
 # Every mode prunes stale kit-owned artifacts it manages (printed per file);
 # pass --no-prune after the mode to keep them.
 set -euo pipefail
 
-KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="${1:-}"
+# Curl-pipe-bash bootstrap: when stdin was piped and sibling scripts/lib/ are
+# absent, fetch and verify the requested release (or latest) and stage it.
+_kit_cand=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+	_kit_cand="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+if [ -z "$_kit_cand" ] || [ ! -f "$_kit_cand/scripts/lib/install-version.sh" ]; then
+	_bs_ver="" _bs_next=0 _bs_args=()
+	_bs_repo="${ESHU_AGENT_KIT_REPO_URL:-https://github.com/eshu-hq/eshu-agent-kit.git}"
+	_bs_api="${ESHU_AGENT_KIT_RELEASES_API:-https://api.github.com/repos/eshu-hq/eshu-agent-kit/releases/latest}"
+	_bs_base="${ESHU_AGENT_KIT_RELEASE_BASE:-https://github.com/eshu-hq/eshu-agent-kit/releases/download}"
+	for _a in "$@"; do
+		if [ "$_bs_next" = 1 ]; then
+			_bs_ver="$_a"
+			_bs_next=0
+			continue
+		fi
+		case "$_a" in
+		--version) _bs_next=1 ;;
+		--version=*) _bs_ver="${_a#--version=}" ;;
+		*) _bs_args+=("$_a") ;;
+		esac
+	done
+	if [ -z "$_bs_ver" ] || [ "$_bs_ver" = latest ]; then
+		_bs_ver="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$_bs_api" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name",""))' 2>/dev/null || true)"
+		[ -n "$_bs_ver" ] || _bs_ver="$(git ls-remote --tags --refs "$_bs_repo" 'v*' 2>/dev/null | awk -F/ '{print $NF}' | sort -V | tail -n 1 || true)"
+		[ -n "$_bs_ver" ] || _bs_ver="main"
+	fi
+	case "$_bs_ver" in [0-9]*.[0-9]*) _bs_ver="v$_bs_ver" ;; esac
+	_bs_tmp="$(mktemp -d)"
+	_bs_tgz="eshu-agent-kit-${_bs_ver}.tar.gz"
+	if curl -fsSL "${_bs_base%/}/${_bs_ver}/${_bs_tgz}" -o "$_bs_tmp/$_bs_tgz" 2>/dev/null; then
+		curl -fsSL "${_bs_base%/}/${_bs_ver}/SHA256SUMS" -o "$_bs_tmp/SHA256SUMS" || {
+			rm -rf "$_bs_tmp"
+			echo "error: missing SHA256SUMS for $_bs_ver" >&2
+			exit 1
+		}
+		_bs_want="$(awk -v f="$_bs_tgz" '$2==f||$2=="*"f{print $1;exit}' "$_bs_tmp/SHA256SUMS")"
+		_bs_got="$({ sha256sum "$_bs_tmp/$_bs_tgz" 2>/dev/null || shasum -a 256 "$_bs_tmp/$_bs_tgz"; } | awk '{print $1}')"
+		[ -n "$_bs_want" ] && [ "$_bs_got" = "$_bs_want" ] || {
+			rm -rf "$_bs_tmp"
+			echo "error: checksum mismatch for $_bs_tgz" >&2
+			exit 1
+		}
+		tar -xzf "$_bs_tmp/$_bs_tgz" -C "$_bs_tmp"
+		_bs_dir="$(dirname "$(find "$_bs_tmp" -maxdepth 2 -name install.sh -print | head -n 1)")"
+	else
+		git clone --depth 1 --branch "$_bs_ver" --quiet "$_bs_repo" "$_bs_tmp/repo"
+		_bs_dir="$_bs_tmp/repo"
+	fi
+	_bs_rc=0
+	bash "$_bs_dir/install.sh" --stage ${_bs_args[@]+"${_bs_args[@]}"} </dev/null || _bs_rc=$?
+	rm -rf "$_bs_tmp"
+	exit "$_bs_rc"
+fi
+KIT_DIR="$_kit_cand"
+unset _kit_cand
 HARNESSES=(claude codex opencode muse cursor agy)
 selected=()
+DETECTED_HARNESSES=()
 
 link_dir() {
 	local src="$1" dest="$2"
@@ -66,7 +122,7 @@ resolve_harnesses() {
 	selected=()
 	for h in "$@"; do
 		case "$h" in
-		all | claude | codex | opencode | muse | cursor | agy) : ;;
+		all | --all | claude | codex | opencode | muse | cursor | agy) : ;;
 		*)
 			printf 'unknown harness: %s (choose: claude, codex, opencode, muse, cursor, agy, all)\n' "$h" >&2
 			return 1
@@ -74,11 +130,22 @@ resolve_harnesses() {
 		esac
 	done
 	if [ "$#" -eq 0 ]; then
-		selected=("${HARNESSES[@]}")
+		if [ "${KIT_RESOLVE_ALL_DEFAULT:-0}" = 1 ]; then
+			selected=("${HARNESSES[@]}")
+			return 0
+		fi
+		detect_harnesses
+		if [ "${#DETECTED_HARNESSES[@]}" -gt 0 ]; then
+			selected=("${DETECTED_HARNESSES[@]}")
+			printf 'detected harnesses: %s (pass all or --all for every harness)\n' "${selected[*]}" >&2
+		else
+			selected=("${HARNESSES[@]}")
+			printf 'no harnesses detected under %s; installing all: %s\n' "$HOME" "${selected[*]}" >&2
+		fi
 		return 0
 	fi
 	for h in "$@"; do
-		if [ "$h" = all ]; then
+		if [ "$h" = all ] || [ "$h" = --all ]; then
 			selected=("${HARNESSES[@]}")
 			return 0
 		fi
@@ -134,6 +201,19 @@ agent_model_default() {
 		esac
 	done
 	printf 'inherit\n'
+}
+
+# Existing per-role model choice from an already-installed regular agent file,
+# so upgrades preserve custom models while ignoring legacy symlinks or 0-byte files.
+agent_installed_model() {
+	local harness="$1" role="$2" dir f
+	dir="$(agents_dir_for "$harness")"
+	for f in "$dir/$role.md" "$dir/$role.toml"; do
+		if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then
+			sed -n 's/^model[ ]*[:=][ ]*"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | head -1
+			return 0
+		fi
+	done
 }
 
 # One prompt line; EOF or empty input keeps the default, so it is scriptable.
@@ -192,7 +272,8 @@ install_agents_for() {
 		[ -f "$f" ] || continue
 		role="$(basename "$f")"
 		role="${role%.*}"
-		model="$(agent_model_default "$harness" "$role")"
+		model="$(agent_installed_model "$harness" "$role")"
+		[ -n "$model" ] || model="$(agent_model_default "$harness" "$role")"
 		model="$(ask_model "$role" "$model")"
 		write_agent_file "$f" "$(agents_dir_for "$harness")" "$model"
 	done
@@ -292,6 +373,13 @@ source "$KIT_DIR/scripts/lib/install-uninstall.sh"
 source "$KIT_DIR/scripts/lib/install-select.sh"
 # shellcheck source=scripts/lib/install-opencode.sh
 source "$KIT_DIR/scripts/lib/install-opencode.sh"
+# shellcheck source=scripts/lib/install-version.sh
+source "$KIT_DIR/scripts/lib/install-version.sh"
+# shellcheck source=scripts/lib/install-doctor.sh
+source "$KIT_DIR/scripts/lib/install-doctor.sh"
+
+kit_maybe_reexec_staged "$@"
+set -- ${KIT_PASSTHROUGH_ARGS[@]+"${KIT_PASSTHROUGH_ARGS[@]}"}
 
 install_skills_global() {
 	local harness dir
@@ -301,17 +389,22 @@ install_skills_global() {
 		link_dir "$KIT_DIR/skills/eshu" "$dir"
 		prune_dir "$dir" "$KIT_DIR/skills/core/*" "$KIT_DIR/skills/eshu/*"
 	done
+	kit_update_current_link "$KIT_DIR"
 }
 
 install_global() {
 	install_skills_global
 	install_agents_global
+	kit_update_current_link "$KIT_DIR"
 	echo "installed kit skills and agents globally from $KIT_DIR for: ${selected[*]}"
 }
 
 case "${1:-}" in
 -h | --help)
 	print_install_help
+	;;
+--doctor)
+	install_doctor "${@:2}"
 	;;
 --pick)
 	shift || true
@@ -385,51 +478,8 @@ case "${1:-}" in
 			stamp_version_pin "$TARGET"
 			echo "installed kit skills into $TARGET/.agents/skills"
 			;;
-		--agents)
-			SCOPE="${2:-}"
-			case "$SCOPE" in
-			--global)
-				resolve_harnesses "${@:3}" || exit 1
-				install_agents_global
-				;;
-			--repo)
-				TARGET="${3:-}"
-				[ -n "$TARGET" ] || {
-					echo "usage: ./install.sh --agents --repo /path/to/repo" >&2
-					exit 1
-				}
-				install_agents_repo "$TARGET"
-				stamp_version_pin "$TARGET"
-				;;
-			*)
-				echo "usage: ./install.sh --agents --global [harness...] | ./install.sh --agents --repo /path/to/repo" >&2
-				exit 1
-				;;
-			esac
-			;;
-		--hooks)
-			install_hooks_mode "${@:2}" || exit 1
-			;;
-		--rules)
-			SCOPE="${2:-}"
-			case "$SCOPE" in
-			--repo)
-				TARGET="${3:-}"
-				[ -n "$TARGET" ] || {
-					echo "usage: ./install.sh --rules --repo /path/to/repo" >&2
-					exit 1
-				}
-				install_rules_repo "$TARGET"
-				stamp_version_pin "$TARGET"
-				;;
-			*)
-				echo "usage: ./install.sh --rules --repo /path/to/repo" >&2
-				exit 1
-				;;
-			esac
-			;;
 		*)
-			echo "usage: ./install.sh --global [harness...] | ./install.sh --repo /path/to/repo [--aliases manifest.tsv] | ./install.sh --agents (--global [harness...] | --repo /path/to/repo) | ./install.sh --hooks (--repo /path/to/repo | --global (muse|claude|opencode|agy)) | ./install.sh --rules --repo /path/to/repo | ./install.sh --uninstall (--repo | --agents --repo | --hooks --repo | --rules --repo /path/to/repo | --global [harness...] | --agents --global [harness...] | --hooks --global (muse|claude|opencode|agy)) [--force]  (harnesses: claude, codex, opencode, muse, cursor, agy, all)" >&2
+			echo "usage: ./install.sh [--version TAG] [--global [harness...|--all] | --repo /path/to/repo [--aliases manifest.tsv] | --agents|--hooks|--rules|--skills ... | --doctor [--repo DIR] | --uninstall ...]" >&2
 			echo "run ./install.sh --help for the full reference" >&2
 			exit 1
 			;;

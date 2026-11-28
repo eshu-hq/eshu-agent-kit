@@ -64,6 +64,8 @@ jobs:
           filters: |
             shell:
               - '**/*.sh'
+              - 'bin/**'
+              - 'package.json'
               - 'scripts/tests/**'
               - 'hooks/tests/**'
             docs:
@@ -219,8 +221,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 1
-      - name: Tag matches VERSION
-        run: test "${{ github.ref_name }}" = "$(cat VERSION)"
+      - name: Tag matches VERSION, package.json, and plugin.json
+        run: |
+          test "${{ github.ref_name }}" = "$(tr -d '[:space:]' < VERSION)"
+          test "${{ github.ref_name }}" = "v$(node -p "require('./package.json').version")"
+          test "${{ github.ref_name }}" = "v$(node -p "require('./.claude-plugin/plugin.json').version")"
 
   weekly-docs-filing:
     needs: docs

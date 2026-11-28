@@ -5,8 +5,17 @@
 `./install.sh --help` prints the full reference. The common forms:
 
 ```sh
-./install.sh --global                    # this machine: skills + agents, all harnesses
+# Versioned remote installs (stages ~/.local/share/eshu-agent-kit/versions/<tag>/)
+curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --version v0.2.0 --global
+npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
+
+# From a local checkout or staged version
+./install.sh --global                    # auto-detects installed harnesses (or all if none exist)
+./install.sh --global --all              # force all 6 harnesses
 ./install.sh --global claude codex       # or pick: claude, codex, opencode, muse, cursor, agy, all
+./install.sh --version v0.2.0 --global   # fetch/stage v0.2.0 and install from it
+./install.sh --version pin --repo /path/to/repo  # install the exact version in .agent-kit-version
+./install.sh --doctor [--repo /path/to/repo]     # check links, 0-byte files, legacy symlinks, git identity
 ./install.sh --agents --global opencode  # agents only, for the picked harnesses
 ./install.sh --repo /path/to/repo        # skills into one repo + writes its version pin
 ./install.sh --repo /path/to/repo --aliases manifest.tsv  # harness skill names differ from kit dirs

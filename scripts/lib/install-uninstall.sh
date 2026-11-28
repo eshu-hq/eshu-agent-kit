@@ -436,7 +436,7 @@ uninstall_main() {
 			uninstall_repo "$3" agents "$force"
 		elif [ "${2:-}" = --global ]; then
 			shift 2
-			resolve_harnesses "$@" || return 1
+			KIT_RESOLVE_ALL_DEFAULT=1 resolve_harnesses "$@" || return 1
 			uninstall_global agents "$force"
 		else
 			uninstall_usage
@@ -476,7 +476,7 @@ uninstall_main() {
 		;;
 	--global)
 		shift
-		resolve_harnesses "$@" || return 1
+		KIT_RESOLVE_ALL_DEFAULT=1 resolve_harnesses "$@" || return 1
 		uninstall_global all "$force"
 		;;
 	*)

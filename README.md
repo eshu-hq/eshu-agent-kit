@@ -1,7 +1,7 @@
 # eshu-agent-kit
 
-Status: v0.1.0, the pinned release in [VERSION](VERSION). Releases are
-SemVer git tags, and a repo records the tag it uses in one pin file.
+Status: v0.2.0, the pinned release in [VERSION](VERSION). Releases are
+SemVer git tags with verified tarballs, and a repo records the tag it uses in one pin file.
 
 This is one shared kit of skills, subagent roles, hooks, and rules for
 every coding agent that works in eshu-hq repos. You install it by
@@ -46,12 +46,19 @@ claude plugin marketplace add eshu-hq/eshu-agent-kit
 claude plugin install eshu-agent-kit@eshu-agent-kit
 ```
 
-On any harness, use the installer script instead. It symlinks, so kit
-updates flow through when you re-run it:
+On any harness, install a versioned copy without managing a local clone (stages `~/.local/share/eshu-agent-kit/versions/<tag>/` and auto-detects installed harnesses):
 
 ```sh
-./install.sh --global              # this machine: skills + agents, all harnesses
+# Universal curl installer (bash + python3)
+curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --global
+
+# Universal npx installer (Node >= 18, pinned by SemVer tag)
+npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
+
+# Or from a local checkout
+./install.sh --global              # auto-detected harnesses (pass --all for all 6)
 ./install.sh --repo /path/to/repo  # skills into one repo + writes its version pin
+./install.sh --doctor              # verify harnesses, staged versions, and git identity
 ```
 
 [Install and configure](docs/guides/install-and-configure.md) covers

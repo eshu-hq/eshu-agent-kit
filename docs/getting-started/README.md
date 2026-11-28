@@ -17,14 +17,24 @@ Or, from inside Claude Code:
 
 That gets you the skills plus automatic hook registration.
 
-## Option B: the installer
+## Option B: versioned installer (`curl`, `npx`, or local checkout)
 
 ```sh
-./install.sh --global              # this machine: skills + agents, all harnesses
+# Universal curl installer (stages ~/.local/share/eshu-agent-kit/versions/<tag>/)
+curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --global
+
+# Universal npx installer (Node >= 18)
+npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
+
+# Or from a local checkout
+./install.sh --global              # auto-detected harnesses (pass --all for all 6)
 ./install.sh --repo /path/to/repo  # skills into one repo + writes its version pin
+./install.sh --doctor              # verify links, 0-byte files, and git identity
 ```
 
-The installer symlinks, so kit updates flow through when you re-run it.
+Versioned installs stage immutable copies under `~/.local/share/eshu-agent-kit/versions/<tag>/`
+so harnesses never link into a mutable dev checkout, and upgrading global agents
+preserves your existing per-agent model choices.
 
 ## Your first run
 
