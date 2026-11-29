@@ -132,9 +132,29 @@ if part_pr.strip():
     try:
         p = json.loads(part_pr)
         checks = p.get("statusCheckRollup") or []
-        passed = sum(1 for c in checks if (c.get("conclusion") or "").upper() in ("SUCCESS", "NEUTRAL", "SKIPPED"))
-        failed = [c.get("name") for c in checks if (c.get("conclusion") or "").upper() in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED")]
-        pending = [c.get("name") for c in checks if (c.get("status") or "").upper() != "COMPLETED"]
+        passed, failed, pending = 0, [], []
+        for c in checks:
+            if c.get("context") is not None and c.get("name") is None:
+                label = str(c.get("context") or "unknown")
+                st = (c.get("state") or "").upper()
+                if st == "SUCCESS":
+                    passed += 1
+                elif st in ("FAILURE", "ERROR"):
+                    failed.append(label)
+                else:
+                    pending.append(label)
+            else:
+                label = str(c.get("name") or "unknown")
+                status = (c.get("status") or "").upper()
+                concl = (c.get("conclusion") or "").upper()
+                if status != "COMPLETED":
+                    pending.append(label)
+                elif concl in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+                    passed += 1
+                elif concl in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"):
+                    failed.append(label)
+                else:
+                    pending.append(label)
         pr_data = {
             "number": p.get("number"), "state": p.get("state"),
             "head_matches_local": (p.get("headRefOid") == head_sha),

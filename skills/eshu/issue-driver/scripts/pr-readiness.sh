@@ -125,16 +125,22 @@ if unresolved > 0:
 if truncated:
     blockers.append("review thread list truncated (hasNextPage=true)")
 marker = f"<!-- reviewd:head={head_sha} -->"
-reviewd_bodies = [str(r.get("body") or "") for r in (pr.get("reviews") or []) if head_sha and marker in str(r.get("body") or "")]
+reviewd_bodies = []
+for r in pr.get("reviews") or []:
+    if (r.get("state") or "").upper() == "DISMISSED":
+        continue
+    body = str(r.get("body") or "")
+    lines = [ln.rstrip("\r") for ln in body.split("\n")]
+    if head_sha and marker in lines:
+        reviewd_bodies.append((body, lines))
 if reviewd_bodies:
-    latest = reviewd_bodies[-1]
-    is_blocking = (
-        "<!-- reviewd:verdict=blocking " in latest
-        or (
-            "<!-- reviewd:verdict=clean " not in latest
-            and bool(re.search(r"Missing required proof|\*\*P[01]\*\* [1-9]", latest))
-        )
-    )
+    latest_body, latest_lines = reviewd_bodies[-1]
+    verdict_lines = [ln for ln in latest_lines if ln.startswith("<!-- reviewd:verdict=")]
+    if verdict_lines:
+        v = verdict_lines[-1]
+        is_blocking = v.startswith("<!-- reviewd:verdict=blocking ") or v == "<!-- reviewd:verdict=blocking-->"
+    else:
+        is_blocking = bool(re.search(r"Missing required proof|\*\*P[01]\*\* [1-9]", latest_body))
     if is_blocking:
         blockers.append(f"blocking reviewd verdict on {head_sha[:10]}")
 ms = str(pr.get("mergeStateStatus") or "")
