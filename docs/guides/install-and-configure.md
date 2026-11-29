@@ -86,11 +86,33 @@ manifest are reported as stale, never deleted automatically.
 
 Straight from [install.sh](../../install.sh):
 
-- Global mode links skills into each picked harness's skill directory
-  and writes that harness's agent files. It asks for one model ID per
-  agent, plus the OpenCode main model. Pressing Enter keeps the kit
-  default from [agents/roles.json](../../agents/roles.json), and so
-  does any non-interactive run, so the whole thing stays scriptable.
+- **Versioned staging:** passing `--version <tag|latest|pin|main>`, `--stage`,
+  running via `curl | bash`, or invoking `npx` stages an immutable copy under
+  `~/.local/share/eshu-agent-kit/versions/<tag>/` (respecting `XDG_DATA_HOME`
+  and `ESHU_AGENT_KIT_DATA_DIR`), verifies `SHA256SUMS` on GitHub Release
+  tarballs (failing closed on mismatch, with shallow git-tag fallback), and
+  updates `~/.local/share/eshu-agent-kit/current` on global installs. Pass
+  `--refresh` to re-fetch an already-staged tag. Upgrading prunes stale links
+  from older staged versions automatically.
+- **Harness auto-detection:** bare `--global` detects which harnesses already
+  exist under `$HOME` (`~/.claude`, `~/.codex`, `~/.config/opencode`,
+  `~/.config/muse` / `~/.agents`, `~/.cursor`, `~/.gemini/config` /
+  `~/.gemini/antigravity-cli`) and installs only those, falling back to all six
+  when none are present. Pass `--all`, `all`, or explicit harness names to
+  override. Global hooks (`--hooks --global <harness>`) never auto-detect and
+  always require naming one harness explicitly.
+- **Model prompts and upgrades:** global mode links skills into each selected
+  harness's skill directory and writes that harness's agent files atomically
+  via a temp file and rename (replacing any legacy symlink without touching its
+  target). On a fresh install, Enter (or EOF) keeps the kit default from
+  [agents/roles.json](../../agents/roles.json); on subsequent runs or upgrades,
+  the prompt defaults to each harness's existing installed model so per-machine
+  overrides survive.
+- **Diagnostics:** `./install.sh --doctor [--repo /path/to/repo]` (or
+  `npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 doctor`) reports staged
+  versions, detected harnesses, dangling symlinks, 0-byte files, legacy global
+  agent symlinks, optional repo pin/tree health, and placeholder git
+  identities.
 - On OpenCode, your model choices merge into
   `~/.config/opencode/opencode.jsonc` so they win over per-file
   defaults. The merge tolerates comments and trailing commas. If it
