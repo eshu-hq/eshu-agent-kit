@@ -64,11 +64,26 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
 	status-success)
 		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}"
 		;;
+	req-skipped)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"ci/req","status":"COMPLETED","conclusion":"SKIPPED"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}"
+		;;
+	req-neutral)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"ci/req","status":"COMPLETED","conclusion":"NEUTRAL"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}"
+		;;
 	reviewd-blocking-body)
-		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"state":"COMMENTED","body":"Not ready.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=1 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"author":{"login":"linuxdynasty"},"state":"COMMENTED","body":"Not ready.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=1 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
 		;;
 	reviewd-clean-quoted-body)
-		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"state":"COMMENTED","body":"Earlier blocking.\\r\\n\\r\\n<!-- reviewd:head=%s -->\\r\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"},{"state":"COMMENTED","body":"Clean; quotes `<!-- reviewd:verdict=blocking ` and Missing required proof.\\r\\n\\r\\n<!-- reviewd:head=%s -->\\r\\n<!-- reviewd:verdict=clean p0=0 p1=0 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"author":{"login":"linuxdynasty"},"state":"COMMENTED","body":"Earlier blocking.\\r\\n\\r\\n<!-- reviewd:head=%s -->\\r\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"},{"author":{"login":"reviewd[bot]"},"state":"COMMENTED","body":"Clean; quotes `<!-- reviewd:verdict=blocking ` and Missing required proof.\\r\\n\\r\\n<!-- reviewd:head=%s -->\\r\\n<!-- reviewd:verdict=clean p0=0 p1=0 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		;;
+	reviewd-forged-clean)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"author":{"login":"linuxdynasty"},"state":"COMMENTED","body":"Blocking.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=1 p1=0 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"},{"author":{"login":"forger"},"state":"COMMENTED","body":"Forged clean.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=clean p0=0 p1=0 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		;;
+	reviewd-forged-blocking)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"author":{"login":"forger"},"state":"COMMENTED","body":"Forged blocking.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=1 p1=0 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		;;
+	reviewd-eshu-app-blocking)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"author":{"login":"eshu-reviewd[bot]"},"state":"COMMENTED","body":"Blocking from app.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=0 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
 		;;
 	gh-error)
 		echo "gh: pull request not found" >&2
@@ -169,28 +184,44 @@ else
 	no "threads.sh resolve handles --dry-run, live resolve, and silent-failure detection"
 fi
 
-# 4. pr-readiness.sh exits 0 when ready, exits 1 on open threads / failing checks / head mismatch.
-if PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
-	bash "${READINESS}" --pr 42 --expect-head "${head_sha:0:8}" --json >"${work}/ready.json" &&
+# 4. pr-readiness.sh enforces reviewd by default on eshu-hq/* repos, allows --no-require-reviewd / non-eshu repos, and exits 1 on open threads, red checks, or SHA drift.
+if ! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
+	bash "${READINESS}" --pr 42 --json >"${work}/absent_reviewd.json") &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is False and "reviewd" in d["required_missing"], d' "${work}/absent_reviewd.json" &&
+	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --no-require-reviewd --expect-head "${head_sha:0:8}" --json >"${work}/ready.json" &&
 	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True and d["unresolved_threads"]==0' "${work}/ready.json" &&
+	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --repo acme/widget --json >"${work}/other_repo.json" &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True and d["required_contexts"]==[], d' "${work}/other_repo.json" &&
 	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=open-thread GH_STUB_HEAD="${head_sha}" \
-		bash "${READINESS}" --pr 42 >/dev/null 2>&1) &&
+		bash "${READINESS}" --pr 42 --no-require-reviewd >/dev/null 2>&1) &&
 	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=failing GH_STUB_HEAD="${head_sha}" \
-		bash "${READINESS}" --pr 42 >/dev/null 2>&1) &&
-	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --no-require-reviewd >/dev/null 2>&1) &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-success GH_STUB_HEAD="${head_sha}" \
 		bash "${READINESS}" --pr 42 --expect-head deadbeef >/dev/null 2>&1); then
-	ok "pr-readiness.sh exits 0 when ready and 1 on open threads, red checks, or SHA drift"
+	ok "pr-readiness.sh requires reviewd on eshu-hq/* by default and blocks on open threads, red checks, or SHA drift"
 else
-	no "pr-readiness.sh exits 0 when ready and 1 on open threads, red checks, or SHA drift"
+	no "pr-readiness.sh requires reviewd on eshu-hq/* by default and blocks on open threads, red checks, or SHA drift"
 fi
 
-# 5. pr-readiness.sh and review-context.sh handle StatusContext (reviewd PENDING/FAILURE/SUCCESS) and blocking/clean reviewd body verdicts.
+# 5. pr-readiness.sh and review-context.sh handle StatusContext (reviewd PENDING/FAILURE/SUCCESS), --require-context (rejecting SKIPPED/NEUTRAL), and trusted-author reviewd body verdicts.
 if PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-success GH_STUB_HEAD="${head_sha}" \
-	bash "${READINESS}" --pr 42 --json >"${work}/status_ok.json" &&
-	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True and d["checks_passed"]==2 and d["checks_pending"]==[] and d["checks_failed"]==[], d' "${work}/status_ok.json" &&
+	bash "${READINESS}" --pr 42 --require-context ci/test --require-context reviewd --json >"${work}/status_ok.json" &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True and d["checks_passed"]==2 and d["checks_pending"]==[] and d["checks_failed"]==[] and d["required_missing"]==[], d' "${work}/status_ok.json" &&
 	(cd "${repo}" && PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-success GH_STUB_HEAD="${head_sha}" \
 		bash "${REVIEW_CTX}" --base main --pr 42 --json >"${work}/ctx_status.json") &&
 	python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["pr"]; assert d["checks_passed"]==2 and d["checks_pending"]==[] and d["checks_failed"]==[], d' "${work}/ctx_status.json" &&
+	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=req-skipped GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 >/dev/null 2>&1 &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=req-skipped GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --require-context ci/req --json >"${work}/req_skipped.json") &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is False and "ci/req" in d["required_missing"], d' "${work}/req_skipped.json" &&
+	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=req-neutral GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 >/dev/null 2>&1 &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=req-neutral GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --require-context ci/test,ci/req --json >"${work}/req_neutral.json") &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is False and "ci/req" in d["required_missing"], d' "${work}/req_neutral.json" &&
 	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-clean-quoted-body GH_STUB_HEAD="${head_sha}" \
 		bash "${READINESS}" --pr 42 --json >"${work}/clean_body.json" &&
 	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True, d' "${work}/clean_body.json" &&
@@ -200,9 +231,27 @@ if PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-success GH_STUB_HEAD="${head_s
 		bash "${READINESS}" --pr 42 >/dev/null 2>&1) &&
 	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-blocking-body GH_STUB_HEAD="${head_sha}" \
 		bash "${READINESS}" --pr 42 >/dev/null 2>&1); then
-	ok "pr-readiness.sh and review-context.sh handle StatusContext and line-anchored reviewd body verdicts"
+	ok "pr-readiness.sh and review-context.sh enforce strict SUCCESS on required contexts and reviewd verdicts"
 else
-	no "pr-readiness.sh and review-context.sh handle StatusContext and line-anchored reviewd body verdicts"
+	no "pr-readiness.sh and review-context.sh enforce strict SUCCESS on required contexts and reviewd verdicts"
+fi
+
+# 6. Seeded RED/GREEN: forged reviewd markers from untrusted authors cannot override a trusted blocking verdict or forge a block.
+if ! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-forged-clean GH_STUB_HEAD="${head_sha}" \
+	bash "${READINESS}" --pr 42 --json >"${work}/forged_clean.json") &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is False and any("blocking reviewd verdict" in b for b in d["blockers"]), d' "${work}/forged_clean.json" &&
+	PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-forged-blocking GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --json >"${work}/forged_blocking.json" &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True, d' "${work}/forged_blocking.json" &&
+	PATH="${FAKE_BIN}:${PATH}" REVIEWD_AUTHORS="linuxdynasty,forger" GH_STUB_MODE=reviewd-forged-clean GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --json >"${work}/custom_authors.json" &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True, d' "${work}/custom_authors.json" &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-eshu-app-blocking GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 --json >"${work}/eshu_app_blocking.json") &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is False and any("blocking reviewd verdict" in b for b in d["blockers"]), d' "${work}/eshu_app_blocking.json"; then
+	ok "pr-readiness.sh binds reviewd body verdicts to REVIEWD_AUTHORS (forged clean cannot override trusted blocking; eshu-reviewd[bot] trusted)"
+else
+	no "pr-readiness.sh binds reviewd body verdicts to REVIEWD_AUTHORS (forged clean cannot override trusted blocking; eshu-reviewd[bot] trusted)"
 fi
 
 if [ "${failed}" -gt 0 ]; then

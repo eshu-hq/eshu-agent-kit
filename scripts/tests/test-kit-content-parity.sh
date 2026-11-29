@@ -2,8 +2,9 @@
 # Regression coverage for kit content parity with the eshu review regime.
 #
 # Guards two ported behaviors:
-# 1. The fixed-awaiting-push transfer and inherited-breakage dispositions
-#    live in the kit review skills (they were dropped in the rename move).
+# 1. The fixed-awaiting-push transfer and the fix-every-red-GHA / reviewd-required
+#    policy live in the kit review skills (no pre-existing/inherited-breakage
+#    waiver for red GHA checks).
 # 2. No skill links into docs/eshu: installed skills are symlinks, so a
 #    relative ../../../docs/eshu link dangles outside the kit. Eshu values
 #    for the generic [fill-in: ...] placeholders live in exactly one place,
@@ -123,7 +124,7 @@ for probe in \
 	"${REBASE_WAIVER}|When the floor runs on a rebase, the waiver note, the fixed-awaiting-push" \
 	"${REBASE_WAIVER}|transfer note, and the scoped rebase verdict state its exit, so it runs first:" \
 	"${REBASE_WAIVER}|A waiver or transfer receipt proves only that the note and the inputs did" \
-	"${REVIEW}|inherited-breakage" \
+	"${REVIEW}|every failing GHA check before merge" \
 	"${MERGEBAR}|the fixed-awaiting-push" \
 	"${VERDICT}|A row 2 rebase takes the fixed-awaiting-push transfer note only" \
 	"${REBASE}|the fixed-awaiting-push transfer note (row 2,"; do
@@ -133,6 +134,23 @@ for probe in \
 		ok "ported disposition text: $(basename "${path}"): ${need:0:60}"
 	else
 		no "ported disposition text: $(basename "${path}"): ${need:0:60}"
+	fi
+done
+
+# 3b. Red-GHA escape hatches stay gone from review/drive/rebase skills.
+DRIVER="${SKILLS}/issue-driver/SKILL.md"
+MONITORING="${SKILLS}/issue-driver/references/monitoring.md"
+for ban in \
+	"${REVIEW}|inherited-breakage" \
+	"${DRIVER}|prove[[:space:]]+pre-existing[[:space:]]+on[[:space:]]+bare[[:space:]]+base" \
+	"${REBASE}|Do[[:space:]]+not[[:space:]]+fix[[:space:]]+it[[:space:]]+in[[:space:]]+this[[:space:]]+branch" \
+	"${MONITORING}|not[[:space:]]+named[[:space:]]+with[[:space:]]+\`--dispositioned"; do
+	path="${ban%%|*}"
+	forbid="${ban#*|}"
+	if rg -qU "${forbid}" "${path}" 2>/dev/null; then
+		no "red-GHA waiver absent: $(basename "${path}") still matches '${forbid}'"
+	else
+		ok "red-GHA waiver absent: $(basename "${path}"): ${forbid:0:50}"
 	fi
 done
 

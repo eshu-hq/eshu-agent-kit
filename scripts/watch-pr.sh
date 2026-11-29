@@ -223,7 +223,7 @@ poll_one() { # <pr> -> sets actionable=1 when an event fires
 			(((.conclusion // "") | test("FAILURE|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE|STALE"))
 			or ((.state // "") | test("FAILURE|ERROR")));
 		def is_ok:
-			(((.conclusion // "") | test("SUCCESS|NEUTRAL|SKIPPED"))
+			(((.status // "") == "COMPLETED" and (.conclusion // "") == "SUCCESS")
 			or ((.state // "") == "SUCCESS"));
 		($ign | split(",") | map(select(. != ""))) as $skip |
 		($req | split(",") | map(select(. != ""))) as $reqs |
@@ -362,7 +362,7 @@ poll_one() { # <pr> -> sets actionable=1 when an event fires
 	st_set "${pr}" comments "${comments}"
 
 	# GREEN requires stable_reads consecutive polls with 0 pending, 0 failing,
-	# non-zero unchanged total, unchanged head, and all required contexts ok.
+	# non-zero unchanged total, unchanged head, and all required contexts SUCCESS.
 	prev_total="$(st_get "${pr}" prev_total "-1")"
 	stable="$(st_get "${pr}" stable "0")"
 	if [ "${pending}" -eq 0 ] && [ "${total}" -gt 0 ] && [ -z "${bad}" ] && [ -z "${req_missing}" ]; then

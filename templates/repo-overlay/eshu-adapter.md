@@ -160,8 +160,10 @@ these. The event contract is
   `gh auth token --user <login>` on every poll.
 
 - Merge-rule pointer: `GREEN` needs every merge-rule context present and
-  succeeded, read from `ci-gates contexts --ruleset-only` (today
-  `go-core-complete` and `go-race-complete`). Mergeability itself follows the
+  `SUCCESS` (never `SKIPPED` or `NEUTRAL`), read from
+  `ci-gates contexts --ruleset-only` (today `go-core-complete` and
+  `go-race-complete`) plus `reviewd` (`state == SUCCESS`, clean verdict).
+  Mergeability itself follows the
   [merge bar](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/code-review/references/merge-bar.md)
   and [When a PR may merge](https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-git-hygiene.md#when-a-pr-may-merge).
 

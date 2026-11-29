@@ -87,12 +87,16 @@ that another live agent holds is not yours; see
    the failing step with `gh run view <run-id> --log-failed`. Compare that step
    with the same step in the branch's run.
 
-   Compare the failing step and its message on both sides:
-   - The same step and message on the base: `INHERITED`. Record the gate, its
-     exit code, and `$NEW_BASE`. Do not fix it in this branch unless it fits the
-     authorized scope; see [monitoring.md](../../issue-driver/references/monitoring.md).
+   Compare the failing step and its message on both sides to locate the root
+   cause:
+   - The same step and message on the base: `BASE-FAIL` (pre-existing on `main`,
+     flaky test, or lint/contract drift). Record the gate, its exit code, and
+     `$NEW_BASE`, **and fix it** (in this PR or in a prerequisite fix on `main`
+     followed by rebase) so GHA is green before merge. Never waive or merge past
+     a red GHA check because it pre-existed on `main` or is unrelated to your
+     diff; see [monitoring.md](../../issue-driver/references/monitoring.md).
    - Red only on the branch: `BRANCH`. Fix the branch.
-   - Red on both with different messages: report both and class neither.
+   - Red on both with different messages: root-cause and fix both before merge.
    - Killed by host load or a full disk: `ENV`. Check `uptime` and `df`, then
      rerun when the host is quiet. Never kill another session's gate.
 
@@ -106,7 +110,7 @@ Your report must contain:
 
 - `$OLD_BASE`, `$NEW_BASE`, `$OLD_HEAD`, and the new `HEAD`
 - the range-diff summary, both patch-ids, and the reversion scan result
-- each gate's command, exit code, and class: `PASS`, `BRANCH`, `INHERITED`, or `ENV`
+- each gate's command, exit code, and class: `PASS`, `BRANCH`, `BASE-FAIL`, or `ENV`
 - the table row you took, the proof you reran because of it, and why
 - for row 3 or 4, the scoped rebase verdict file: its finding counts for the
   reviewed scope, with `PREPUSH_EXIT` and the head SHA it ran on, or `not run`
@@ -119,7 +123,7 @@ Include the head line described in
 
 | Mistake | What it costs |
 |---|---|
-| Blaming the branch for a gate that is red on the bare base | A fix inside the PR for a defect `main` already has |
+| Waiving a red GHA check because it also fails on `main` | Merging through broken CI instead of fixing the failing check |
 | Using a gate selector on the bare base | An empty selection that reads as green |
 | Skipping the range-diff because the rebase "had no conflicts" | A reordered or split patch carried under an old verdict |
 | Chasing `main` through a second move mid-run | Proof against a base that no longer exists, and no result |

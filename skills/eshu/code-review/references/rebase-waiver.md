@@ -32,10 +32,9 @@ escalation. If any one fails, row 2 applies: full review.
      PR range and the base range:
      `comm -12 <(git diff --name-only <new-base>..HEAD | sort -u) <(git diff --name-only <old-base>..<new-base> | sort -u)`
      prints nothing.
-3. No new finding: no new unresolved thread, no new review-body or
-   issue-comment finding, and no required CI job completed red on any
-   head since the prior verdict beyond what the prior verdict already
-   dispositioned.
+3. No new finding: no new unresolved thread, no new review-body (including
+   `reviewd`) or issue-comment finding, and no GHA check or `reviewd` status
+   completed red on any head since the prior verdict.
 
 Write a transfer note and pass it as `--verdict` to
 `ci-gates review-attest capture`. The floor does not run here (predicate 2
@@ -98,10 +97,11 @@ which names the verdict it rests on.
 
 **Open finding.** Read the live sources in
 [github-truth.md](github-truth.md): an unresolved review thread, a
-finding in a review body or issue comment with no disposition, or a required
-CI job that completed red. A cancelled or timed-out job did not complete red. It is
-not an open finding and not a pass: its result comes from the wave on the
-pushed head. Add any unresolved P0, P1, or blocking P2 in the
+finding in a review body (including `reviewd`'s verdict summary) or issue
+comment that has not been addressed, or any GHA check or `reviewd` status that
+completed red (even when pre-existing on `main` or unrelated to the diff). A
+cancelled or timed-out job is not a pass: rerun or fix it so it completes green
+on the pushed head. Add any unresolved P0, P1, or blocking P2 in the
 prior verdict. A P2 deferred with a linked issue and the owner's agreement
 quoted in the PR, and a P3, are not open findings
 ([merge-bar.md](merge-bar.md)).
@@ -161,9 +161,9 @@ transfer note, and the scoped rebase verdict state its exit, so it runs first:
 (`--verdict <file>`), `ci-gates review-attest verify`, push. The file records
 the exit code and the head SHA the floor ran on. Never write it before the
 floor exits 0. When the floor does not run, write the note after the focused
-proof exits 0. A floor red that reproduces
-on the bare base AND passes on the CI OS for the touched surface is recorded, not
-fixed; name the issue. Before capture, re-read the PR title and body claims
+proof exits 0. A red floor or GHA check is fixed rather than waived as
+pre-existing on the bare base; fix the failure (or fix it on `main` first and
+rebase) before merge. Before capture, re-read the PR title and body claims
 against the final diff, and rerun the proof the rebase can affect. The receipt
 hashes the claims file, so a claims edit after capture voids it. Make no edit
 after the floor. A green CI wave on the exact

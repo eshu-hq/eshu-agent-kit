@@ -23,10 +23,18 @@
   comment, not in the body) records the correct figure (see
   [Derivable figures](../../skills/eshu/code-review/references/merge-bar.md#derivable-figures)).
 - CI is complete ONLY after **two consecutive stable reads of the full check
-  set** (`pending == 0` and an unchanged total). Large sets register in waves,
-  so one `0-pending` read is a false done. State the query you used. Reconcile
-  the review-thread API with the displayed unresolved comments before you
-  declare the threads clear.
+  set** (`pending == 0`, zero failing checks, an unchanged total, and every
+  required context including `reviewd` present with `SUCCESS` and a clean
+  verdict — never absent, pending, failure, error, `SKIPPED`, or `NEUTRAL`).
+  Large sets register in waves, so one `0-pending` read is a false done. State
+  the query you used. Fix every failing GHA check even when your PR diff did
+  not cause it (pre-existing on `main`, flaky test, or lint/contract drift);
+  never waive a red check as pre-existing or unrelated. Inspect all inline
+  review threads and top-level review bodies (including `reviewd`'s verdict
+  summary), address every actionable finding, wait for fresh CI + `reviewd` on
+  the fixing SHA, reply with the fixing SHA, and resolve every addressed thread
+  via `resolve-review-threads` (`threads.sh resolve`), re-querying to confirm
+  `0` unresolved threads before merge.
 - When a PR uses `Refs #N` and leaves the issue open, comment on #N with what
   remains. That comment, on the issue your PR references, needs no extra
   approval. A reader of the issue then needs no search to find the fix.
