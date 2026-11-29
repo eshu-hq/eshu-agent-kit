@@ -17,10 +17,13 @@ Keep outward-facing comments and review requests within user authorization.
   the poll after the push. Active agents merge constantly; a green check
   snapshot can become stale while the PR is waiting.
 - `scripts/dev/pre-enqueue-check.sh` checks the merge rule. It fails on a
-  ruleset-required check that is not green, and on a completed red check that
-  is not named with `--dispositioned '<check>=<reason>'`; a pending or absent
-  non-required check is only a note. Do not bypass the script by hand and do
-  not merge on a red arm.
+  ruleset-required check that is not green, on a completed red check that
+  is not named with `--dispositioned '<check>=<reason>'`, on a pending or red
+  `reviewd` commit status (`reviewd=pending`/`failure`/`error`), and on a
+  blocking `reviewd` review body on HEAD even when zero inline threads exist;
+  other pending or absent non-required checks are only notes. Wait for `reviewd`
+  to reach `success` (or address its findings in the same PR and re-push)
+  before merging. Do not bypass the script by hand and do not merge on a red arm.
 - CI is done only after **two consecutive stable reads of the full check set**
   (`gh pr checks <n> --json bucket` shows `pending == 0` AND the total count is
   unchanged across two polls). GitHub registers large check sets in waves, so a

@@ -55,6 +55,18 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
 	failing)
 		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"UNSTABLE","isDraft":false,"reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"FAILURE"}]}\n' "${GH_STUB_HEAD}"
 		;;
+	status-pending)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"PENDING"}]}\n' "${GH_STUB_HEAD}"
+		;;
+	status-failure)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"FAILURE"}]}\n' "${GH_STUB_HEAD}"
+		;;
+	status-success)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}\n' "${GH_STUB_HEAD}"
+		;;
+	reviewd-blocking-body)
+		printf '{"number":42,"state":"OPEN","headRefOid":"%s","headRefName":"feat/test","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"reviewDecision":"APPROVED","reviews":[{"body":"Not ready.\\n\\n<!-- reviewd:head=%s -->\\n<!-- reviewd:verdict=blocking p0=0 p1=1 p2=0 p3=0 missing_proof=1 rejected_blocking=0 -->"}],"statusCheckRollup":[{"name":"ci/test","status":"COMPLETED","conclusion":"SUCCESS"}]}\n' "${GH_STUB_HEAD}" "${GH_STUB_HEAD}"
+		;;
 	gh-error)
 		echo "gh: pull request not found" >&2
 		exit 1
@@ -167,6 +179,21 @@ if PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=ready GH_STUB_HEAD="${head_sha}" \
 	ok "pr-readiness.sh exits 0 when ready and 1 on open threads, red checks, or SHA drift"
 else
 	no "pr-readiness.sh exits 0 when ready and 1 on open threads, red checks, or SHA drift"
+fi
+
+# 5. pr-readiness.sh handles StatusContext (reviewd PENDING/FAILURE/SUCCESS) and blocking reviewd body verdicts.
+if PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-success GH_STUB_HEAD="${head_sha}" \
+	bash "${READINESS}" --pr 42 --json >"${work}/status_ok.json" &&
+	python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ready"] is True and d["checks_passed"]==2 and d["checks_pending"]==[] and d["checks_failed"]==[], d' "${work}/status_ok.json" &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-pending GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 >/dev/null 2>&1) &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=status-failure GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 >/dev/null 2>&1) &&
+	! (PATH="${FAKE_BIN}:${PATH}" GH_STUB_MODE=reviewd-blocking-body GH_STUB_HEAD="${head_sha}" \
+		bash "${READINESS}" --pr 42 >/dev/null 2>&1); then
+	ok "pr-readiness.sh handles StatusContext (PENDING/FAILURE/SUCCESS) and blocking reviewd body verdicts"
+else
+	no "pr-readiness.sh handles StatusContext (PENDING/FAILURE/SUCCESS) and blocking reviewd body verdicts"
 fi
 
 if [ "${failed}" -gt 0 ]; then
