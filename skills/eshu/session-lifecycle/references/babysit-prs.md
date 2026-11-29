@@ -85,25 +85,27 @@ token setup]`. A shared account means `--author` is not ownership (step 2).
    only the obvious ones reports `failing: 0` over a red check set and lets the
    merge step below treat it as clean.
 
-4. **CI is complete only after two consecutive stable reads, with the
-   merge-rule contexts present.** The watcher's `GREEN` event is this rule: it
-   also needs the ruleset-required contexts (overlay fills: the required
-   check names) to exist and succeed, because a fresh PR shows only its
-   always-on external checks for minutes before the full wave registers. Both
-   `pending == 0` and an unchanged `total` across two reads. Large check sets
-   register in waves, so a single zero-pending read lands in the gap between
-   waves and is a false done. State which query you used when you report.
+4. **CI is complete only after two consecutive stable reads, with every
+   required context (`--required`, including `reviewd` on `eshu-hq/*` repos)
+   present with `SUCCESS`.** The watcher's `GREEN` event enforces this rule:
+   required contexts must report `SUCCESS` (never `SKIPPED` or `NEUTRAL`, and
+   never absent, pending, failure, or error for `reviewd`), because a fresh PR
+   shows only its always-on external checks for minutes before the full wave
+   registers. Both `pending == 0` and an unchanged `total` across two reads.
+   Large check sets register in waves, so a single zero-pending read lands in
+   the gap between waves and is a false done. State which query you used when
+   you report.
 
 ## Events
 
 | Event | What to do |
 |---|---|
-| `CI-FAIL job=…` | Reproduce that gate locally, fix, push. Includes a cancelled blocking gate: a cancelled job never re-runs itself, so rerun it explicitly or push. |
+| `CI-FAIL job=…` | Reproduce locally, root-cause, fix, and push — **even when your PR diff did not cause the failure** (pre-existing on `main`, flaky test, or lint/contract drift; never waive a red GHA check as unrelated). Includes a cancelled gate: a cancelled job never re-runs itself, so rerun it explicitly or push. |
 | `CONFLICT state=…` | `CONFLICTING` or `BEHIND`: resolve against the conflict recipes at `code-review` references/conflict-recipes.md and run its check; a clean test merge means rebase and re-verify ([rebase-verify.md](rebase-verify.md)). `UNKNOWN`: the merge state could not be read twice running — read the conflict yourself. |
-| `NEW-THREAD`, `NEW-REVIEW`, `NEW-COMMENT` | Any author, including your own account and bots that commented unrequested. Read the body and fix first; disposition threads per `resolve-review-threads`. |
+| `NEW-THREAD`, `NEW-REVIEW`, `NEW-COMMENT` | Any author, including your own account, `reviewd`, and bots that commented unrequested. Inspect both inline threads and top-level review bodies (including `reviewd`'s verdict summary), address every actionable finding, wait for fresh green CI and `reviewd` (`state == SUCCESS`, clean verdict) on the fixing SHA, reply with the fixing SHA, and resolve every addressed thread via `resolve-review-threads` (`threads.sh resolve`) confirming `0` unresolved threads. |
 | `HEAD-MOVED` | Remote PR head changed (`from=<old> to=<new>` from `scripts/watch-pr.sh`; `go/cmd/pr-watch` also adds `source=foreign\|local`). When `source=foreign`, or when `source=` is absent and `to` differs from local `git rev-parse HEAD`, someone else pushed — fetch and rebase onto the remote head before pushing; never force. |
 | `MERGED` / `CLOSED` | Stop pushing to the branch. A follow-up is a new branch and PR. |
-| `GREEN` | Rollup SUCCESS, nothing pending, every check read, every ruleset-required context present and successful, head and total unchanged on two reads (step 4). It does not mean mergeable: judge threads and the merge bar (`code-review`, "Merge bar"). A red anywhere already came as `CI-FAIL`. |
+| `GREEN` | Rollup green, nothing pending, zero failing checks, every required context (including `reviewd` on `eshu-hq/*` repos) present with `SUCCESS` (not `SKIPPED`/`NEUTRAL`), head and total unchanged on two reads (step 4). It does not mean mergeable by itself: run `pr-readiness.sh` to verify `0` unresolved threads, clean `reviewd` review body, and merge bar (`code-review`, "Merge bar"). A red anywhere already came as `CI-FAIL`. |
 | `ERROR` | A read failed; the watcher keeps polling. A repeating error needs a look. |
 
 ## Reply

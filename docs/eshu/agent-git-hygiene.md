@@ -63,24 +63,27 @@ A red `main` is reported by the Main Health watcher: one pinned `main is red @<s
 
 This is the single statement of the merge rule; other files point here.
 
-A PR merges when `go-core-complete` and `go-race-complete` are green on the
-pushed head AND no gate on that head has completed red without a disposition.
-The `required-gates-complete` status is not itself a merge input: it only
-summarizes the registry's `blocking: true` gates
-(`.github/workflows/required-gates.yml`), and its own red is often the
-false-failure publisher stamp described in
-[babysit-prs](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/session-lifecycle/references/babysit-prs.md).
-Read the gates under it. A gate that completed red (an Ifá/Odù cell, a
-contract, performance, or end-to-end gate) is a finding: fix it, or link an
-issue that the active goal works. A cancelled gate is not red: rerun it. A
-pending check that the ruleset does not require does not block the merge; name
-every still-pending check in the merge report. Main Health is the backstop: if
-`main` goes red on a gate a PR merged past, the fix-forward belongs to that
-PR's goal.
-`scripts/dev/pre-enqueue-check.sh` checks this rule. It fails on a required
-check that is not green and on a completed red not named with
-`--dispositioned '<check>=<reason>'`, and it only notes a pending or absent
-check that the ruleset does not require.
+A PR merges only when ALL of these hold on the exact pushed head:
+
+1. Every required context (`go-core-complete`, `go-race-complete`, and
+   `reviewd` with `state == SUCCESS` and a clean verdict) is present and
+   `SUCCESS` — never absent, pending, failure, error, `SKIPPED`, or `NEUTRAL`.
+2. Zero GHA checks completed red. Fix every failing GHA check **even when your
+   PR diff did not cause it** (pre-existing on `main`, flaky test, or
+   lint/contract drift). Never waive or `--dispositioned` a red GHA check as
+   pre-existing or unrelated. A cancelled gate is not a pass: rerun or fix it
+   so it completes green.
+3. All inline review threads AND top-level review bodies (including
+   `reviewd`'s verdict summary) have been inspected, every actionable finding
+   has been addressed on the fixing SHA with fresh green CI and `reviewd`,
+   replied to with the fixing SHA, and resolved via `resolve-review-threads`
+   (`threads.sh resolve`) with `0` unresolved threads (also enforced by GitHub
+   `required_review_thread_resolution: true`).
+
+`pr-readiness.sh` and `scripts/dev/pre-enqueue-check.sh` enforce this rule.
+Do not bypass them by hand and do not merge on a red arm. Main Health remains
+the post-merge backstop: if `main` goes red after a merge, the fix-forward
+belongs to that PR's goal.
 
 The Ifá/Odù protection was never fully local: the live cells (fault injection,
 determinism and dead-letter matrices, golden-corpus, e2e) need

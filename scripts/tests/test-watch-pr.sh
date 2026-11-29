@@ -167,6 +167,68 @@ else
 	no "re-emits CI-FAIL on fail -> clean -> fail recurrence on the same head"
 fi
 
+# 6. Required context SKIPPED or NEUTRAL never emits GREEN; non-required SKIPPED/NEUTRAL still allows GREEN.
+c6_skip="${work}/c6_skip"
+c6_neut="${work}/c6_neut"
+c6_opt="${work}/c6_opt"
+mkdir -p "${c6_skip}" "${c6_neut}" "${c6_opt}"
+cat >"${c6_skip}/pr.last.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"dddd11112222","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SKIPPED"}]}
+EOF
+cat >"${c6_neut}/pr.last.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"dddd11112222","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"NEUTRAL"}]}
+EOF
+cat >"${c6_opt}/pr.last.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"dddd11112222","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"optional-lane","status":"COMPLETED","conclusion":"SKIPPED"},{"name":"advisory-lane","status":"COMPLETED","conclusion":"NEUTRAL"}]}
+EOF
+printf '0\n' >"${c6_skip}/api.last.txt"
+printf '0\n' >"${c6_neut}/api.last.txt"
+printf '0\n' >"${c6_opt}/api.last.txt"
+out6_skip="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c6_skip}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete --max-polls 2 88)"
+out6_neut="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c6_neut}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete --max-polls 2 88)"
+out6_opt="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c6_opt}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete --max-polls 2 88)"
+if ! grep -q 'GREEN ' <<<"${out6_skip}" &&
+	! grep -q 'GREEN ' <<<"${out6_neut}" &&
+	grep -q 'GREEN pr=88 head=dddd111122 checks=3' <<<"${out6_opt}"; then
+	ok "required context SKIPPED/NEUTRAL blocks GREEN while non-required SKIPPED/NEUTRAL allows GREEN"
+else
+	printf 'skip:\n%s\nneut:\n%s\nopt:\n%s\n' "${out6_skip}" "${out6_neut}" "${out6_opt}" >&2
+	no "required context SKIPPED/NEUTRAL blocks GREEN while non-required SKIPPED/NEUTRAL allows GREEN"
+fi
+
+# 7. reviewd StatusContext transitions: PENDING blocks GREEN, SUCCESS emits GREEN after 2 stable reads, FAILURE emits CI-FAIL.
+c7_ok="${work}/c7_ok"
+c7_fail="${work}/c7_fail"
+mkdir -p "${c7_ok}" "${c7_fail}"
+cat >"${c7_ok}/pr.1.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"eeee55556666","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"PENDING"}]}
+EOF
+cat >"${c7_ok}/pr.2.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"eeee55556666","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"SUCCESS"}]}
+EOF
+cp "${c7_ok}/pr.2.json" "${c7_ok}/pr.3.json"
+printf '0\n' >"${c7_ok}/api.last.txt"
+cat >"${c7_fail}/pr.1.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"eeee55556666","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"PENDING"}]}
+EOF
+cat >"${c7_fail}/pr.2.json" <<'EOF'
+{"state":"OPEN","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","headRefOid":"eeee55556666","comments":[],"reviews":[],"statusCheckRollup":[{"name":"ci-complete","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"reviewd","state":"FAILURE"}]}
+EOF
+printf '0\n' >"${c7_fail}/api.last.txt"
+out7_pend="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c7_ok}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete,reviewd --max-polls 2 91)"
+rm -f "${c7_ok}/pr.idx" "${c7_ok}/api.idx"
+out7_ok="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c7_ok}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete,reviewd --max-polls 3 91)"
+out7_fail="$(PATH="${work}/bin:${PATH}" STUB_DIR="${c7_fail}" bash "${WATCH}" --repo org/app --interval 0 --stable-reads 2 --required ci-complete,reviewd --max-polls 2 91)"
+if ! grep -q 'GREEN ' <<<"${out7_pend}" &&
+	grep -q 'GREEN pr=91 head=eeee555566 checks=2' <<<"${out7_ok}" &&
+	grep -q 'CI-FAIL pr=91 head=eeee555566 jobs="reviewd"' <<<"${out7_fail}" &&
+	! grep -q 'GREEN ' <<<"${out7_fail}"; then
+	ok "reviewd StatusContext PENDING blocks GREEN, transitions to GREEN on 2 SUCCESS reads, and emits CI-FAIL on FAILURE"
+else
+	printf 'pend:\n%s\nok:\n%s\nfail:\n%s\n' "${out7_pend}" "${out7_ok}" "${out7_fail}" >&2
+	no "reviewd StatusContext PENDING blocks GREEN, transitions to GREEN on 2 SUCCESS reads, and emits CI-FAIL on FAILURE"
+fi
+
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL watch-pr: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2
 	exit 1

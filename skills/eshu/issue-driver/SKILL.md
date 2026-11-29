@@ -17,7 +17,7 @@ adds authorization for external actions or peer-owned work.
 - Confirm issue numbers/URLs, sweep acceptance criteria against live `origin/main`, and post a claim comment before the first edit.
 - Create one worktree per leaf, commit before dispatching any subagent, and pass verified paths from `git worktree list --porcelain`.
 - Keep executors on focused proof; run `make pre-push` once per PR (opening push only) and arm the CI watcher in the same turn as `gh pr create`.
-- Resolve every review thread via GraphQL after CI is green on the fixing SHA and re-query to confirm `0` unresolved threads before merge.
+- Inspect all inline review threads and top-level review bodies (including `reviewd`'s verdict summary), address every actionable finding, wait for fresh green CI and `reviewd` (`state == SUCCESS`, clean verdict) on the fixing SHA, reply with the fixing SHA, resolve every addressed thread via GraphQL, and re-query to confirm `0` unresolved threads before merge.
 - Close idle executors/arbiters immediately; keep reviewers alive only while their PR is open.
 
 ## Establish The Work Set
@@ -77,9 +77,10 @@ when its PR merges or closes.
 5. Verify with `ci-gates review-attest verify`. Any edit or changed base/claim/packet
    voids the receipt except under `code-review`'s Rebase Waiver. On preflight
    failure, diagnose, fix, rerun affected proof, and repeat preliminary review
-   before retrying. Once pushed, CI decides the merge
+   before retrying. Once pushed, CI and `reviewd` decide the merge
    (`[fill-in: merge rule — this repo's merge bar: when a PR may merge]`); on a
-   red gate, reproduce only that gate locally.
+   red gate, reproduce and fix it locally (even when pre-existing on `main` or
+   unrelated to the PR diff).
 6. Push the reviewed head (`--force-with-lease` on authorized rebases) and verify
    remote SHA equals local HEAD. No edits between verified attestation and push.
    On a busy trunk, avoid infinite rebase-CI loops: before rebasing a green PR,
@@ -97,12 +98,19 @@ when its PR merges or closes.
    review; triage any unrequested comment like any reviewer's. Request owner
    review at creation; silence is never unavailability (positive decline/absence
    plus 24h minimum only; self-opened PRs under owner credentials wait for
-   explicit owner review/merge action). Disposition every red gate (fix or prove
-   pre-existing on bare base). Work every reviewer comment, reply after pushing,
-   wait for green CI on the fixing SHA, resolve threads via the GraphQL API
-   (`resolve-review-threads`), and re-query to confirm zero unresolved threads.
-8. Merge only when authorized, checks are stably green (two consecutive reads),
-   threads/findings are dispositioned, and local HEAD equals PR head. Run
+   explicit owner review/merge action). Fix every failing GHA check — even
+   when your PR diff did not cause it (pre-existing on `main`, flaky test, or
+   lint/contract drift); never waive a red check as pre-existing or unrelated.
+   Inspect all inline review threads and top-level review bodies (including
+   `reviewd`'s verdict summary), address every actionable finding, push, wait
+   for fresh green CI and `reviewd` (`state == SUCCESS`, clean verdict) on the
+   fixing SHA, reply with the fixing SHA, resolve every addressed thread via
+   the GraphQL API (`resolve-review-threads` / `threads.sh resolve`), and
+   re-query to confirm `0` unresolved threads.
+8. Merge only when authorized, checks are stably green (two consecutive reads)
+   with zero failing GHA checks and `reviewd` completed with `state == SUCCESS`
+   and a clean verdict (never absent, pending, failure, or error), `0`
+   unresolved threads, and local HEAD equals PR head. Run
    `bash .agents/skills/issue-driver/scripts/pr-readiness.sh --pr <pr> --expect-head <sha>`
    (and `bash scripts/dev/pre-enqueue-check.sh <pr> <reviewed-head-sha>` in Eshu) before merge
    (an authorized merge with clean preliminary + hosted reviews needs no third

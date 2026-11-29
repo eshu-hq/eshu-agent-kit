@@ -83,9 +83,10 @@ First push order: focused proof → clean preliminary review + `ci-gates review-
 each deferred blocking gate from `select-gates.sh`, then review, capture, verify,
 push (or tier S). Any changed base, commit, tree, PR claim, packet, or verdict
 voids the receipt except under [Rebase Waiver](#rebase-waiver). Once pushed, CI
-decides the merge ([merge-bar.md](references/merge-bar.md)); reproduce a red gate
-on untouched paths on the bare base before attributing it to the diff and record
-it as an inherited-breakage disposition ([rebase-verify.md](../session-lifecycle/references/rebase-verify.md)).
+and `reviewd` decide the merge ([merge-bar.md](references/merge-bar.md)); fix
+every failing GHA check before merge even when your PR diff did not cause it
+(pre-existing on `main`, flaky test, or lint/contract drift — never waive a red
+check as pre-existing or unrelated; see [rebase-verify.md](../session-lifecycle/references/rebase-verify.md)).
 
 ```bash
 # Run from repo root — collect diff/surface packet, pre-check PR body shape, and select gates:

@@ -16,14 +16,17 @@ Keep outward-facing comments and review requests within user authorization.
   `--force-with-lease` push; other rows repeat the promotion sequence. Restart
   the poll after the push. Active agents merge constantly; a green check
   snapshot can become stale while the PR is waiting.
-- `scripts/dev/pre-enqueue-check.sh` checks the merge rule. It fails on a
-  ruleset-required check that is not green, on a completed red check that
-  is not named with `--dispositioned '<check>=<reason>'`, on a pending or red
-  `reviewd` commit status (`reviewd=pending`/`failure`/`error`), and on a
-  blocking `reviewd` review body on HEAD even when zero inline threads exist;
-  other pending or absent non-required checks are only notes. Wait for `reviewd`
-  to reach `success` (or address its findings in the same PR and re-push)
-  before merging. Do not bypass the script by hand and do not merge on a red arm.
+- `pr-readiness.sh` and `scripts/dev/pre-enqueue-check.sh` check the merge rule.
+  They fail on any ruleset-required check that is not `SUCCESS` (never
+  `SKIPPED` or `NEUTRAL`), on **any** completed red GHA check (no
+  `--dispositioned` or pre-existing-on-`main` waiver), on a missing, pending,
+  or red `reviewd` commit status (`absent`/`pending`/`failure`/`error`), on a
+  blocking `reviewd` review body on HEAD even when zero inline threads exist,
+  and on any unresolved review thread. Wait for `reviewd` to finish with
+  `state == SUCCESS` and a clean verdict (or address its findings, wait for
+  fresh CI + `reviewd` on the fixing SHA, reply with the fixing SHA, and
+  resolve every addressed thread) before merging. Do not bypass the readiness
+  scripts by hand and do not merge on a red arm.
 - CI is done only after **two consecutive stable reads of the full check set**
   (`gh pr checks <n> --json bucket` shows `pending == 0` AND the total count is
   unchanged across two polls). GitHub registers large check sets in waves, so a
@@ -59,20 +62,24 @@ Keep outward-facing comments and review requests within user authorization.
   `pgrep -f verify-golden-corpus-gate`, or by port 15432 being bound —
   `pgrep -f "make pre-pr"` has failed to match a running gate and been misread
   as the process having died.
-- Fetch ALL inline + bot review comments:
-  `gh api repos/eshu-hq/eshu/pulls/<n>/comments`. Treat every reviewer who
-  actually commented uniformly — the owner (`linuxdynasty`), community
-  reviewers, codex (`chatgpt-codex-connector[bot]`), Cursor, Claude, and any
-  other human or bot author, including this session's own comments — by reading
-  the comment body and the cited `file:line`, not by trusting (or skipping) a
-  bot label. Address each; resolve a thread only after the referenced code is
-  fixed in HEAD (classify each unresolved thread `fixed` / `p3-no-action` /
-  `unchanged` / `ambiguous`; resolve only `fixed` and `p3-no-action` threads
-  through the review-thread API (classify per `resolve-review-threads`:
-  `fixed` / `p3-no-action` / `unchanged` / `ambiguous`; that skill owns the
-  4-label table and the p3 conditions). Duplicate findings across bots: fix
-  the code once, resolve
-  both threads. When bots disagree, trust the code and the project rules.
+- Fetch ALL inline review threads AND top-level review bodies (including
+  `reviewd`'s verdict summary): `threads.sh list --pr <n>` plus
+  `gh pr view <n> --json reviews,comments` (or
+  `gh api repos/<owner>/<repo>/pulls/<n>/reviews` and `/comments`). Treat every
+  reviewer who actually commented uniformly — the owner (`linuxdynasty`),
+  community reviewers, `reviewd`, codex (`chatgpt-codex-connector[bot]`),
+  Cursor, Claude, and any other human or bot author, including this session's
+  own comments — by reading the comment body and the cited `file:line`, not by
+  trusting (or skipping) a bot label. Address every actionable finding, push
+  the fix, wait for fresh green CI and `reviewd` (`state == SUCCESS`, clean
+  verdict) on the fixing SHA, reply with the fixing SHA, and resolve every
+  addressed thread through `resolve-review-threads` (`threads.sh resolve`),
+  re-querying to confirm `0` unresolved threads (classify each unresolved thread
+  `fixed` / `p3-no-action` / `unchanged` / `ambiguous` per
+  `resolve-review-threads`; that skill owns the 4-label table and the p3
+  conditions). Duplicate findings across bots: fix the code once, reply with
+  the fixing SHA, and resolve both threads. When bots disagree, trust the code
+  and the project rules.
 - **Never request a GitHub Copilot review.** Do not run
   `gh pr edit --add-reviewer @copilot`, do not wait for Copilot, and do not
   treat Copilot silence as a missing review. The reviewers of record are the
@@ -92,20 +99,16 @@ Keep outward-facing comments and review requests within user authorization.
   do not re-request it and do not dispatch a second full review (owner
   direction 2026-11-22).
 - Check GHA on every PR. Enumerate **every** check's state, not just the green
-  rollup; on red, root-cause (no symptom patch), fix, rerun. While checks are
-  pending, poll the PR about every 60 seconds for merge conflicts and new review
-  threads instead of staring only at the check watcher. If the rollup is stale
-  or empty after a push, poll the underlying workflow runs for the head SHA
-  before treating CI as absent. A clean PR *diff* can still inherit pre-existing
-  red: the ruleset requires only `go-core-complete` and `go-race-complete`, so whole-module Lint
-  Go / Go tests that an earlier sequential gate masked (e.g. a failing "Verify
-  hot-path evidence" step that aborts the job before Lint Go) surface only on
-  the first PR to pass those earlier gates. Fix inherited blocking debt when it fits the authorized scope; otherwise
-  report the blocker and obtain direction. Do not merge through red because
-  "it is not my diff." The only red you may
-  carry is a check on a documented advisory allowlist (state it explicitly, e.g.
-  the Docker `verify-reproducibility` build-determinism job); treat every other
-  red as blocking.
+  rollup; on red, root-cause (no symptom patch), fix, and verify green on the
+  fixing SHA. While checks are pending, poll the PR about every 60 seconds for
+  merge conflicts and new review threads instead of staring only at the check
+  watcher. If the rollup is stale or empty after a push, poll the underlying
+  workflow runs for the head SHA before treating CI as absent. Fix every
+  failing GHA check **even when your PR diff did not cause it** (pre-existing
+  failure on `main`, flaky test, or lint/contract drift — e.g. a whole-module
+  Lint Go or Go test failure that an earlier sequential gate masked). Never
+  merge past a failing GHA check and never waive or `--dispositioned` a red
+  check because "it pre-existed on `main`" or "it is not my diff".
 - `scripts/dev/pre-enqueue-check.sh` checks merge-tree against `origin/main`;
   its merge-queue arm passes with "queue empty" because `main` has no merge
   queue (#8288). A clean merge-tree against main can still conflict with a
