@@ -64,13 +64,13 @@ fi
 owner="${repo%%/*}"
 name="${repo#*/}"
 
-pr_json="$(gh pr view "${pr}" --repo "${repo}" --json number,state,headRefOid,mergeStateStatus,statusCheckRollup,reviewDecision,isDraft)"
+pr_json="$(gh pr view "${pr}" --repo "${repo}" --json number,state,headRefOid,mergeStateStatus,statusCheckRollup,reviewDecision,isDraft,reviews)"
 gql_json="$(gh api graphql \
 	-F owner="${owner}" -F name="${name}" -F pr="${pr}" \
 	-f query='query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}')"
 
 PR_GQL="${gql_json}" python3 - "${expect_head}" "${json_mode}" "${pr_json}" <<'PYEOF'
-import json, os, sys
+import json, os, re, sys
 
 expect_head, json_mode_s, pr_raw = sys.argv[1:4]
 pr = json.loads(pr_raw)
@@ -82,9 +82,29 @@ truncated = bool((rt.get("pageInfo") or {}).get("hasNextPage"))
 unresolved = sum(1 for n in nodes if not n.get("isResolved"))
 
 checks = pr.get("statusCheckRollup") or []
-passed = [c.get("name") for c in checks if (c.get("conclusion") or "").upper() in ("SUCCESS", "NEUTRAL", "SKIPPED")]
-failed = [c.get("name") for c in checks if (c.get("conclusion") or "").upper() in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED")]
-pending = [c.get("name") for c in checks if (c.get("status") or "").upper() != "COMPLETED"]
+passed, failed, pending = [], [], []
+for c in checks:
+    if c.get("context") is not None and c.get("name") is None:
+        label = str(c.get("context") or "unknown")
+        st = (c.get("state") or "").upper()
+        if st == "SUCCESS":
+            passed.append(label)
+        elif st in ("FAILURE", "ERROR"):
+            failed.append(label)
+        else:
+            pending.append(label)
+    else:
+        label = str(c.get("name") or "unknown")
+        status = (c.get("status") or "").upper()
+        concl = (c.get("conclusion") or "").upper()
+        if status != "COMPLETED":
+            pending.append(label)
+        elif concl in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            passed.append(label)
+        elif concl in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"):
+            failed.append(label)
+        else:
+            pending.append(label)
 
 blockers = []
 if pr.get("state") != "OPEN":
@@ -104,6 +124,25 @@ if unresolved > 0:
     blockers.append(f"{unresolved} unresolved review thread(s)")
 if truncated:
     blockers.append("review thread list truncated (hasNextPage=true)")
+marker = f"<!-- reviewd:head={head_sha} -->"
+reviewd_bodies = []
+for r in pr.get("reviews") or []:
+    if (r.get("state") or "").upper() == "DISMISSED":
+        continue
+    body = str(r.get("body") or "")
+    lines = [ln.rstrip("\r") for ln in body.split("\n")]
+    if head_sha and marker in lines:
+        reviewd_bodies.append((body, lines))
+if reviewd_bodies:
+    latest_body, latest_lines = reviewd_bodies[-1]
+    verdict_lines = [ln for ln in latest_lines if ln.startswith("<!-- reviewd:verdict=")]
+    if verdict_lines:
+        v = verdict_lines[-1]
+        is_blocking = v.startswith("<!-- reviewd:verdict=blocking ") or v == "<!-- reviewd:verdict=blocking-->"
+    else:
+        is_blocking = bool(re.search(r"Missing required proof|\*\*P[01]\*\* [1-9]", latest_body))
+    if is_blocking:
+        blockers.append(f"blocking reviewd verdict on {head_sha[:10]}")
 ms = str(pr.get("mergeStateStatus") or "")
 if ms in ("DIRTY", "BEHIND", "BLOCKED", "UNSTABLE"):
     blockers.append(f"mergeStateStatus is {ms}")
