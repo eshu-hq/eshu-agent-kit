@@ -50,15 +50,40 @@ lane or a scheduled gate does not defer it.
 
 A P2 **does not block** when it is genuinely orthogonal to the PR's claims,
 needs its own proof or a design decision, or would only be reachable by widening
-scope. Disposition it `deferred-to-linked-follow-up`, state it in the PR, and
-merge.
+scope.
 
 **Apply both criteria before considering deferral, and record the result.**
 Deferral is only available once the finding has failed criterion 1 and
-criterion 2, so an agent that reaches the owner-agreement paragraph without
-having tested them is asking about a branch that may not be open. State, for
-each criterion, whether the finding failed it and why; naming one criterion
-leaves the gate half-tested, and "it is a P2" tests neither.
+criterion 2 (or qualifies under the fix-induced convergence rule below), so an
+agent that reaches the deferral gate without having tested them is asking about
+a branch that may not be open. State, for each criterion, whether the finding
+failed it and why; naming one criterion leaves the gate half-tested, and "it is
+a P2" tests neither.
+
+**Apply the Worth-Filing Gate before creating a follow-up issue.** The
+Worth-Filing Gate never excuses or defers a `P0`, a `P1` (including missing
+proof-matrix rows or unmeasured hot-path performance changes), or a blocking
+`P2` that meets criterion 1 or criterion 2. It governs only non-blocking `P2`
+candidates entering deferral, requiring BOTH:
+
+1. **Plain-English real-world impact:** What breaks for a user, operator, or
+   contributor if we never fix this?
+2. **Observed evidence:** A failing test, live query/log/error output, or an
+   exact reachable `file:line` code trace (use `## Theory (not yet proven)`
+   with a falsifying check only when missing access blocks confirming a
+   concrete symptom).
+
+Route non-blocking `P2` candidates cleanly:
+
+- **Passes the Worth-Filing Gate:** disposition `deferred-to-linked-follow-up`,
+  file one linked GitHub issue, record its verbatim severity-table category and
+  owner agreement in the PR, and merge.
+- **Fails the Worth-Filing Gate** (speculative "what-if" with no reachable
+  caller, unmeasured non-hot-path performance guess, naming/style taste, or no
+  concrete failure impact): **MUST NOT file a GitHub issue.** Disposition it
+  `not-a-bug-with-evidence` when guarded by an existing invariant, or re-grade
+  it to **`P3`** (record it in the verdict's P3 list / PR comment, or fix in
+  one line if trivial).
 
 One exception, and only one: the fix-induced convergence rule below. A P2 that
 a review fix introduced may be deferred even when criterion 2 would hold it,

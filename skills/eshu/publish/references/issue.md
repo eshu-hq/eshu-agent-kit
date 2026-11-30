@@ -17,6 +17,25 @@ For a checklist, state the purpose, then list the prerequisites and monitoring
 steps. Keep technical identifiers, but explain unfamiliar shorthand in context.
 Do not replace incomplete work with claims that it is already done.
 
+## Worth-Filing Gate
+
+Before drafting a GitHub issue, verify BOTH conditions:
+
+1. **Plain-English real-world impact:** State clearly in the bold lead and
+   `## Problem` what breaks for a user, operator, or contributor if we never
+   fix this (wrong answer, outage/stall, operator block, or measured cost above
+   budget).
+2. **Observed evidence:** Include a failing test, live query/log/error output,
+   or an exact reachable `file:line` code trace. Use
+   `## Theory (not yet proven)` with an explicit falsifying check only when
+   missing infrastructure or access prevents confirming a concrete symptom.
+
+Do not file a GitHub issue for a speculative or theoretical review nit with
+zero observed incidence and no data-corruption or outage risk; keep it as a P3
+note in the review verdict or an inline code comment. Do not split dependent
+follow-ups of an unbuilt feature into separate issues — fold them into the
+parent issue's `## Acceptance criteria`.
+
 ## Order
 
 1. **Lead.** One bold sentence: what is wrong, and for whom or what.
@@ -48,6 +67,11 @@ Do not replace incomplete work with claims that it is already done.
   failing line and collapse the rest.
 - Keep the `competitive-audit` issue form headings exactly as the form defines
   them. `audit-preflight` parses them.
+- Keep unexplained session shorthand (such as `S1-STOP`, `Gate B`, `bar (b)`,
+  `T0 census`, `Lane-1b`, `M22`, or `Wave 3`) out of issue prose outside
+  `<details>`, code fences, and inline backticks; `check-shape.sh --issue`
+  rejects it, and the `issue-shape-guard.sh` PreToolUse hook blocks
+  `gh issue create` and body-editing `gh issue edit` calls that fail the check.
 
 ## Example
 

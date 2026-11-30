@@ -15,6 +15,7 @@ Install them two ways. The marketplace plugin registers everything below automat
 | `skill-nudge.sh` | PreToolUse | `Edit\|MultiEdit\|Write` | Refuses edits to a governed surface until the governing skill loads. Table overridable per repo via `.agents/nudge-table.sh`. |
 | `guard-live-gate.sh` | PreToolUse | `Bash` | Refuses a second live gate while Eshu ports are bound. Silent outside Eshu checkouts. |
 | `pr-watch-guard.sh` | PreToolUse | `Bash` / Muse `monitor`, `report_progress` | Marks session PRs watched when `watch-pr.sh`/`pr-watch` starts; blocks `git push` when unpushed commits carry placeholder/invalid git identities (`KIT_GIT_AUTHOR_GUARD_OFF=1`) or when an open PR has unanswered P0/P1 threads on untouched files (`KIT_PR_THREADS_GUARD_OFF=1`); on Muse, blocks one-shot `gh pr view` inside `monitor` and blocks `report_progress(snooze_minutes>0)` while an opened PR is unwatched. |
+| `issue-shape-guard.sh` | PreToolUse | `Bash` / `run_command` | Blocks `gh issue create` and body/title-editing `gh issue edit` in Eshu-family repos when the draft fails `check-shape.sh --issue` (shape, private identifiers, unexplained session shorthand outside `<details>`) or when the title carries a private identifier (`KIT_ISSUE_SHAPE_MODE=checklist` for checklists; `KIT_ISSUE_SHAPE_GUARD_OFF=1` or `CLAUDE_HOOK_ALLOW=1` to override). |
 | `skill-loaded.sh` | PostToolUse | `Skill` | Records loaded skills as `/tmp` markers the nudge checks. |
 | `issue-capture.sh` | PostToolUse | `Bash` | Ledgers issues filed during a goal so the Stop gate can enforce them. |
 | `pr-watch-nudge.sh` | PostToolUse | `Bash` / `run_command` / `afterShellExecution` | Fires on `gh pr create`, records the opened PR as unwatched, logs `pr-opened`, and injects the exact `scripts/watch-pr.sh` command for the active harness. |
@@ -226,7 +227,7 @@ Project hooks run only for trusted workspaces (unverified for this install).
 | --- | --- | --- |
 | `PostToolUse` | `read_file\|view_file` | `skill-loaded.sh`, only for `.../skills/<id>/SKILL.md` |
 | `PreToolUse` | `edit_file\|write_file` | `skill-nudge.sh` |
-| `PreToolUse` | `run_command` | `guard-live-gate.sh` |
+| `PreToolUse` | `run_command` | `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh` |
 | `Stop` | none | `goal-continue.sh` |
 
 **Adapter contract.** agy speaks camelCase JSON on stdin and reads one JSON

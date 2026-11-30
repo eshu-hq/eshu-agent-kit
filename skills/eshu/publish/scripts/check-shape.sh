@@ -122,12 +122,6 @@ function flush(   first, w, len) {
   if (full_low ~ /(full([[:space:]]+[a-z0-9_.\/-]+)?[[:space:]]+suite[[:space:]]+(green|pass)|all[[:space:]]+tests[[:space:]]+pass)/) {
     if (full_low !~ /(live[- ]?(db|postgres|neo4j|backend|test)|dsn|hermetic|t\.skip|skipped[[:space:]]+(live|db|postgres|integration)|[0-9]+[[:space:]]+skip)/) unscoped_full_suite = 1
   }
-  if (!infence && !indet) {
-    low = tolower(t)
-    if (low ~ /(i hope this helps|let me know if|great question|happy to help)/) slop_chat++
-    if (low ~ /(^|[^a-z])(delve|tapestry|testament|pivotal|vibrant|flywheel|north star)([^a-z]|$)/) slop_vocab++
-    if (low ~ /not just .* but /) slop_contrast++
-  }
   t = line
   sub(/^[ \t]+/, "", t)
   if (infence) {
@@ -149,6 +143,23 @@ function flush(   first, w, len) {
   }
   if (line ~ /^[ \t]*<\/details>[ \t]*$/) { flush(); indet = 0; next }
   if (indet) next
+  clean = line
+  gsub(/``[^`]*``/, "", clean)
+  gsub(/`[^`]*`/, "", clean)
+  gsub(/https?:\/\/[^[:space:])>]+/, "", clean)
+  low = tolower(clean)
+  if (low ~ /(i hope this helps|let me know if|great question|happy to help)/) slop_chat++
+  if (low ~ /(^|[^a-z])(delve|tapestry|testament|pivotal|vibrant|flywheel|north star)([^a-z]|$)/) slop_vocab++
+  if (low ~ /not just .* but /) slop_contrast++
+  if (clean ~ /(^|[^A-Za-z0-9_.-])S[0-9]+-[A-Z][A-Z0-9_-]*([^A-Za-z0-9_-]|$)/ ||
+      clean ~ /(^|[^A-Za-z0-9_.-])[Gg]ate[[:space:]]+[A-Z]([^A-Za-z0-9_-]|$)/ ||
+      clean ~ /(^|[^A-Za-z0-9_.-])[Bb]ar[[:space:]]*\([a-z0-9]\)([^A-Za-z0-9_-]|$)/ ||
+      low ~ /(^|[^A-Za-z0-9_.-])(t[0-9]+[[:space:]]+census|arbiter[[:space:]]+delta)([^A-Za-z0-9_-]|$)/ ||
+      clean ~ /(^|[^A-Za-z0-9_.-])[Ll]ane[-_[:space:]]+[0-9]+[A-Za-z]?([^A-Za-z0-9_-]|$)/ ||
+      clean ~ /(^|[^A-Za-z0-9_.-])M[0-9][0-9]+([^A-Za-z0-9_-]|$)/ ||
+      clean ~ /(^|[^A-Za-z0-9_.-])[Ww]ave[-_[:space:]]+[0-9]+([^A-Za-z0-9_-]|$)/) {
+    fail("shorthand", "line " NR " contains unexplained session shorthand outside <details>; write plain English or move session IDs into <details>")
+  }
   if (line ~ /^#+[ \t]/) {
     flush()
     if (line ~ /^## /) {
