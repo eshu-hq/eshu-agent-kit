@@ -19,7 +19,7 @@ no() {
 }
 
 # 1. core skills live in skills/core/, debrief is extracted, and layer-lint.sh passes with zero T1 hits.
-core_skills=(architect correct explain interrogate ketchup papercut show-me-your-work)
+core_skills=(architect correct explain goal-creator interrogate ketchup papercut show-me-your-work)
 core_present=1
 for s in "${core_skills[@]}"; do
 	if [ ! -f "${KIT_DIR}/skills/core/${s}/SKILL.md" ] || [ -e "${KIT_DIR}/skills/eshu/${s}" ]; then

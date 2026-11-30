@@ -42,6 +42,7 @@ Candidate-core annotations (recorded, not executed): `publish` (Wording, `wordin
 | — | architect | core | added |
 | — | correct | core | added |
 | — | explain | core | added |
+| — | goal-creator | core | added |
 | — | interrogate | core | added |
 | — | ketchup | core | added |
 | — | show-me-your-work | core | added |

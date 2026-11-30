@@ -35,6 +35,9 @@
   {"id": "security-scan-gates-pos-1", "kind": "positive", "prompt": "security-scan.yml failed on govulncheck after a Go toolchain bump; reproduce it locally and filter the SARIF output.", "expect": ["security-scan-gates"]},
   {"id": "mcp-call-rigor-pos-1", "kind": "positive", "prompt": "Before I call the Eshu MCP tool over tools/call at POST /mcp/message, what scope, limit, and timeout should I set?", "expect": ["mcp-call-rigor"]},
   {"id": "papercut-pos-1", "kind": "positive", "prompt": "The skill told me to run a script that does not exist and failed silently; file a papercut issue for it.", "expect": ["papercut"]},
+  {"id": "goal-creator-pos-1", "kind": "positive", "prompt": "Create me a goal prompt based on your recommendations so I can launch a fresh /goal session.", "expect": ["goal-creator"]},
+  {"id": "goal-creator-neg-1", "kind": "negative", "prompt": "Explain what SMART goals are in project management.", "expect": [], "reject": ["goal-creator"]},
+  {"id": "goal-creator-cmp-1", "kind": "competing", "prompt": "Turn issues 11874 and 11875 plus our cleanup plan into a ready-to-paste /goal prompt without starting implementation yet.", "expect": ["goal-creator"], "reject": ["issue-driver"]},
   {"id": "chat-neg-1", "kind": "negative", "prompt": "What is the capital of Australia?", "expect": [], "reject": ["*"]},
   {"id": "chat-neg-2", "kind": "negative", "prompt": "Convert 72 degrees Fahrenheit to Celsius and show the arithmetic.", "expect": [], "reject": ["*"]}
 ]}
