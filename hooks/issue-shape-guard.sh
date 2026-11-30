@@ -12,9 +12,10 @@
 #   - or the issue title (or a --template body) carries a private identifier.
 #
 # Fail-open contract: exits 0 outside Eshu-family repos, on missing python3/rg,
-# on non-issue commands, on label/milestone-only edits, on dynamic unresolvable
-# paths/vars, and when KIT_ISSUE_SHAPE_GUARD_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set
-# in the environment or as a leading command-segment assignment.
+# on non-issue commands, on label/milestone-only edits, on piped stdin
+# (`cmd | gh issue ... --body-file -`) or dynamic unresolvable paths/vars, and
+# when KIT_ISSUE_SHAPE_GUARD_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set in the
+# environment or as a leading command-segment assignment.
 set -uo pipefail
 
 [ "${KIT_ISSUE_SHAPE_GUARD_OFF:-0}" = "1" ] && exit 0

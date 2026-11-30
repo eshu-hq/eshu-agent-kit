@@ -213,6 +213,9 @@ expect_block "RED: explicit -R github.com/eshu-hq/eshu from unrelated cwd still 
 expect_block "RED: existing --body-file bad.md blocks" "${REPO}" \
 	"gh issue create --title 'Fix bug' --body-file bad.md" "FAIL lead"
 
+expect_block "RED: --body-file - < bad.md stdin redirect blocks" "${REPO}" \
+	"gh issue create --title 'Fix bug' --body-file - < bad.md" "FAIL lead"
+
 expect_block "RED: --template skips structure but still blocks private ID" "${REPO}" \
 	"gh issue create --template bug.yml --title 'Clean' --body 'Observed on ${PRIV_TOK}.'" "FAIL private-identifier"
 
@@ -256,6 +259,9 @@ expect_allow "GREEN: sh -c wrapper allows valid --body-file" "${REPO}" \
 
 expect_allow "GREEN: valid draft via relative --body-file" "${REPO}" \
 	"gh issue create --title 'Clean bug' --body-file good.md"
+
+expect_allow "GREEN: valid draft via --body-file - < good.md stdin redirect" "${REPO}" \
+	"gh issue create --title 'Clean bug' --body-file - < good.md"
 
 expect_allow "GREEN: checklist allowed with leading KIT_ISSUE_SHAPE_MODE=checklist" "${REPO}" \
 	"KIT_ISSUE_SHAPE_MODE=checklist gh issue create --title 'Release checklist' --body-file checklist.md"

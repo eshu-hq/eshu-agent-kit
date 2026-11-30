@@ -23,36 +23,24 @@ WRAPPER_VAL_FLAGS = {
     "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from", "-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type"},
 }
 SHELL_CMDS = {"sh", "bash", "dash", "zsh"}
-GH_GLOBAL_VALUE_FLAGS = {"-R", "--repo"}
 
 
 def tokenize_shell(cmd):
-    """Split shell text into segments of (tokens, heredocs, here_strings).
-
-    Respects single quotes, double quotes, backslashes, $(...) subshells,
-    heredocs (<<TAG / <<'TAG' / <<"TAG" / <<-TAG), here-strings (<<<), and
-    command separators (;, &&, ||, |, &, unquoted newline).
-    """
-    segments = []
-    cur_tokens = []
-    cur_heredocs = []  # list of (delimiter, strip_tabs, content_or_None)
-    cur_herestrings = []
+    """Split shell text into segments of tokens, heredocs, here-strings, and `< file`."""
+    segments, cur_tokens, cur_heredocs, cur_herestrings, cur_stdin = [], [], [], [], None
     pending_heredocs = []  # [(seg_idx, hd_idx, delimiter, strip_tabs)]
-
-    i = 0
-    n = len(cmd)
+    i, n = 0, len(cmd)
 
     def flush_seg():
-        nonlocal cur_tokens, cur_heredocs, cur_herestrings
-        if cur_tokens or cur_heredocs or cur_herestrings:
+        nonlocal cur_tokens, cur_heredocs, cur_herestrings, cur_stdin
+        if cur_tokens or cur_heredocs or cur_herestrings or cur_stdin:
             segments.append({
                 "tokens": cur_tokens,
                 "heredocs": cur_heredocs,
                 "herestrings": cur_herestrings,
+                "stdin_file": cur_stdin,
             })
-            cur_tokens = []
-            cur_heredocs = []
-            cur_herestrings = []
+            cur_tokens, cur_heredocs, cur_herestrings, cur_stdin = [], [], [], None
 
     def read_word(pos):
         """Read one shell word starting at pos; returns (raw, value, dynamic, new_pos)."""
@@ -260,11 +248,13 @@ def tokenize_shell(cmd):
                 cur_heredocs.append("")
                 pending_heredocs.append((len(segments), hd_idx, delim, strip_tabs))
                 continue
-            # Regular input redirect
+            # Regular input redirect (< file)
             i += 1
             while i < n and cmd[i] in " \t":
                 i += 1
-            _, _, _, i = read_word(i)
+            _, sval, sdyn, i = read_word(i)
+            if sval:
+                cur_stdin = (sval, sdyn)
             continue
         if ch == ">":
             i += 2 if cmd[i:i + 2] in (">>", ">&") else 1
@@ -439,6 +429,8 @@ def parse_gh_issue_segment(seg, inherited_env=None, depth=0):
                     info["body_kind"], info["body_value"] = "text", seg["heredocs"][0]
                 elif seg["herestrings"] and not seg["herestrings"][0][1]:
                     info["body_kind"], info["body_value"] = "text", seg["herestrings"][0][0]
+                elif seg.get("stdin_file") and not seg["stdin_file"][1]:
+                    info["body_kind"], info["body_value"] = "file", seg["stdin_file"][0]
                 else:
                     info["body_kind"], info["body_value"] = "dynamic", ""
             else:
