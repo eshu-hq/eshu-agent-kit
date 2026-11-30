@@ -54,10 +54,12 @@ suites=(
 	hooks/tests/test-goal-continue-hook.sh
 	hooks/tests/test-goal-issues-defer-url.sh
 	hooks/tests/test-guard-live-gate.sh
+	hooks/tests/test-issue-shape-guard.sh
 	hooks/tests/test-muse-wrappers.sh
 	hooks/tests/test-pr-watch-hooks.sh
 	hooks/tests/test-skill-nudge-docs.sh
 	hooks/tests/test-stop-failure.sh
+	skills/eshu/publish/scripts/test-check-shape.sh
 )
 
 failed=()

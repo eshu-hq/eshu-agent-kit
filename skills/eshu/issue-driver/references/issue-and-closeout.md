@@ -12,11 +12,25 @@ late both came from treating a filed issue as finished work. Settle these first:
 2. Search before you create: `gh issue list --state open --search "<key words>"`
    and the open children of the epic. When one matches, comment on it with what
    you found. Never open a second issue for the same problem.
-3. File only real work: it needs a design decision, its own measurement or
-   proof, access you do not have, or it spans more than one package owner. The
-   number of issues is not limited, but each issue is exactly one problem. Do
-   not bundle two problems into one issue, and do not split one problem across
-   several.
+3. **Worth-Filing Gate (both conditions required):** Before creating any GitHub
+   issue — standalone or from a review deferral — verify BOTH:
+   - **Plain-English real-world impact:** State clearly what breaks for a user,
+     operator, or contributor if we never fix this (wrong answer, outage/stall,
+     operator block, or measured cost above budget).
+   - **Observed evidence:** Cite a failing test, live query/log/error output, or
+     an exact reachable `file:line` code trace. Use `## Theory (not yet proven)`
+     with an explicit falsifying check only when missing infrastructure or
+     access prevents confirming a concrete symptom directly.
+   Purely speculative or theoretical review nits with zero observed incidence
+   and no data-corruption or outage risk do **not** get a GitHub issue:
+   re-grade them to P3 (in the verdict's P3 list / PR comment) or leave an
+   inline code comment.
+4. File only real work that passes the Worth-Filing Gate: it needs a design
+   decision, its own measurement or proof, access you do not have, or it spans
+   more than one package owner. Each issue is exactly one problem: do not
+   bundle two problems into one issue, and do not split one unbuilt feature
+   into premature follow-up tickets (fold dependent acceptance criteria into
+   the parent issue instead).
 
 ## Issues Created During A Goal
 
@@ -33,10 +47,15 @@ turn that creates it and before work on it starts:
 2. Carry at least one **existing** label, chosen from `gh label list` output.
    Never invent a label; if no existing label fits, say so in the issue and
    the goal inventory instead of creating one silently.
-3. Be linked to its epic when one exists: search open `type:epic` issues
-   (`gh issue list --label type:epic --state open`), add `Part of #<epic>` to
-   the body and reference the epic from the goal inventory. When no epic fits,
-   state that explicitly in the inventory.
+3. Be linked to an epic **only when it directly implements or unblocks a stated
+   deliverable or acceptance criterion of that epic**: search open `type:epic`
+   issues (`gh issue list --label type:epic --state open`), add
+   `Part of #<epic>` to the body, and reference the epic from the goal
+   inventory. Incidental defects discovered along the way (unrelated subsystem
+   bugs, pre-existing CI/infra flakes, toolchain pins, or orthogonal cleanups)
+   MUST NOT carry `Part of #<current epic>`; link them with `Refs #<issue>` or
+   `Discovered during #<epic>` instead and state in the inventory that no epic
+   fits.
 4. Be worked as in-goal work, in a parallel lane where safe, now, not at the
    end. "Filed for later" is not an outcome. The only other exit is a
    `DEFER: #N <issue-comment-url>` line in the ledger pointing at the GitHub
@@ -49,11 +68,14 @@ Tell every subagent/workflow on the goal to follow this for issues it creates.
 ## Defects Found During The Drive
 
 Fix related defects inline when they fit the authorized change and its proof.
-Use `code-review`'s merge bar to classify blocking and deferred findings.
-A defect needing a design decision, unrelated projected-truth changes, or
-unavailable infrastructure may need separate work. Take the design decision to
-an arbiter model, not the owner. Create the follow-up issue inside the goal and
-link it to the originating issue and epic; the ledger then holds it to the goal.
+Use `code-review`'s merge bar and the Worth-Filing Gate above to classify
+blocking, deferrable, and P3 findings (do not file speculative or unmeasured
+nits as GitHub issues). A real defect needing a design decision, unrelated
+projected-truth changes, or unavailable infrastructure may need separate work.
+Take the design decision to an arbiter model, not the owner. Create the
+follow-up issue inside the goal and link it to the originating issue (add
+`Part of #<epic>` only when it directly advances that epic's stated goal); the
+ledger then holds it to the goal.
 Do not expand the drive silently: say in the goal report what was added.
 A small defect goes into an open PR of this goal that already touches that
 file, within the small-change tier. Otherwise file one issue for it (the ledger
@@ -89,6 +111,14 @@ is complete only when:
 - Before closing an issue as fixed, the applicable full verification suite from
   `docs/public/reference/local-testing.md` has run with exact tool versions and
   captured results. A code inspection or unsupported prior summary is not proof.
+- **Already-merged performance PRs:** Do not hold an issue open for retroactive
+  before/after QA paperwork once its fixing PR is already `MERGED`. Close it on
+  a fast current-state health check: confirm the merge commit is an ancestor of
+  `origin/main` (`git merge-base --is-ancestor <merge-sha> origin/main`),
+  confirm current tests or live read-only health show it is not hurting today
+  with no open post-merge regression issue, and close citing the PR URL, merge
+  commit SHA, and health check result. Leave a merged performance leaf open
+  only when a specific live rollout gate genuinely blocks deployment.
 
 If the request ends at PR creation, report the PR and pending CI/review state;
 do not claim the stronger merged/closed completion conditions or continue into

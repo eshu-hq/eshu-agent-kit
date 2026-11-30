@@ -379,6 +379,30 @@ printf 'Fixture r_0a1b2c3d on the QA environment.\n' | with id-clean
 expect_not "identifier: fixture id and plain prose are quiet" 0 "private-identifier" pr "${tmp}/id-clean.md"
 expect_not "identifier: the clean fixture passes" 0 "FAIL" pr "${good}"
 
+# --- Unexplained session shorthand fails outside <details>, code fences, and backticks.
+for pair in \
+	"s1-stop:Hit S1-STOP before rollout." \
+	"gate-b:Blocked on Gate B approval." \
+	"bar-b:Still misses bar (b) on QA." \
+	"t0-census:Run the T0 census first." \
+	"arbiter-delta:See arbiter delta for scope." \
+	"lane-1b:Split from Lane-1b." \
+	"m22:Measured in M22 yesterday." \
+	"wave-3:Remaining Wave 3 cleanup."; do
+	k="${pair%%:*}"
+	v="${pair#*:}"
+	printf '%s\n' "${v}" | with "sh-${k}"
+	expect "shorthand RED: ${k} fails in prose" 1 "FAIL shorthand" pr "${tmp}/sh-${k}.md"
+done
+printf '```text\nS1-STOP Gate B bar (b) T0 census Lane-1b M22 Wave 3\n```\n' | with sh-fence
+expect_not "shorthand GREEN: fenced tokens pass" 0 "shorthand" pr "${tmp}/sh-fence.md"
+printf '<details>\n<summary>Evidence</summary>\n\nS1-STOP Gate B bar (b) T0 census arbiter delta Lane-1b M22 Wave 3\n\n</details>\n' | with sh-details
+expect_not "shorthand GREEN: tokens inside <details> pass" 0 "shorthand" pr "${tmp}/sh-details.md"
+printf 'Mentioning `S1-STOP`, `Gate B`, `bar (b)`, `T0 census`, `Lane-1b`, `M22`, and `Wave 3` in backticks stays quiet.\n' | with sh-backticks
+expect_not "shorthand GREEN: tokens in inline backticks pass" 0 "shorthand" pr "${tmp}/sh-backticks.md"
+printf 'Near misses: Apple M3, B-7, B-12, P2, T1, S3-compatible, gate a PR, CI wave, parallel lane, foo bar (baz), https://example.com/Wave-3/M22.\n' | with sh-nearmiss
+expect_not "shorthand GREEN: near-miss legitimate terms pass" 0 "shorthand" pr "${tmp}/sh-nearmiss.md"
+
 # --- Unbacked review and unscoped full-suite claims must fail under --pr.
 printf 'Refs #1.\n\n**Tighten queue check.**\n\n| At a glance | |\n|---|---|\n| Review | Clean preliminary review: 0 P0, 0 P1 |\n\n**NOT_CHECKED:** verdict at HEAD?\n' >"${tmp}/unbacked-rev.md"
 expect "unbacked-review-claim: bare 0 P0/0 P1 fails even if verdict appears elsewhere" 1 "FAIL unbacked-review-claim" pr "${tmp}/unbacked-rev.md"
