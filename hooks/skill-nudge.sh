@@ -73,6 +73,7 @@ ROOT="$(kit_root_path "$FP")" || exit 0
 #   eshu-session-lifecycle  session events; nudged by on-compact.sh
 #   eshu-executor-preflight run by an executor at handoff, not on a path
 #   papercut                invoked on agent friction events, not a file path
+#   goal-creator            invoked to draft a /goal prompt, not on a file path
 # NUDGE_EXEMPT_END
 
 # IDS is the canonical, space-separated list this hook enforces. NOTE is the

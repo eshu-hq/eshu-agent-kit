@@ -1,0 +1,31 @@
+# Optional machine-local operator profile for the `goal-creator` skill.
+#
+# Copy this file to: ~/.config/agent-kit/goal-profile.yaml
+# NEVER commit your filled-in copy to any git repository (public or team-shared).
+# Leave this file absent if your goals do not touch live clusters or deploy repos.
+
+version: 1
+
+# Optional default orchestration preferences applied to drafted /goal prompts.
+defaults:
+  coordinator_only_pre_push: true
+  one_worktree_per_issue: true
+  arbiter_for_design_and_fanout: true
+
+# Optional live-environment profiles (ONLY injected when a goal explicitly asks
+# to inspect or deploy to that environment).
+environments:
+  staging:
+    kube_context: "staging-cluster"
+    namespace: "app"
+    deploy_repo: "~/repos/example-deploy-repo"
+    # Optional: override the GitHub CLI account for the deploy repo org.
+    # Omit to use the active `gh auth status` account.
+    deploy_gh_user: "your-gh-username"
+    db_access: "read-only"
+    allow_tool_install: true
+    # Optional consent presets when this environment is requested.
+    consent:
+      - pr-create
+      - pr-merge
+      - deploy-staging

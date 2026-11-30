@@ -189,7 +189,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: --no-progress --verbose './**/*.md'
+          args: --no-progress --verbose --max-concurrency 8 --max-retries 4 --retry-wait-time 2 './**/*.md'
           fail: true
 
   actionlint:
