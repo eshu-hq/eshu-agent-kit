@@ -198,6 +198,15 @@ expect_block "RED: trailing # -h comment does not bypass guard" "${REPO}" \
 expect_block "RED: env -u FOO wrapper still enforces guard" "${REPO}" \
 	"env -u FOO gh issue create --title 'Fix bug' --body 'No headings or lead'" "FAIL lead"
 
+expect_block "RED: sh -c wrapper still enforces guard" "${REPO}" \
+	"sh -c 'gh issue create --title T --body flat'" "FAIL lead"
+
+expect_block "RED: bash -lc wrapper still enforces guard" "${REPO}" \
+	"bash -lc 'gh issue create --title T --body flat'" "FAIL lead"
+
+expect_block "RED: sudo -u root wrapper still enforces guard" "${REPO}" \
+	"sudo -u root gh issue create --title T --body flat" "FAIL lead"
+
 expect_block "RED: explicit -R github.com/eshu-hq/eshu from unrelated cwd still blocks" "${OTHER}" \
 	"gh issue create -R github.com/eshu-hq/eshu --title 'Cross repo' --body 'No headings'" "FAIL lead"
 
@@ -241,6 +250,9 @@ EOF
 
 expect_allow "GREEN: explicit -R other-org/other-repo from Eshu cwd fails open" "${REPO}" \
 	"gh issue create -R other-org/other-repo --title 'Other' --body 'No headings'"
+
+expect_allow "GREEN: sh -c wrapper allows valid --body-file" "${REPO}" \
+	"sh -c 'gh issue create --title Clean --body-file good.md'"
 
 expect_allow "GREEN: valid draft via relative --body-file" "${REPO}" \
 	"gh issue create --title 'Clean bug' --body-file good.md"

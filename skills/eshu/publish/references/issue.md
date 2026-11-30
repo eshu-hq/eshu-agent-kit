@@ -72,6 +72,9 @@ parent issue's `## Acceptance criteria`.
   `<details>`, code fences, and inline backticks; `check-shape.sh --issue`
   rejects it, and the `issue-shape-guard.sh` PreToolUse hook blocks
   `gh issue create` and body-editing `gh issue edit` calls that fail the check.
+  Wrap literal `M<digits>` hardware or part codes (for example `` `M10` ``) in
+  inline backticks or place them in `<details>` so they do not trip the
+  session-shorthand check.
 
 ## Example
 

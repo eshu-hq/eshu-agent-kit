@@ -17,7 +17,12 @@ import sys
 
 ALLOWED_TOOLS = {"", "bash", "run_command", "shell"}
 ENV_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
-WRAPPER_CMDS = {"env", "command", "nohup", "exec"}
+WRAPPER_CMDS = {"env", "command", "nohup", "exec", "sudo"}
+WRAPPER_VAL_FLAGS = {
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from", "-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type"},
+}
+SHELL_CMDS = {"sh", "bash", "dash", "zsh"}
 GH_GLOBAL_VALUE_FLAGS = {"-R", "--repo"}
 
 
@@ -295,12 +300,48 @@ def unwrap_cat_heredoc(val):
     return None
 
 
-def parse_gh_issue_segment(seg):
+def match_opt(tokens, idx, short_f, long_f):
+    """Match -X val / -Xval / --long val / --long=val; returns (matched, val, dyn, next_idx)."""
+    _, t, dyn = tokens[idx]
+    if t == short_f or t == long_f:
+        if idx + 1 < len(tokens):
+            return True, tokens[idx + 1][1], tokens[idx + 1][2], idx + 2
+        return True, "", False, idx + 1
+    if t.startswith(long_f + "="):
+        return True, t.split("=", 1)[1], dyn, idx + 1
+    if short_f and t.startswith(short_f) and len(t) > len(short_f) and not t.startswith("--"):
+        return True, t[len(short_f):], dyn, idx + 1
+    return False, "", False, idx
+
+
+def extract_shell_c_script(tokens, idx):
+    """If tokens[idx:] is a shell -c/-lc invocation with a literal script, return it."""
+    i = idx
+    while i < len(tokens):
+        _, t, dyn = tokens[i]
+        if t == "--":
+            return None
+        if t in ("-o", "+o") and i + 1 < len(tokens):
+            i += 2
+            continue
+        if t == "-c" or (t.startswith("-") and not t.startswith("--") and "c" in t[1:]):
+            if i + 1 < len(tokens) and not tokens[i + 1][2]:
+                return tokens[i + 1][1]
+            return None
+        if t.startswith("-") or t.startswith("+"):
+            i += 1
+            continue
+        return None
+    return None
+
+
+def parse_gh_issue_segment(seg, inherited_env=None, depth=0):
+    """Return a list of parsed gh-issue dicts (unwrapping sh/bash -c up to depth 3)."""
     tokens = seg["tokens"]
     if not tokens:
-        return None
+        return []
 
-    env_vars = {}
+    env_vars = dict(inherited_env or {})
     idx = 0
     while idx < len(tokens):
         raw, val, _ = tokens[idx]
@@ -309,144 +350,110 @@ def parse_gh_issue_segment(seg):
             env_vars[m.group(1)] = m.group(2)
             idx += 1
             continue
-        if val in WRAPPER_CMDS:
-            wrapper = val
+        base = os.path.basename(val)
+        if base in WRAPPER_CMDS:
             idx += 1
+            vflags = WRAPPER_VAL_FLAGS.get(base, ())
             while idx < len(tokens) and tokens[idx][1].startswith("-"):
                 flag = tokens[idx][1]
                 idx += 1
-                if wrapper == "env" and flag in ("-u", "--unset", "-C", "--chdir") and idx < len(tokens):
+                if flag == "--":
+                    break
+                if flag in vflags and idx < len(tokens):
                     idx += 1
             continue
         break
 
     if idx >= len(tokens):
-        return None
+        return []
     cmd_name = os.path.basename(tokens[idx][1])
+    if cmd_name in SHELL_CMDS and depth < 3:
+        script = extract_shell_c_script(tokens, idx + 1)
+        if script and "gh" in script and "issue" in script:
+            return collect_matches(script, env_vars, depth + 1)
+        return []
     if cmd_name != "gh":
-        return None
+        return []
     idx += 1
 
-    # Walk past optional global gh flags before `issue`
     repo = ""
     while idx < len(tokens):
-        t = tokens[idx][1]
-        if t in GH_GLOBAL_VALUE_FLAGS and idx + 1 < len(tokens):
-            repo = tokens[idx + 1][1]
-            idx += 2
-        elif t.startswith("--repo="):
-            repo = t.split("=", 1)[1]
-            idx += 1
-        elif t.startswith("-R") and len(t) > 2:
-            repo = t[2:]
-            idx += 1
-        elif t.startswith("-"):
+        hit, v, _, idx2 = match_opt(tokens, idx, "-R", "--repo")
+        if hit:
+            repo, idx = v, idx2
+        elif tokens[idx][1].startswith("-"):
             idx += 1
         else:
             break
 
-    if idx + 1 >= len(tokens):
-        return None
-    if tokens[idx][1] != "issue" or tokens[idx + 1][1] not in ("create", "edit"):
-        return None
-    subcmd = tokens[idx + 1][1]
-    idx += 2
-
+    if idx + 1 >= len(tokens) or tokens[idx][1] != "issue" or tokens[idx + 1][1] not in ("create", "edit"):
+        return []
     info = {
-        "subcmd": subcmd,
+        "subcmd": tokens[idx + 1][1],
         "repo": repo,
         "env": env_vars,
         "skip_structure": False,
         "has_help": False,
         "title": None,
         "title_dynamic": False,
-        "body_kind": "none",  # none | text | file | dynamic
+        "body_kind": "none",
         "body_value": "",
     }
-
-    def take_val(cur_i, opt_val=None, opt_dyn=False):
-        if opt_val is not None:
-            return opt_val, opt_dyn, cur_i + 1
-        if cur_i + 1 < len(tokens):
-            return tokens[cur_i + 1][1], tokens[cur_i + 1][2], cur_i + 2
-        return "", False, cur_i + 1
+    idx += 2
 
     while idx < len(tokens):
-        _, t, dyn = tokens[idx]
+        _, t, _ = tokens[idx]
         if t in ("-h", "--help"):
             info["has_help"] = True
             idx += 1
-        elif t in ("-R", "--repo"):
-            v, _, idx = take_val(idx)
-            info["repo"] = v
-        elif t.startswith("--repo="):
-            info["repo"] = t.split("=", 1)[1]
-            idx += 1
-        elif t.startswith("-R") and len(t) > 2:
-            info["repo"] = t[2:]
-            idx += 1
-        elif t in ("-T", "--template", "-w", "--web", "-e", "--editor", "--recover") or t.startswith("--template="):
+            continue
+        hit, v, d, idx2 = match_opt(tokens, idx, "-R", "--repo")
+        if hit:
+            info["repo"], idx = v, idx2
+            continue
+        if t in ("-T", "--template", "-w", "--web", "-e", "--editor", "--recover") or t.startswith("--template="):
             info["skip_structure"] = True
-            if t in ("-T", "--template") and idx + 1 < len(tokens):
-                idx += 2
-            else:
-                idx += 1
-        elif t in ("-t", "--title") or t.startswith("--title=") or (t.startswith("-t") and len(t) > 2 and not t.startswith("--")):
-            if t.startswith("--title="):
-                v, d, idx = take_val(idx, t.split("=", 1)[1], dyn)
-            elif t.startswith("-t") and len(t) > 2:
-                v, d, idx = take_val(idx, t[2:], dyn)
-            else:
-                v, d, idx = take_val(idx)
-            info["title"] = v
-            info["title_dynamic"] = d
-        elif t in ("-b", "--body") or t.startswith("--body=") or (t.startswith("-b") and len(t) > 2 and not t.startswith("--")):
-            if t.startswith("--body="):
-                v, d, idx = take_val(idx, t.split("=", 1)[1], dyn)
-            elif t.startswith("-b") and len(t) > 2:
-                v, d, idx = take_val(idx, t[2:], dyn)
-            else:
-                v, d, idx = take_val(idx)
+            idx += 2 if (t in ("-T", "--template") and idx + 1 < len(tokens)) else 1
+            continue
+        hit, v, d, idx2 = match_opt(tokens, idx, "-t", "--title")
+        if hit:
+            info["title"], info["title_dynamic"], idx = v, d, idx2
+            continue
+        hit, v, d, idx2 = match_opt(tokens, idx, "-b", "--body")
+        if hit:
+            idx = idx2
             if d:
                 unwrapped = unwrap_cat_heredoc(v)
-                if unwrapped is not None:
-                    info["body_kind"] = "text"
-                    info["body_value"] = unwrapped
-                else:
-                    info["body_kind"] = "dynamic"
-                    info["body_value"] = ""
+                info["body_kind"] = "text" if unwrapped is not None else "dynamic"
+                info["body_value"] = unwrapped or ""
             else:
-                info["body_kind"] = "text"
-                info["body_value"] = v
-        elif t in ("-F", "--body-file") or t.startswith("--body-file=") or (t.startswith("-F") and len(t) > 2 and not t.startswith("--")):
-            if t.startswith("--body-file="):
-                v, d, idx = take_val(idx, t.split("=", 1)[1], dyn)
-            elif t.startswith("-F") and len(t) > 2:
-                v, d, idx = take_val(idx, t[2:], dyn)
-            else:
-                v, d, idx = take_val(idx)
+                info["body_kind"], info["body_value"] = "text", v
+            continue
+        hit, v, d, idx2 = match_opt(tokens, idx, "-F", "--body-file")
+        if hit:
+            idx = idx2
             if d:
-                info["body_kind"] = "dynamic"
-                info["body_value"] = ""
+                info["body_kind"], info["body_value"] = "dynamic", ""
             elif v == "-":
                 if seg["heredocs"]:
-                    info["body_kind"] = "text"
-                    info["body_value"] = seg["heredocs"][0]
+                    info["body_kind"], info["body_value"] = "text", seg["heredocs"][0]
                 elif seg["herestrings"] and not seg["herestrings"][0][1]:
-                    info["body_kind"] = "text"
-                    info["body_value"] = seg["herestrings"][0][0]
+                    info["body_kind"], info["body_value"] = "text", seg["herestrings"][0][0]
                 else:
-                    info["body_kind"] = "dynamic"
-                    info["body_value"] = ""
+                    info["body_kind"], info["body_value"] = "dynamic", ""
             else:
-                info["body_kind"] = "file"
-                info["body_value"] = v
-        else:
-            idx += 1
+                info["body_kind"], info["body_value"] = "file", v
+            continue
+        idx += 1
 
-    if info["has_help"]:
-        return None
-    return info
+    return [] if info["has_help"] else [info]
+
+
+def collect_matches(cmd, inherited_env=None, depth=0):
+    out = []
+    for seg in tokenize_shell(cmd):
+        out.extend(parse_gh_issue_segment(seg, inherited_env, depth))
+    return out
 
 
 def main():
@@ -477,12 +484,7 @@ def main():
     sid = str(d.get("session_id") or d.get("thread_id") or d.get("conversation_id") or "").strip()
     cwd = str(d.get("cwd") or "").strip()
 
-    matches = []
-    for seg in tokenize_shell(cmd):
-        parsed = parse_gh_issue_segment(seg)
-        if parsed is not None:
-            matches.append(parsed)
-
+    matches = collect_matches(cmd)
     if not matches:
         return 0
 
