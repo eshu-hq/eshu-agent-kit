@@ -12,7 +12,8 @@ on stdout, so each adapter translates in and out:
   agy-translate.py out <kind> <rc> <stdout-file> <stderr-file>
       sibling result -> the agy verdict JSON object on stdout.
 
-kind: skill-loaded | skill-nudge | guard-live-gate | goal-continue. Never
+kind: skill-loaded | skill-nudge | guard-live-gate | pr-watch-guard |
+pr-watch-nudge | issue-shape-guard | goal-continue. Never
 raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
 empty output). "allow" is never produced
 (agy defines it as an automatic approval).

@@ -63,12 +63,19 @@ parsed_json="$(printf '%s' "${payload}" | python3 "${PARSER}" 2>/dev/null)" || e
 [ -n "${parsed_json}" ] || exit 0
 
 # Check if target repo or cwd is in scope for Eshu issue hygiene without
-# executing any code inside payload cwd.
+# executing any code inside payload cwd. When -R/--repo is explicitly set,
+# scope is decided strictly from that target repository (never falling through
+# to cwd so cross-repo calls to unrelated repos always fail open).
 in_scope() {
 	local cwd="$1" repo="$2"
-	case "${repo}" in
-	eshu-hq/*) return 0 ;;
-	esac
+	if [ -n "${repo}" ]; then
+		local repo_low
+		repo_low="$(printf '%s' "${repo}" | tr '[:upper:]' '[:lower:]')"
+		case "${repo_low}" in
+		eshu-hq/* | *[/:]eshu-hq/*) return 0 ;;
+		*) return 1 ;;
+		esac
+	fi
 	if [ -n "${cwd}" ] && [ -d "${cwd}" ]; then
 		local dir="${cwd}"
 		while [ -n "${dir}" ] && [ "${dir}" != "/" ]; do
@@ -80,10 +87,11 @@ in_scope() {
 			fi
 			dir="$(dirname "${dir}")"
 		done
-		local remote=""
+		local remote="" remote_low=""
 		remote="$(git -C "${cwd}" config --get remote.origin.url 2>/dev/null || true)"
-		case "${remote}" in
-		*eshu-hq/*) return 0 ;;
+		remote_low="$(printf '%s' "${remote}" | tr '[:upper:]' '[:lower:]')"
+		case "${remote_low}" in
+		*[/:]eshu-hq/*) return 0 ;;
 		esac
 	fi
 	return 1
@@ -103,13 +111,15 @@ scan_private_text() {
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
+printf '%s' "${parsed_json}" >"${tmp_dir}/parsed.json"
 
 eval_out="$(
-	PARSED="${parsed_json}" TMP_DIR="${tmp_dir}" python3 - <<'PY' 2>/dev/null
+	TMP_DIR="${tmp_dir}" python3 - <<'PY' 2>/dev/null
 import json, os, shlex
 
-d = json.loads(os.environ["PARSED"])
 tmp = os.environ["TMP_DIR"]
+with open(os.path.join(tmp, "parsed.json"), encoding="utf-8") as fh:
+    d = json.load(fh)
 print("SID=" + shlex.quote(d.get("session_id", "")))
 print("CWD=" + shlex.quote(d.get("cwd", "")))
 matches = d.get("matches") or []

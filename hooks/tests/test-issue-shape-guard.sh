@@ -8,9 +8,12 @@
 set -uo pipefail
 
 export ESHU_SKILLS_TELEMETRY_OFF=1
+unset KIT_ISSUE_SHAPE_GUARD_OFF CLAUDE_HOOK_ALLOW KIT_ISSUE_SHAPE_MODE KIT_GLOBAL_HOOK KIT_HARNESS
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
+export HOME="${WORK}/home"
+mkdir -p "${HOME}"
 
 PASS=0
 FAIL=0
@@ -175,6 +178,29 @@ Just a flat paragraph.
 EOF
 )\"" "FAIL problem"
 
+expect_block "RED: --body \$(cat <<'EOF' ...) with apostrophe, list paren, and private ID" "${REPO}" \
+	"gh issue create --title 'Fix bug' --body \"\$(cat <<'EOF'
+**Eshu's check don't skip 1) prose.**
+
+## Problem
+
+Observed on ${PRIV_TOK} when users don't retry.
+
+## Acceptance criteria
+
+- [ ] Fix it.
+EOF
+)\"" "FAIL private-identifier"
+
+expect_block "RED: trailing # -h comment does not bypass guard" "${REPO}" \
+	"gh issue create --title 'Fix bug' --body 'No headings or lead' # -h" "FAIL lead"
+
+expect_block "RED: env -u FOO wrapper still enforces guard" "${REPO}" \
+	"env -u FOO gh issue create --title 'Fix bug' --body 'No headings or lead'" "FAIL lead"
+
+expect_block "RED: explicit -R github.com/eshu-hq/eshu from unrelated cwd still blocks" "${OTHER}" \
+	"gh issue create -R github.com/eshu-hq/eshu --title 'Cross repo' --body 'No headings'" "FAIL lead"
+
 expect_block "RED: existing --body-file bad.md blocks" "${REPO}" \
 	"gh issue create --title 'Fix bug' --body-file bad.md" "FAIL lead"
 
@@ -201,9 +227,20 @@ EOF"
 
 expect_allow "GREEN: valid draft via --body \$(cat <<'EOF' ...)" "${REPO}" \
 	"gh issue create --title 'Clean bug' --body \"\$(cat <<'EOF'
-${GOOD_BODY}
+**Eshu's check doesn't fail on 1) normal apostrophes.**
+
+## Problem
+
+Users can't read stale alerts when a target is removed.
+
+## Acceptance criteria
+
+- [ ] Add a failing test and fix target retirement.
 EOF
 )\""
+
+expect_allow "GREEN: explicit -R other-org/other-repo from Eshu cwd fails open" "${REPO}" \
+	"gh issue create -R other-org/other-repo --title 'Other' --body 'No headings'"
 
 expect_allow "GREEN: valid draft via relative --body-file" "${REPO}" \
 	"gh issue create --title 'Clean bug' --body-file good.md"

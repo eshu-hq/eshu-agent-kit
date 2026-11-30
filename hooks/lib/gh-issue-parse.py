@@ -138,18 +138,38 @@ def tokenize_shell(cmd):
         start = pos
         pos += 2
         depth = 1
+        pending = []
         while pos < n and depth > 0:
             c = cmd[pos]
-            if c == "'":
+            if c == "\n":
+                pos += 1
+                if pending:
+                    for delim, strip_tabs in pending:
+                        while pos < n:
+                            nl = cmd.find("\n", pos)
+                            line = cmd[pos:] if nl == -1 else cmd[pos:nl]
+                            pos = n if nl == -1 else nl + 1
+                            chk = line.lstrip("\t") if strip_tabs else line
+                            if chk == delim:
+                                break
+                    pending = []
+            elif c == "<" and cmd[pos:pos + 2] == "<<" and cmd[pos:pos + 3] != "<<<":
+                pos += 2
+                strip_tabs = pos < n and cmd[pos] == "-"
+                if strip_tabs:
+                    pos += 1
+                while pos < n and cmd[pos] in " \t":
+                    pos += 1
+                _, delim, _, pos = read_word(pos)
+                if delim:
+                    pending.append((delim, strip_tabs))
+            elif c == "'":
                 end = cmd.find("'", pos + 1)
                 pos = n if end == -1 else end + 1
             elif c == '"':
                 pos += 1
                 while pos < n and cmd[pos] != '"':
-                    if cmd[pos] == "\\" and pos + 1 < n:
-                        pos += 2
-                    else:
-                        pos += 1
+                    pos += 2 if (cmd[pos] == "\\" and pos + 1 < n) else 1
                 pos = min(pos + 1, n)
             elif c == "\\" and pos + 1 < n:
                 pos += 2
@@ -199,7 +219,7 @@ def tokenize_shell(cmd):
             i += 1
             i = consume_heredocs(i)
             continue
-        if ch == "#" and not cur_tokens:
+        if ch == "#":
             nl = cmd.find("\n", i)
             i = n if nl == -1 else nl
             continue
@@ -290,10 +310,13 @@ def parse_gh_issue_segment(seg):
             idx += 1
             continue
         if val in WRAPPER_CMDS:
+            wrapper = val
             idx += 1
-            # skip flags to env/command/nohup (e.g., env -u FOO)
             while idx < len(tokens) and tokens[idx][1].startswith("-"):
+                flag = tokens[idx][1]
                 idx += 1
+                if wrapper == "env" and flag in ("-u", "--unset", "-C", "--chdir") and idx < len(tokens):
+                    idx += 1
             continue
         break
 

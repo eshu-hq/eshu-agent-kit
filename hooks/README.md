@@ -149,7 +149,7 @@ Plugin users already get machine-wide hooks through the marketplace plugin
 (`hooks/hooks.json` auto-registers). `./install.sh --hooks --global claude`
 is the non-plugin path: it links a pseudo-root tree under
 `~/.claude/agent-kit-hooks/` (mirroring the repo layout, so siblings resolve
-their lib unchanged) and merges the same 8 entries into the `hooks` block of
+their lib unchanged) and merges the same 11 entries into the `hooks` block of
 `~/.claude/settings.json` with absolute commands into that tree. Matchers
 stay exactly as in `hooks/hooks.json` — Claude matches them as regex
 alternation natively (`Edit|MultiEdit|Write` in one entry, verified live),
@@ -322,12 +322,14 @@ for improving how we work, not for watching people.
 
 **Events.** `skill-loaded.sh` appends `skill-load` (skill id, session,
 harness); `skill-nudge.sh` appends `nudge-block` (demanded skill ids) on its
-refusal path; `goal-continue.sh` appends `goal-done`, `goal-released`
-(stop count), `goal-blocked-watcher`, or `goal-continued` (progress,
-remaining, turn); `stop-failure.sh` appends `model-failure` (category only,
-never details). Muse and Codex wrappers attribute via `KIT_HARNESS`. All
-events go to `$XDG_DATA_HOME/eshu-agent-kit/skills-usage.jsonl` (fallback
-`~/.local/share`), rotated at 5 MiB keeping one spare.
+refusal path; `issue-shape-guard.sh` appends `issue-shape-block` on its refusal
+path; `pr-watch-guard.sh` and `pr-watch-nudge.sh` append `pr-opened`,
+`pr-watch-armed`, and `pr-watch-block`; `goal-continue.sh` appends `goal-done`,
+`goal-released` (stop count), `goal-blocked-watcher`, or `goal-continued`
+(progress, remaining, turn); `stop-failure.sh` appends `model-failure`
+(category only, never details). Muse and Codex wrappers attribute via
+`KIT_HARNESS`. All events go to `$XDG_DATA_HOME/eshu-agent-kit/skills-usage.jsonl`
+(fallback `~/.local/share`), rotated at 5 MiB keeping one spare.
 
 **Privacy bar.** Skill names, outcome labels, counters, timestamps. No prompt
 content, no file contents, no file paths, no identifiers beyond the
