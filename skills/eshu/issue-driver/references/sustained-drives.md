@@ -19,10 +19,11 @@ A `/goal` prompt for a long drive is five slots, nothing else:
   `push`, `pr-create`/`pr-open`, `issue-edit`, `issue-close` = Lane 2 requiring
   an explicit grant; `pr-merge`/`merge`, `release`, live deploys = Lane 3 closed
   by default).
-- **optional leading-block `TARGETS:` header** — when the Stop hook performs
-  mechanical stop verification, place `TARGETS:` alongside `SESSION:` and
-  `CONSENT:` in the leading metadata block so completion checks exact target
-  issues/PRs instead of matching prose.
+
+When the Stop hook performs mechanical stop verification, add an optional
+leading-block `TARGETS:` header alongside `SESSION:` and `CONSENT:` in the
+leading metadata block (outside the five-slot body) so completion checks exact
+target issues/PRs instead of matching prose.
 
 A goal must NOT restate proof lists, gate names, tool names, model names,
 polling cadences, or restack/trap lore. All of that already lives in
@@ -195,7 +196,8 @@ For unattended or multi-PR `/goal` runs, maintain an append-only decision log
 using [show-me-your-work](../../../core/show-me-your-work/SKILL.md) (one TSV row
 per phase/decision with evidence and result, audited against the session
 transcript before final handoff). Record newly discovered intra-goal traps as
-`DERIVED:` rows in that trail and inject `scripts/log.sh --constraints <logfile>`
-into subsequent wave handoff briefs so downstream leaves inherit them without
+`DERIVED:` rows in that trail and inject `bash "$LOG_SH" --constraints <logfile>`
+(resolving `$LOG_SH` from `show-me-your-work`'s `scripts/log.sh`) into
+subsequent wave handoff briefs so downstream leaves inherit them without
 bloating permanent repo docs. Report progress to the owner using plain-chat
 [ketchup](../../../core/ketchup/SKILL.md) style only when state changes.

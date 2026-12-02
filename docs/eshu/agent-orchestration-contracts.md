@@ -139,14 +139,16 @@ repository docs mid-drive.
    non-empty `DERIVED:` line or a fan-in check uncovers an active trap, append
    a `DERIVED:` row to the goal's append-only TSV trail using
    [show-me-your-work](../../skills/core/show-me-your-work/SKILL.md)
-   (`scripts/log.sh`).
+   (`skills/core/show-me-your-work/scripts/log.sh`, resolved as `$LOG_SH` in
+   consumer checkouts).
 2. **Extract active constraints before each downstream dispatch.** Run:
 
    ```bash
-   bash scripts/log.sh --constraints <logfile>
+   bash skills/core/show-me-your-work/scripts/log.sh --constraints <logfile>
    ```
 
-   to pull the active `DERIVED:` constraints from the current run's TSV trail.
+   (or `bash "$LOG_SH" --constraints <logfile>` in a consumer checkout) to pull
+   the active `DERIVED:` constraints from the current run's TSV trail.
 3. **Inject into every downstream leaf brief.** Include the extracted constraints
    verbatim under an `Inherited DERIVED Constraints` block in every subsequent
    parallel or sequential leaf handoff packet (see
@@ -158,7 +160,7 @@ repository docs mid-drive.
    once it proves systemic across runs.
 
 Done when every leaf dispatched after `Wave 0` receives the current
-`scripts/log.sh --constraints <logfile>` output (or an explicit `none`).
+`bash "$LOG_SH" --constraints <logfile>` output (or an explicit `none`).
 
 ## 3-Lane Reversibility Consent Mapping
 

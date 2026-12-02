@@ -91,7 +91,8 @@ cap** (stop patching on the 3rd failure and escalate with raw observations to
 `architect` or `arbiter-eshu`). When defect triage or a fan-in check reveals an
 intra-goal trap, append a `DERIVED:` constraint to the goal TSV trail via
 [show-me-your-work](../../../core/show-me-your-work/SKILL.md) and propagate
-`scripts/log.sh --constraints <logfile>` into subsequent leaf briefs rather than
+`bash "$LOG_SH" --constraints <logfile>` (resolving `$LOG_SH` from
+`show-me-your-work`'s `scripts/log.sh`) into subsequent leaf briefs rather than
 editing permanent repo docs mid-goal.
 A follow-up issue created under this section follows
 [Issues Created During A Goal](#issues-created-during-a-goal) in full.

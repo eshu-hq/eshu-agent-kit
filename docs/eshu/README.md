@@ -11,7 +11,7 @@ marked extract), so skill links resolve inside the kit.
 | timing-proof-rules.md | `docs/internal/timing-proof-rules.md` | 106 | byte-identical |
 | agent-hooks-issues.md | `docs/internal/agent-hooks-issues.md` | 249 | byte-identical |
 | agent-orchestration.md | `docs/internal/agent-orchestration.md` | 426 | trimmed to link `agent-orchestration-contracts.md` |
-| agent-orchestration-contracts.md | companion to `docs/internal/agent-orchestration.md` | 185 | kit-authored companion contract doc |
+| agent-orchestration-contracts.md | companion to `docs/internal/agent-orchestration.md` | 187 | kit-authored companion contract doc |
 | writing-for-agents.md | `docs/internal/writing-for-agents.md` | 123 | byte-identical |
 | agent-verification-details.md | `docs/internal/agent-verification-details.md` | 126 | byte-identical |
 | agent-guide.md | `docs/internal/agent-guide.md` | 500 | byte-identical, at the file cap |

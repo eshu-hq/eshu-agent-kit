@@ -68,7 +68,8 @@ finding, stop patching the same plan and escalate with raw observations from all
 flaw) or `arbiter-eshu` (disputed finding, design fork, or waiver). At each
 fan-in barrier, log newly discovered `DERIVED:` constraints into the goal TSV
 trail via [show-me-your-work](../../core/show-me-your-work/SKILL.md), extract
-active constraints (`scripts/log.sh --constraints <logfile>`), and inject them
+active constraints (`bash "$LOG_SH" --constraints <logfile>`, resolving
+`$LOG_SH` from `show-me-your-work`'s `scripts/log.sh`), and inject them
 into subsequent leaf handoff packets. Stop idle executors and arbiters
 immediately; stop a reviewer when its PR merges or closes.
 
