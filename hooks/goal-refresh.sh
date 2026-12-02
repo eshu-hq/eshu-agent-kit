@@ -139,8 +139,8 @@ done
 # through AND reordered somebody else's file.
 #
 # So: owned means this session's own write target, or a `SESSION:` header
-# naming this session, found past any CONSENT lines. An unheaded file is the
-# owner's -- read it, enforce it, never write it.
+# naming this session, found past any CONSENT: or TARGETS: lines. An unheaded
+# file is the owner's -- read it, enforce it, never write it.
 owns_goal_file() { # path
 	local line header=""
 	[ -f "$1" ] || return 1

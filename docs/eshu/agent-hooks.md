@@ -442,8 +442,8 @@ file whose `SESSION:` header names it. An **unheaded** file is the owner's, and
 no session amends or retires it — the first version of the guard treated
 unheaded as owned, which is backwards, and any session in the checkout could
 rewrite the owner's own goal. The header is also looked for past any `CONSENT:`
-lines, because reading line 1 alone let a `CONSENT:` line sit above the header
-and hide the check entirely.
+or `TARGETS:` lines, because reading line 1 alone let metadata sit above the
+header and hide the check entirely.
 
 Nothing reaps these files. Every session that runs `/goal` leaves a
 `.claude/active-goal.<session_id>` behind holding its objective and any grants.
