@@ -486,5 +486,10 @@ printf '%s' "$(prompt_payload "${sid_clr}" "${repo}" "/goal clear")" | bash "${R
 assert_allow "tamper: /goal clear removes recorded sidecar" "$(run_stop "${sid_clr}" t6 "${repo}")"
 rm -f "${g_clr}"
 
+# shellcheck source=hooks/tests/test-goal-targets-sidecar-cases.sh
+. "${KIT_DIR}/hooks/tests/test-goal-targets-sidecar-cases.sh"
+[ "${goal_targets_sidecar_cases_loaded:-0}" -eq 1 ] &&
+	ok "the sourced sidecar-cases file loaded" || no "the sourced sidecar-cases file loaded"
+
 printf '\ngoal-targets: %d passed, %d failed\n' "${passed}" "${failed}"
 [ "${failed}" -eq 0 ]

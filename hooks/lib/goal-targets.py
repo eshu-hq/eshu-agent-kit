@@ -366,6 +366,10 @@ def read_sidecar_lines(sidecar: str) -> Tuple[Optional[List[str]], Optional[str]
             return None, "recorded targets sidecar is not a regular file"
         if st.st_uid != os.geteuid():
             return None, "recorded targets sidecar not owned by current user"
+        if (st.st_mode & 0o022) != 0:
+            return None, "recorded targets sidecar is group/world-writable"
+        if st.st_size == 0:
+            return None, "recorded targets sidecar is empty (truncated)"
         with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
             fd = -1
             lines = fh.read().splitlines()
@@ -381,6 +385,8 @@ def read_sidecar_lines(sidecar: str) -> Tuple[Optional[List[str]], Optional[str]
         if not stripped:
             continue
         found.append(stripped.split(":", 1)[1] if stripped.lower().startswith("targets:") else stripped)
+    if not found:
+        return None, "recorded targets sidecar contains no targets"
     return found, None
 
 

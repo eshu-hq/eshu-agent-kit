@@ -37,7 +37,9 @@ gt_path_key() { # canonical_path
 gt_any_sidecar_exists() {
 	local f
 	for f in "${TMPDIR:-/tmp}"/claude-goal-targets-*; do
-		[ -e "${f}" ] && return 0
+		if [ -L "${f}" ] || [ -e "${f}" ]; then
+			return 0
+		fi
 	done
 	return 1
 }
@@ -99,12 +101,27 @@ gt_extract_raw_targets() { # goal_file
 }
 
 gt_write_sidecar() { # sidecar content
-	local sidecar="$1" content="$2" tmp
-	tmp="${sidecar}.tmp.$$"
+	local sidecar="$1" content="$2"
+	[ -n "${sidecar}" ] || return 1
+	if [ -L "${sidecar}" ] || [ -d "${sidecar}" ]; then
+		return 1
+	fi
+	if [ -e "${sidecar}" ] && [ ! -O "${sidecar}" ]; then
+		return 1
+	fi
+	if [ -z "${content}" ]; then
+		rm -f "${sidecar}" 2>/dev/null || true
+		return 0
+	fi
 	(
 		umask 077
-		printf '%s\n' "${content}" >"${tmp}" && mv -f "${tmp}" "${sidecar}"
-	) 2>/dev/null || rm -f "${tmp}" 2>/dev/null || true
+		tmp="$(mktemp "${TMPDIR:-/tmp}/.claude-goal-targets-tmp-XXXXXX")" || exit 1
+		if printf '%s\n' "${content}" >"${tmp}" && mv -f "${tmp}" "${sidecar}"; then
+			exit 0
+		fi
+		rm -f "${tmp}" 2>/dev/null || true
+		exit 1
+	) 2>/dev/null
 }
 
 gt_clear_targets() { # goal_file
@@ -112,7 +129,9 @@ gt_clear_targets() { # goal_file
 	[ -n "${1:-}" ] || return 0
 	gt_any_sidecar_exists || return 0
 	sidecar="$(gt_sidecar_path "$1")" || return 0
-	rm -f "${sidecar}" 2>/dev/null || true
+	if [ ! -L "${sidecar}" ] && [ -f "${sidecar}" ] && [ -O "${sidecar}" ]; then
+		rm -f "${sidecar}" 2>/dev/null || true
+	fi
 }
 
 # Retire a goal via explicit human `/goal clear`: remove the sidecar and write
@@ -177,7 +196,14 @@ gt_record_targets() { # goal_file
 	raw="$(gt_extract_raw_targets "${goal_file}")"
 	[ -n "${raw}" ] || return 0
 	sidecar="$(gt_sidecar_path "${goal_file}")" || return 0
-	if [ ! -s "${sidecar}" ]; then
+	if [ -L "${sidecar}" ] || [ -d "${sidecar}" ]; then
+		return 0
+	fi
+	if [ -e "${sidecar}" ]; then
+		if [ ! -f "${sidecar}" ] || [ ! -O "${sidecar}" ] || [ ! -s "${sidecar}" ]; then
+			return 0
+		fi
+	else
 		gt_write_sidecar "${sidecar}" "${raw}"
 		return 0
 	fi
@@ -212,10 +238,14 @@ gt_done_gate() { # goal_file cwd
 	if [ "${has_file}" -eq 0 ]; then
 		gt_any_sidecar_exists || return 0
 		sidecar="$(gt_sidecar_path "${goal_file}")" || sidecar=""
-		[ -s "${sidecar}" ] || return 0
+		if [ ! -L "${sidecar}" ] && [ ! -e "${sidecar}" ]; then
+			return 0
+		fi
 	elif gt_any_sidecar_exists; then
 		sidecar="$(gt_sidecar_path "${goal_file}")" || sidecar=""
-		[ -s "${sidecar}" ] || sidecar=""
+		if [ ! -L "${sidecar}" ] && [ ! -e "${sidecar}" ]; then
+			sidecar=""
+		fi
 	fi
 	if ! command -v python3 >/dev/null 2>&1 || [ ! -f "${GT_PY}" ]; then
 		printf '{"decision":"block","reason":"Cannot verify mechanical DONE TARGETS: python3 or goal-targets.py is unavailable."}\n'
