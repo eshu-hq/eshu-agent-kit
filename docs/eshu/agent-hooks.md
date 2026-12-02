@@ -301,11 +301,12 @@ cold after eleven rounds of per-hook review had missed them:
 Metadata is a **leading block**: `CONSENT:`, `TARGETS:`, and `SESSION:` lines
 are consumed only at the top of the file; the first ordinary line ends them.
 Both hooks follow the same order: DONE, strip `CONSENT:`/`TARGETS:`, `SESSION:`,
-then DONE beneath the header. On `DONE`, `goal-continue.sh` verifies leading
-`TARGETS:` (and a tamper-evident `${TMPDIR:-/tmp}` sidecar) fail-closed before
-accepting retirement; a retired file is skipped on lookup unless named by
-`CLAUDE_GOAL_FILE`. `scripts/test-goal-refresh-hook-parity-cases.sh` checks both
-hooks together across layouts so parser drift cannot recur.
+then DONE beneath the header. On `DONE`, `goal-continue.sh` verifies leading `TARGETS:` plus a `${TMPDIR:-/tmp}`
+sidecar fail-closed (blocking goal-file stripping/weakening while the sidecar
+survives; like other same-UID hook state, no file in `${TMPDIR:-/tmp}` stops a
+shell-capable agent that deletes the sidecar too). A retired file is skipped on
+lookup unless named by `CLAUDE_GOAL_FILE`; `scripts/test-goal-refresh-hook-parity-cases.sh`
+checks both hooks together across layouts so parser drift cannot recur.
 
 ### The trailing-CONSENT pitfall
 

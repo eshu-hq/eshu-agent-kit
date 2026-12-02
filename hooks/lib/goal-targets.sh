@@ -2,9 +2,11 @@
 # Sourced by goal-continue.sh and goal-refresh.sh -- not run on its own.
 #
 # Mechanical DONE target verification (`TARGETS:` leading metadata) plus a
-# tamper-evident sidecar under ${TMPDIR:-/tmp}. Short-circuits in bash when
-# neither the goal file has leading TARGETS: nor a recorded sidecar exists so
-# goals without targets pay zero Python startup cost.
+# recorded sidecar under ${TMPDIR:-/tmp} (blocks stripping/weakening TARGETS:
+# from the goal file while the sidecar survives; like other same-UID hook
+# state, no file in ${TMPDIR:-/tmp} stops a shell-capable agent that deletes
+# the sidecar too). Short-circuits in bash when neither the goal file has
+# leading TARGETS: nor a recorded sidecar exists (zero Python startup cost).
 
 GT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GT_PY="${GT_LIB_DIR}/goal-targets.py"
