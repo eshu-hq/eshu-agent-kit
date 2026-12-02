@@ -45,7 +45,7 @@ if [ "${1:-}" = "--constraints" ]; then
 				}
 			}
 		}
-	' "$logfile"
+	' <"$logfile"
 	exit 0
 fi
 

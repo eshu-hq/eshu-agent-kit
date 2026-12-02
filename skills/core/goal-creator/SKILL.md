@@ -31,7 +31,7 @@ test -f "${HOME}/.config/agent-kit/goal-profile.yaml" && echo "local profile fou
 gh auth status 2>/dev/null || true
 ```
 
-4. **Assemble the `/goal` prompt in one fenced `text` block.** Emit a single copy-pasteable prompt opening with `/goal <clear objective>`, followed immediately by the leading metadata headers (`CONSENT:` and, when deterministic completion targets apply, `TARGETS:` — never bury either header in trailing body prose), and then these sections in order:
+4. **Assemble the `/goal` prompt in one fenced `text` block.** Emit a single copy-pasteable prompt with these sections in order. Distinguish chat-turn prompts from goal files: chat-turn `/goal <clear objective>` prompts flatten newlines, while goal-file parsers stop scanning leading metadata at the first ordinary line — so in a goal file `CONSENT:` and `TARGETS:` MUST sit strictly above the first objective line, and in a chat-turn `/goal` prompt instruct the session to seed them into that leading block (never bury either header in trailing body prose):
    - **Leading `CONSENT:` header:** tie directly to each workstream's reversibility lane. Omit Lane 1 acts, include only requested Lane 2 tokens, and include Lane 3 acts only when the user explicitly authorized them alongside their required verification bar.
    - **Leading `TARGETS:` header (omit only when no deterministic end state exists):** list machine-checkable end states using the `TARGETS:` grammar below.
    - **Orchestration & workflow:** delegate scoped work to subagents, escalate unresolved design decisions or disputed findings to an arbiter role, execute each wave's independent lanes in parallel with one isolated git worktree per leaf, pass session-learned `DERIVED:` constraints forward across waves, and follow the consuming repository's `AGENTS.md` for local verification (only the coordinator runs the repository's heavy pre-push floor on opening pushes — never subagents or worker loops).
@@ -59,19 +59,22 @@ Every Lane 3 authorization MUST state its verification bar inline (for example: 
 
 ### Machine-checkable `TARGETS:` header grammar
 
-Emit `TARGETS:` in the leading metadata block immediately beside `CONSENT:` — never buried in trailing body prose. Items are comma-separated, repeatable `TARGETS:` lines union in order, and Stop hooks evaluate every target fail-closed (malformed syntax or an unmet target blocks completion):
+Place `TARGETS:` in the goal file's leading metadata block alongside `CONSENT:`, strictly above the first ordinary objective line (never buried in trailing body prose; Stop hooks stop scanning leading metadata at the first non-header line, and chat-turn `/goal` prompts flatten newlines, so seed these lines at the top of the goal file). Items are comma-separated, repeatable `TARGETS:` lines union in order, and harnesses whose Stop hooks support `TARGETS:` evaluate every target fail-closed before accepting `DONE` (malformed syntax or an unmet target blocks completion):
 
 - `pr:<num>=open|merged|closed` (or `pr:<owner>/<repo>#<num>=<state>`)
 - `issue:<num>=open|closed` (or `issue:<owner>/<repo>#<num>=<state>`)
 - `file:<relpath>` — existing non-empty relative path inside the repository
-- `branch:<name>` — branch exists in the repository
+- `branch:<name>` — currently checked-out branch (`HEAD`) matches `<name>`
 - `git:clean` or `git:pushed` — working tree clean or current branch pushed
 - `check:<name>` — optional owner-allowlisted check configured outside the repository; NEVER embed arbitrary shell commands in goal files
 
+Example goal-file leading block with a Lane 2 default (add Lane 3 acts such as `pr-merge` only with explicit user opt-in and an inline verification bar):
+
 ```text
-/goal Ship parser fix and docs update
-CONSENT: push, pr-create, pr-merge (bar: green CI, clean review, zero unresolved threads)
-TARGETS: pr:142=merged, issue:120=closed, file:docs/parser.md, git:clean
+CONSENT: push, pr-create
+TARGETS: pr:142=open, file:docs/parser.md, branch:feat/parser-fix, git:pushed
+
+Ship parser fix and docs update.
 ```
 
 ## Error recovery

@@ -148,6 +148,37 @@ else
 	no "decision-log-template.tsv has 6 columns and yields an active DERIVED example"
 fi
 
+# 10. --constraints safely reads filenames containing '=' (no awk variable-assignment injection).
+tsv_eq="sha=abc.tsv"
+if (cd "${work}" &&
+	bash "${LOG_SH}" "${tsv_eq}" constraint "DERIVED: quote file paths" "awk operand safety" "scripts/log.sh:48" "active") &&
+	out="$(cd "${work}" && bash "${LOG_SH}" --constraints "${tsv_eq}")" &&
+	expected="$(printf 'DERIVED: quote file paths\tscripts/log.sh:48')" &&
+	[ "${out}" = "${expected}" ]; then
+	ok "--constraints reads logfile paths containing '=' safely"
+else
+	no "--constraints reads logfile paths containing '=' safely"
+fi
+
+# 11. --constraints exits 0 with empty stdout on a 0-byte empty logfile.
+tsv_zero="${work}/zero.tsv"
+: >"${tsv_zero}"
+if out="$(bash "${LOG_SH}" --constraints "${tsv_zero}")" && [ -z "${out}" ]; then
+	ok "--constraints exits 0 with empty stdout on a 0-byte logfile"
+else
+	no "--constraints exits 0 with empty stdout on a 0-byte logfile"
+fi
+
+# 12. Re-activating a previously superseded constraint restores it in first-seen order with new evidence.
+if bash "${LOG_SH}" "${tsv3}" constraint "DERIVED: avoid flag drift" "re-enabled for branch" "commit def456" "active" &&
+	out="$(bash "${LOG_SH}" --constraints "${tsv3}")" &&
+	expected="$(printf 'DERIVED: avoid flag drift\tcommit def456\nDERIVED: escape formulas\t'\''=ERR(1)')" &&
+	[ "${out}" = "${expected}" ]; then
+	ok "re-activating a superseded constraint restores it in first-seen order with updated evidence"
+else
+	no "re-activating a superseded constraint restores it in first-seen order with updated evidence"
+fi
+
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL show-me-your-work-log: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2
 	exit 1
