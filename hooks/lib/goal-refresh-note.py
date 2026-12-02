@@ -23,6 +23,7 @@ lines = sys.stdin.read().splitlines()
 # is objective text, not a grant, and reading it as one both truncates the
 # goal and tells the agent the owner permitted something they never mentioned.
 meta = []
+target_meta = []
 seen_header = False
 for line in lines:
     stripped_line = line.lstrip()
@@ -30,11 +31,15 @@ for line in lines:
     if low.startswith("consent:"):
         meta.append(stripped_line)
         continue
+    if low.startswith("targets:"):
+        target_meta.append(stripped_line)
+        continue
     if stripped_line.startswith("SESSION:") and not seen_header:
         seen_header = True
         continue
     break
 acts = [m.split(":", 1)[1].strip() for m in meta if m.split(":", 1)[1].strip()]
+targets = [m.split(":", 1)[1].strip() for m in target_meta if m.split(":", 1)[1].strip()]
 env_acts = os.environ.get("CONSENT_ENV", "").strip()
 if env_acts:
     acts.append(env_acts)
@@ -43,7 +48,8 @@ kept_lines, in_meta, saw_header = [], True, False
 for line in lines:
     if in_meta:
         bare = line.lstrip()
-        if bare.lower().startswith("consent:"):
+        low = bare.lower()
+        if low.startswith("consent:") or low.startswith("targets:"):
             continue
         if bare.startswith("SESSION:") and not saw_header:
             saw_header = True
@@ -96,6 +102,14 @@ if nudge_ids:
 resume_note = os.environ.get("RESUME_NOTE", "").strip()
 resume_block = "\n\n" + resume_note if resume_note else ""
 
+# Mechanical DONE targets from leading TARGETS: metadata (no network).
+targets_block = (
+    "\n\nMECHANICAL DONE TARGETS (verified by Stop hook before DONE is accepted): "
+    + ", ".join(targets)
+    if targets
+    else ""
+)
+
 # Open issues filed during this goal, from the ledger (lib/goal-issues.py list).
 issues_note = os.environ.get("ISSUES_NOTE", "").strip()
 issues_block = "\n\n" + issues_note if issues_note else ""
@@ -109,6 +123,7 @@ note = (
       "Deep-tier model dispatch can settle -- their rules already cover it."
     + consent_note
     + nudge_note
+    + targets_block
     + issues_block
 )
 print(json.dumps({"hookSpecificOutput": {

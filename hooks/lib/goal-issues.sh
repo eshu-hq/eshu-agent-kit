@@ -25,15 +25,15 @@ export GI_LIB_DIR GI_PY
 # it ahead of a live checkout-shared goal forever -- the session goes
 # unenforced and unrefreshed with nothing saying so.
 #
-# Retired means: the first line that is neither blank nor a CONSENT: line is
-# DONE, or is a SESSION: header whose next such line is DONE.
+# Retired means: the first line that is neither blank nor a CONSENT:/TARGETS:
+# line is DONE, or is a SESSION: header whose next such line is DONE.
 goal_file_retired() { # path
 	local line seen_header=0 head_line
 	[ -f "$1" ] || return 1
 	while IFS= read -r line; do
 		head_line="${line#"${line%%[![:space:]]*}"}"
 		case "${head_line}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | '') continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:* | '') continue ;;
 		esac
 		case "${head_line}" in
 		DONE* | done*) return 0 ;;
@@ -55,16 +55,16 @@ gi_sidecar() { # goal_file
 	printf '%s.issues' "$1"
 }
 
-# The session a goal file is headed for: the first line past any CONSENT lines,
-# when it is a `SESSION:` header. Empty for an unheaded (owner-written) file.
-# Raw line, no trim -- the same reading goal-continue.sh and goal-refresh.sh
-# apply when they decide ownership.
+# The session a goal file is headed for: the first line past any CONSENT or
+# TARGETS lines, when it is a `SESSION:` header. Empty for an unheaded
+# (owner-written) file. Raw line, no trim -- the same reading goal-continue.sh
+# and goal-refresh.sh apply when they decide ownership.
 gi_header_session() { # file
 	local line
 	[ -f "$1" ] || return 0
 	while IFS= read -r line; do
 		case "${line#"${line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
 		esac
 		case "${line}" in
 		SESSION:*)
@@ -78,11 +78,18 @@ gi_header_session() { # file
 
 # As above for a RETIRED file, where `/goal done` has put DONE above the header.
 gi_retired_header_session() { # file
-	local line
+	local line seen_done=0
 	[ -f "$1" ] || return 0
 	while IFS= read -r line; do
 		case "${line#"${line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | DONE* | done*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
+		DONE* | done*)
+			if [ "${seen_done}" -eq 0 ]; then
+				seen_done=1
+				continue
+			fi
+			return 0
+			;;
 		esac
 		case "${line}" in
 		SESSION:*)

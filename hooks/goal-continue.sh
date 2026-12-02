@@ -95,6 +95,8 @@ print(g("transcript_path"))
 # checkout-shared goal forever.
 # shellcheck source=hooks/lib/goal-issues.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-issues.sh" 2>/dev/null || exit 0
+# shellcheck source=hooks/lib/goal-targets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/goal-targets.sh" 2>/dev/null || exit 0
 # shellcheck source=hooks/lib/skills-insights-events.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib/skills-insights-events.sh" 2>/dev/null || true
@@ -138,16 +140,11 @@ for candidate in \
 		break
 	fi
 done
-# Nothing active. If this session's own goal was just retired, the DONE check on
-# its issue ledger still has to run: the lookup above skips retired files.
+# Nothing active. If this session's own goal was just retired, run its DONE gates.
 [ -n "${goal_file}" ] || {
-	# No active goal file: only a retired tombstone counts as done. A stop
-	# with no goal at all emits nothing — logging it as goal-done would
-	# inflate the report's done column for sessions that never had a goal.
 	retired_goal="$(gi_retired_goal_file "${session_id}" "${cwd}")"
-	gi_done_gate "${retired_goal}" "${cwd}" "${session_id}" "${transcript:-}"
 	if [ -n "${retired_goal}" ]; then
-		command -v si_event >/dev/null 2>&1 && si_event "goal-done" "${session_id}"
+		goal_run_done_gates "${retired_goal}" "${cwd}" "${session_id}" "${transcript:-}" 1
 	fi
 	exit 0
 }
@@ -160,8 +157,7 @@ goal="$(sed -e 's/[[:space:]]*$//' "${goal_file}" 2>/dev/null)"
 first_line="$(printf '%s\n' "${goal}" | head -1)"
 case "${first_line}" in
 DONE* | done*)
-	gi_done_gate "${goal_file}" "${cwd}" "${session_id}" "${transcript:-}"
-	command -v si_event >/dev/null 2>&1 && si_event "goal-done" "${session_id}"
+	goal_run_done_gates "${goal_file}" "${cwd}" "${session_id}" "${transcript:-}" 1
 	exit 0
 	;;
 esac
@@ -198,7 +194,7 @@ apply_session_header() {
 	esac
 	case "${first_line}" in
 	DONE* | done*)
-		gi_done_gate "${goal_file}" "${cwd}" "${session_id}" "${transcript:-}"
+		goal_run_done_gates "${goal_file}" "${cwd}" "${session_id}" "${transcript:-}" 0
 		return 1
 		;;
 	esac
@@ -226,6 +222,7 @@ apply_session_header() {
 # SESSION: lines only while they are still at the TOP; the first ordinary line
 # ends the metadata and everything from there is the objective, verbatim.
 consent=""
+targets=""
 consent_meta=1
 consent_seen_header=0
 stripped=""
@@ -239,12 +236,13 @@ while IFS= read -r line; do
 			[ -n "${acts}" ] && consent="${consent:+${consent}, }${acts}"
 			continue
 			;;
+		[Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*)
+			tvals="${trimmed#*:}"
+			tvals="${tvals#"${tvals%%[![:space:]]*}"}"
+			[ -n "${tvals}" ] && targets="${targets:+${targets}, }${tvals}"
+			continue
+			;;
 		SESSION:*)
-			# Only the FIRST one is the header -- apply_session_header
-			# consumes exactly one. A second is body text, and leaving
-			# metadata mode open across it let a following CONSENT: line be
-			# eaten and echoed as a grant, which is the spurious-grant class
-			# this hook removed for the single-line layout, one deeper.
 			if [ "${consent_seen_header}" -eq 1 ]; then
 				consent_meta=0
 			fi
@@ -433,6 +431,13 @@ OWNER CONSENT ALREADY GRANTED for: ${consent}
 Do those yourself now. Stopping to ask again for something on that list is not a valid stop -- the owner already answered."
 fi
 
+targets_note=""
+if [ -n "${targets}" ]; then
+	targets_note="
+
+DONE TARGETS (verified before DONE is accepted): ${targets}"
+fi
+
 stop_context_note=""
 case "${GOAL_CONTINUE_STOP_CATEGORY:-}" in
 model-capacity)
@@ -455,7 +460,7 @@ fi
 reason="${reason_head}${stop_context_suffix}
 
 ACTIVE GOAL (${goal_file}):
-${goal}${consent_note}
+${goal}${consent_note}${targets_note}
 
 Continue it now. Take the next concrete action yourself rather than describing what could be done. Do not ask the owner and do not stop on a question: if the code, a local doc, or a cheap experiment cannot settle it, escalate it to an arbiter model (the Agent tool, deepest research tier available) with the raw observations rather than your hypothesis, then act on its verdict.
 

@@ -147,7 +147,7 @@ owns_goal_file() { # path
 	esac
 	while IFS= read -r line; do
 		case "${line#"${line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
 		esac
 		header="${line}"
 		break
@@ -253,16 +253,15 @@ except Exception:
 kept, meta_zone, saw_header_meta = [], True, False
 for l in lines:
     if meta_zone:
-        if l.lstrip().lower().startswith("consent:"):
+        bare = l.lstrip()
+        if bare.lower().startswith("consent:"):
             continue
-        # lstrip, like every sibling parser in these two hooks. Testing the RAW
-        # line meant an indented header ended the metadata zone here while the
-        # others still treated it as one -- the leading-whitespace disagreement
-        # this suite already pins as a defect for the Stop hook.
-        if not l.lstrip().startswith("SESSION:") or saw_header_meta:
-            meta_zone = False
-        else:
+        if bare.lower().startswith("targets:"):
+            pass
+        elif bare.startswith("SESSION:") and not saw_header_meta:
             saw_header_meta = True
+        else:
+            meta_zone = False
     kept.append(l)
 if acts:
     # Under the SESSION header, so the header stays first and the DONE /
@@ -395,7 +394,7 @@ goal_seen_header=0
 while IFS= read -r goal_line; do
 	if [ "${goal_meta}" -eq 1 ]; then
 		case "${goal_line#"${goal_line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
 		SESSION:*)
 			# First one only; see the sibling comment in goal-continue.sh.
 			[ "${goal_seen_header}" -eq 1 ] && goal_meta=0
