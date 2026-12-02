@@ -81,9 +81,18 @@ A small defect goes into an open PR of this goal that already touches that
 file, within the small-change tier. Otherwise file one issue for it (the ledger
 holds it to the goal); do not park it on a list nothing checks. Open no PR for
 one or two Markdown files unless that is the whole deliverable or it repairs
-`main`. At the start of a goal, group the lanes by the files they touch and give
-each group one PR. These last two are guidance, not a check: nothing verifies
-them, so the report says what was grouped.
+`main`. At the start of a goal, organize lanes into explicit **DAG waves** by
+disjoint file ownership — giving each group one PR, naming either a
+**data/contract dependency** or a **shared-surface collision** for every
+sequential arrow, and clearing a fan-in verification barrier before launching
+downstream waves (per `[fill-in: orchestration model — this repo's agent orchestration doc]`).
+Repeated fix rounds on a defect or blocker obey the **3-attempt plan-escalation
+cap** (stop patching on the 3rd failure and escalate with raw observations to
+`architect` or `arbiter-eshu`). When defect triage or a fan-in check reveals an
+intra-goal trap, append a `DERIVED:` constraint to the goal TSV trail via
+[show-me-your-work](../../../core/show-me-your-work/SKILL.md) and propagate
+`scripts/log.sh --constraints <logfile>` into subsequent leaf briefs rather than
+editing permanent repo docs mid-goal.
 A follow-up issue created under this section follows
 [Issues Created During A Goal](#issues-created-during-a-goal) in full.
 
@@ -93,6 +102,10 @@ At the requested endpoint, report commands and results once with durable evidenc
 links; do not repaste an unchanged checklist every turn. A merged/closed drive
 is complete only when:
 
+- Every delegated leaf returned a validated unit Return Packet (`UNIT`,
+  `VERDICT: PASS`, verifiable `EVIDENCE`, narrow `SCOPE`) whose reported `HEAD`
+  and touched files match the merged/PR state, and any intra-goal `DERIVED:`
+  constraints are recorded in the run's TSV decision trail.
 - GitHub directly reports every assigned leaf and epic `CLOSED` and its PRs
   `MERGED`; use `gh issue view ... --json state` and `gh pr view ... --json state`.
 - Every follow-up is closed or explicitly deferred with the owner's agreement.

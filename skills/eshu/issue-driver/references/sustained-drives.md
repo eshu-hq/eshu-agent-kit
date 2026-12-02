@@ -11,7 +11,18 @@ A `/goal` prompt for a long drive is five slots, nothing else:
 - **machine constraints** — anything about this host or checkout the agent
   cannot discover on its own (a pinned worktree, a port already in use, a
   live gate another session holds).
-- **consent** — the acts the owner is granting up front, or none.
+- **consent** — the acts the owner is granting up front, or none, mapped to the
+  three reversibility lanes owned by
+  [goal-creator](../../../core/goal-creator/SKILL.md) (do not restate the
+  portable lane definitions here; see `[fill-in: orchestration model — this repo's agent orchestration doc]`
+  for Eshu's lane mapping: local worktree/checks = Lane 1 open by default;
+  `push`, `pr-create`/`pr-open`, `issue-edit`, `issue-close` = Lane 2 requiring
+  an explicit grant; `pr-merge`/`merge`, `release`, live deploys = Lane 3 closed
+  by default).
+- **optional leading-block `TARGETS:` header** — when the Stop hook performs
+  mechanical stop verification, place `TARGETS:` alongside `SESSION:` and
+  `CONSENT:` in the leading metadata block so completion checks exact target
+  issues/PRs instead of matching prose.
 
 A goal must NOT restate proof lists, gate names, tool names, model names,
 polling cadences, or restack/trap lore. All of that already lives in
@@ -23,10 +34,10 @@ changes.
 ## Per-harness rendering
 
 **Claude Code** — one `/goal consent <acts> -- <goal text>` prompt carries the
-objective and the grant together, in a single chat turn:
+objective and the Lane 2 grant together, in a single chat turn:
 
 ```
-/goal consent push, pr-open -- endpoint: issues <list> closed per issue-driver Completion Evidence.
+/goal consent push, pr-create -- endpoint: issues <list> closed per issue-driver Completion Evidence.
 lane: <what this drive owns, or "per the claim comments on #N">.
 decision pointers: <comment ids or a design doc>.
 machine constraints: <e.g. worktree X only, checked before verify-golden-corpus-gate>.
@@ -35,15 +46,16 @@ machine constraints: <e.g. worktree X only, checked before verify-golden-corpus-
 `goal-refresh.sh` splits on the FIRST ` -- ` only: the acts are everything
 before it, the goal text everything after, so a goal that itself discusses
 ` -- ` or the word "consent" later on stays objective text. It writes a
-`SESSION:` header, a leading `CONSENT:` line, then the goal text, and both
-hooks honour the grant from the very first Stop -- there is no window between
-setting the goal and consenting to it, and no second chat turn to race.
+`SESSION:` header, a leading `CONSENT:` line (and optional `TARGETS:` header in
+the same leading metadata block), then the goal text, and both hooks honour the
+grant from the very first Stop -- there is no window between setting the goal
+and consenting to it, and no second chat turn to race.
 
 When a launcher, not a chat turn, starts the session, set consent before the
 first prompt instead:
 
 ```
-CLAUDE_GOAL_CONSENT="push, pr-open" <launch command>
+CLAUDE_GOAL_CONSENT="push, pr-create" <launch command>
 ```
 ```
 /goal endpoint: issues <list> closed per issue-driver Completion Evidence.
@@ -56,7 +68,7 @@ machine constraints: <e.g. worktree X only, checked before verify-golden-corpus-
 (`goal-continue.sh` and, via `CONSENT_ENV`, `goal-refresh.sh`) independently of
 anything written to the goal file, and is the right tool when the first prompt
 itself is not under the owner's control (a scripted launch with a fixed
-opening message). `/goal consent push, pr-open` -- without ` -- <text>` --
+opening message). `/goal consent push, pr-create` -- without ` -- <text>` --
 remains the right tool for granting consent *mid-drive*, extending or
 correcting a grant on a goal that is already running; that command edits the
 CONSENT line of an existing goal file rather than starting a new one, and
@@ -77,29 +89,31 @@ decision pointers: <comment ids or a design doc>.
 machine constraints: <...>.
 Stop only when Completion Evidence is met or you are waiting on outside work
 behind a live watcher. Escalate an open decision or blocker to an arbiter
-model, act on its verdict, and post it on the issue. Consent: push, pr-open.
+model, act on its verdict, and post it on the issue. Consent: push, pr-create.
 ```
 
 **Muse** — "Goal set — " plus the Codex text above, verbatim.
 
-An act not already granted gets an arbiter model's review, not a question;
-never write a consent grant on the owner's behalf. Grant only the acts you mean. **Add `merge`** if you want
-the drive to land the PR unattended — left out of the template deliberately,
-because a merge is the least reversible act in the canon's list and the one
-nobody reviews afterwards, and a copy-pasted default is not the place to
-grant it.
+An act not already granted gets an arbiter model's review (or stops for owner
+authorization on ungranted Lane 2/3 external writes), not a self-written grant;
+never write a consent grant on the owner's behalf. Grant only the acts you mean.
+**`pr-merge` / `merge` is Lane 3 (closed by default)** — add it explicitly only
+when you want the drive to land the PR unattended after passing all mechanical
+merge gates, because a merge is irreversible once landed and never belongs in a
+copy-pasted template.
 
 ## The consent bug this contract fixes
 
 The earlier template put `CONSENT: push, pr-open` on the **last line** of the
-goal text passed to `/goal <text>`. Both hooks parse `CONSENT:` only as part
-of a **leading metadata block** — confirmed by reading `goal-continue.sh`
+goal text passed to `/goal <text>`. Both hooks parse `CONSENT:` (and optional
+`TARGETS:` headers for mechanical stop verification) only as part of a **leading
+metadata block** — confirmed by reading `goal-continue.sh`
 around the metadata-strip loop (`.claude/hooks/goal-continue.sh:225-257`) and
 `goal-refresh.sh` around its mirror (`.claude/hooks/goal-refresh.sh:399-418`):
 both stop treating lines as metadata at the first ordinary line
-and read everything after that as the objective, verbatim. A `CONSENT:` line
-placed after the objective text is therefore body text, not a grant — it is
-never parsed and never appears in the per-turn restatement.
+and read everything after that as the objective, verbatim. A `CONSENT:` or
+`TARGETS:` line placed after the objective text is therefore body text, not
+metadata — it is never parsed and never appears in the per-turn restatement.
 
 Fable reproduced this live: submitting a goal with a trailing `CONSENT:` line
 left the grant unread by both hooks, while a separate `/goal consent push,
@@ -180,5 +194,8 @@ probe.
 For unattended or multi-PR `/goal` runs, maintain an append-only decision log
 using [show-me-your-work](../../../core/show-me-your-work/SKILL.md) (one TSV row
 per phase/decision with evidence and result, audited against the session
-transcript before final handoff). Report progress to the owner using plain-chat
+transcript before final handoff). Record newly discovered intra-goal traps as
+`DERIVED:` rows in that trail and inject `scripts/log.sh --constraints <logfile>`
+into subsequent wave handoff briefs so downstream leaves inherit them without
+bloating permanent repo docs. Report progress to the owner using plain-chat
 [ketchup](../../../core/ketchup/SKILL.md) style only when state changes.
