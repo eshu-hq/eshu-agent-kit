@@ -82,7 +82,7 @@ gi_retired_header_session() { # file
 	[ -f "$1" ] || return 0
 	while IFS= read -r line; do
 		case "${line#"${line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:* | '') continue ;;
 		DONE* | done*)
 			if [ "${seen_done}" -eq 0 ]; then
 				seen_done=1

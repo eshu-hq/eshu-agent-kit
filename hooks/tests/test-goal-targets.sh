@@ -157,6 +157,17 @@ printf 'DONE\ntargets: file:artifact.txt\nTARGETS: file:missing.txt\nWork.\n' >"
 assert_one_block "layout D (DONE/multi-line TARGETS) blocks on second target" \
 	"$(run_stop "${sid}" p9 "${repo}")" "file:missing.txt"
 
+# Blank lines inside the leading metadata block cannot bypass TARGETS:.
+printf 'DONE\n\nSESSION: %s\nTARGETS: file:missing.txt\nWork.\n' "${sid}" >"${g_plain}"
+assert_one_block "blank line between DONE and SESSION/TARGETS still blocks" \
+	"$(run_stop "${sid}" p9b "${repo}")" "file:missing.txt"
+printf '\nDONE\nTARGETS: file:missing.txt\nWork.\n' >"${g_plain}"
+assert_one_block "leading blank line before DONE/TARGETS still blocks" \
+	"$(run_stop "${sid}" p9c "${repo}")" "file:missing.txt"
+printf 'SESSION: %s\n   \nTARGETS: file:missing.txt\nDONE\nWork.\n' "${sid}" >"${g_plain}"
+assert_one_block "whitespace line between SESSION and TARGETS/DONE still blocks" \
+	"$(run_stop "${sid}" p9d "${repo}")" "file:missing.txt"
+
 # Active unfinished goal echoes targets cleanly and writes nothing to stderr.
 printf 'SESSION: %s\nTARGETS: file:artifact.txt, git:clean\nFinish work.\n' "${sid}" >"${g_plain}"
 out="$(run_stop "${sid}" p10 "${repo}")"
@@ -173,19 +184,21 @@ else
 fi
 
 # ── 3. Body-mention negatives ───────────────────────────────────────────────
+sid_body="${sid}-body"
+g_body="${repo}/.claude/active-goal.${sid_body}"
 printf 'dirty\n' >"${repo}/dirty.tmp"
-printf 'DONE\nOrdinary body line.\nTARGETS: git:clean\n' >"${g_plain}"
-assert_allow "body TARGETS: after ordinary line is ignored on DONE" \
-	"$(run_stop "${sid}" p11 "${repo}")"
+printf 'DONE\n\nOrdinary body line.\nTARGETS: git:clean\n' >"${g_body}"
+assert_allow "body TARGETS: after blank + ordinary line is ignored on DONE" \
+	"$(run_stop "${sid_body}" p11 "${repo}")"
 
-printf 'DONE\nSESSION: %s\nSESSION: second-body\nTARGETS: git:clean\n' "${sid}" >"${g_plain}"
+printf 'DONE\nSESSION: %s\nSESSION: second-body\nTARGETS: git:clean\n' "${sid_body}" >"${g_body}"
 assert_allow "body TARGETS: after 2nd SESSION: is ignored on DONE" \
-	"$(run_stop "${sid}" p12 "${repo}")"
+	"$(run_stop "${sid_body}" p12 "${repo}")"
 
-printf 'SESSION: %s\nOrdinary line.\nTARGETS: git:clean\n' "${sid}" >"${g_plain}"
-out="$(run_stop "${sid}" p13 "${repo}")"
+printf 'SESSION: %s\nOrdinary line.\nTARGETS: git:clean\n' "${sid_body}" >"${g_body}"
+out="$(run_stop "${sid_body}" p13 "${repo}")"
 assert_one_block "body TARGETS: survives verbatim in quoted goal" "${out}" "TARGETS: git:clean"
-rm -f "${repo}/dirty.tmp"
+rm -f "${repo}/dirty.tmp" "${g_body}"
 
 # ── 4. Target kind positive/negative pairs ──────────────────────────────────
 # 4a. file:
@@ -278,6 +291,8 @@ chmod 600 "${checks_file}"
 
 assert_one_block "check: rejects missing CLAUDE_GOAL_CHECKS_FILE" \
 	"$(CLAUDE_GOAL_CHECKS_FILE="${work}/nope.json" run_stop "${sid}" c6 "${repo}" "${g_override}")" "missing"
+assert_one_block "check: rejects relative CLAUDE_GOAL_CHECKS_FILE" \
+	"$(CLAUDE_GOAL_CHECKS_FILE="relative-checks.json" run_stop "${sid}" c6b "${repo}" "${g_override}")" "absolute"
 
 cp "${checks_file}" "${repo}/in-repo-checks.json"
 chmod 600 "${repo}/in-repo-checks.json"
@@ -331,6 +346,13 @@ printf 'DONE\nTARGETS: check:slow-check\n' >"${g_override}"
 out="$(CLAUDE_GOAL_TARGET_TOTAL_TIMEOUT=0.3 run_stop "${sid}" to2 "${repo}" "${g_override}")"
 assert_one_block "slow check times out fail-closed" "${out}" "timed out"
 
+printf 'DONE\nTARGETS: pr:1=merged\n' >"${g_override}"
+for bad_to in nan inf 0 -5; do
+	out="$(GH_SLEEP=5 CLAUDE_GOAL_TARGET_CALL_TIMEOUT="${bad_to}" CLAUDE_GOAL_TARGET_TOTAL_TIMEOUT=0.25 \
+		run_stop "${sid}" "to-${bad_to}" "${repo}" "${g_override}")"
+	assert_one_block "non-finite/non-positive CALL_TIMEOUT=${bad_to} falls back and times out fail-closed" "${out}" "timed out"
+done
+
 # Codex wrapper installed into a fresh repo must complete well under 2.0s.
 codex_repo="${work}/codex-repo"
 mkdir -p "${codex_repo}"
@@ -353,11 +375,12 @@ else
 fi
 
 # ── 7. Interaction with gi_done_gate ────────────────────────────────────────
-g_inter="${repo}/.claude/active-goal.${sid}"
+sid_gi="${sid}-gi"
+g_inter="${repo}/.claude/active-goal.${sid_gi}"
 ledger="${g_inter}.issues"
 printf 'org/app#99 2026-12-01T00:00:00Z open\n' >"${ledger}"
-printf 'DONE\nSESSION: %s\nTARGETS: file:does-not-exist\n' "${sid}" >"${g_inter}"
-out="$(GH_ISSUE_STATE=OPEN run_stop "${sid}" gi1 "${repo}")"
+printf 'DONE\nSESSION: %s\nTARGETS: file:does-not-exist\n' "${sid_gi}" >"${g_inter}"
+out="$(GH_ISSUE_STATE=OPEN run_stop "${sid_gi}" gi1 "${repo}")"
 assert_one_block "failing TARGETS + open issue emits ONE JSON (targets only)" "${out}" "file:does-not-exist"
 if printf '%s' "${out}" | grep -q 'org/app#99'; then
 	no "failing TARGETS short-circuits gi_done_gate"
@@ -365,22 +388,46 @@ else
 	ok "failing TARGETS short-circuits gi_done_gate"
 fi
 
-printf 'DONE\nSESSION: %s\nTARGETS: git:clean\n' "${sid}" >"${g_inter}"
-out="$(GH_ISSUE_STATE=OPEN run_stop "${sid}" gi2 "${repo}")"
+printf 'DONE\nSESSION: %s\nTARGETS: git:clean\n' "${sid_gi}" >"${g_inter}"
+out="$(GH_ISSUE_STATE=OPEN run_stop "${sid_gi}" gi2 "${repo}")"
 assert_one_block "passing TARGETS + open issue still blocks via gi_done_gate" "${out}" "org/app#99"
 
-out="$(GH_ISSUE_STATE=CLOSED run_stop "${sid}" gi3 "${repo}")"
+out="$(GH_ISSUE_STATE=CLOSED run_stop "${sid_gi}" gi3 "${repo}")"
 assert_allow "passing TARGETS + closed issue allows DONE" "${out}"
-rm -f "${ledger}" "${ledger}.lock"
+rm -f "${g_inter}" "${ledger}" "${ledger}.lock"
 
 # ── 8. Refresh parity (goal-refresh.sh + goal-refresh-note.py) ──────────────
 : >"${gh_log}"
 g_ref="${repo}/.claude/active-goal.${sid}"
+g_shared="${repo}/.claude/active-goal"
+rm -f "${g_ref}" "${g_shared}"
+
+# Exercise owns_goal_file's while loop on the SHARED file (not goal_write):
+# owned when SESSION matches beneath TARGETS:, refused when SESSION is another.
+printf 'TARGETS: pr:1=merged, git:clean\nSESSION: %s\nShip the change.\n' "${sid}" >"${g_shared}"
+printf '%s' "$(prompt_payload "${sid}" "${repo}" "/goal consent push")" |
+	PATH="${stub_bin}:${PATH}" GH_LOG_FILE="${gh_log}" bash "${REFRESH_HOOK}" >/dev/null 2>&1
+if grep -q '^TARGETS: pr:1=merged, git:clean$' "${g_shared}" && grep -q '^CONSENT: push$' "${g_shared}"; then
+	ok "goal-refresh owns_goal_file allows /goal consent on shared goal with TARGETS: above SESSION:"
+else
+	no "goal-refresh owns_goal_file allows /goal consent on shared goal (got: $(cat "${g_shared}"))"
+fi
+
+printf 'TARGETS: pr:1=merged\nSESSION: other-session\nOther work.\n' >"${g_shared}"
+printf '%s' "$(prompt_payload "${sid}" "${repo}" "/goal consent push")" |
+	PATH="${stub_bin}:${PATH}" GH_LOG_FILE="${gh_log}" bash "${REFRESH_HOOK}" >/dev/null 2>&1
+if ! grep -q '^CONSENT:' "${g_shared}" && grep -q '^SESSION: other-session$' "${g_shared}"; then
+	ok "goal-refresh owns_goal_file refuses /goal consent when SESSION: beneath TARGETS: is another session"
+else
+	no "goal-refresh owns_goal_file refuses foreign shared goal (got: $(cat "${g_shared}"))"
+fi
+rm -f "${g_shared}"
+
 printf 'TARGETS: pr:1=merged, git:clean\nSESSION: %s\nShip the change.\n' "${sid}" >"${g_ref}"
 printf '%s' "$(prompt_payload "${sid}" "${repo}" "/goal consent push")" |
 	PATH="${stub_bin}:${PATH}" GH_LOG_FILE="${gh_log}" bash "${REFRESH_HOOK}" >/dev/null 2>&1
 if grep -q '^TARGETS: pr:1=merged, git:clean$' "${g_ref}" && grep -q '^CONSENT: push$' "${g_ref}"; then
-	ok "goal-refresh preserves TARGETS: on /goal consent and respects SESSION: beneath TARGETS:"
+	ok "goal-refresh preserves TARGETS: on /goal consent for per-session goal"
 else
 	no "goal-refresh preserves TARGETS: on /goal consent (got: $(cat "${g_ref}"))"
 fi
@@ -407,6 +454,37 @@ fi
 printf 'SESSION: %s\nTARGETS: git:clean\nDONE\nShipped.\n' "${sid}" >"${g_ref}"
 ref_done="$(printf '%s' "$(prompt_payload "${sid}" "${repo}" "next")" | bash "${REFRESH_HOOK}" 2>/dev/null)"
 assert_allow "goal-refresh treats SESSION/TARGETS/DONE as retired" "${ref_done}"
+
+# ── 9. Tamper-evident sidecar protection ────────────────────────────────────
+sid_t="${sid}-tamper"
+g_t="${repo}/.claude/active-goal.${sid_t}"
+printf 'SESSION: %s\nTARGETS: file:ta.txt, file:tb.txt\nFinish both.\n' "${sid_t}" >"${g_t}"
+run_stop "${sid_t}" t1 "${repo}" >/dev/null
+printf 'DONE\nSESSION: %s\nFinish both.\n' "${sid_t}" >"${g_t}"
+assert_one_block "tamper: stripping TARGETS: before DONE still blocks" \
+	"$(run_stop "${sid_t}" t2 "${repo}")" "removed or weakened"
+printf 'ok\n' >"${repo}/ta.txt"
+printf 'DONE\nSESSION: %s\nTARGETS: file:ta.txt\nFinish both.\n' "${sid_t}" >"${g_t}"
+assert_one_block "tamper: weakening TARGETS: (dropping tb.txt) still blocks" \
+	"$(run_stop "${sid_t}" t3 "${repo}")" "file:tb.txt"
+printf 'ok\n' >"${repo}/tb.txt"
+printf 'DONE\nSESSION: %s\nTARGETS: file:ta.txt, file:tb.txt\nFinish both.\n' "${sid_t}" >"${g_t}"
+assert_allow "tamper: restoring satisfied TARGETS: allows DONE and clears sidecar" \
+	"$(run_stop "${sid_t}" t4 "${repo}")"
+printf '%s' "$(prompt_payload "${sid_t}" "${repo}" "/goal Plain next goal")" | bash "${REFRESH_HOOK}" >/dev/null 2>&1
+printf 'DONE\nSESSION: %s\nPlain next goal\n' "${sid_t}" >"${g_t}"
+assert_allow "tamper: subsequent /goal without TARGETS: is not falsely blocked" \
+	"$(run_stop "${sid_t}" t5 "${repo}")"
+rm -f "${repo}/ta.txt" "${repo}/tb.txt" "${g_t}"
+
+# /goal clear removes sidecar so human abort is never stuck.
+sid_clr="${sid}-clr"
+g_clr="${repo}/.claude/active-goal.${sid_clr}"
+printf 'SESSION: %s\nTARGETS: file:missing.txt\nAbortable.\n' "${sid_clr}" >"${g_clr}"
+printf '%s' "$(prompt_payload "${sid_clr}" "${repo}" "keep going")" | bash "${REFRESH_HOOK}" >/dev/null 2>&1
+printf '%s' "$(prompt_payload "${sid_clr}" "${repo}" "/goal clear")" | bash "${REFRESH_HOOK}" >/dev/null 2>&1
+assert_allow "tamper: /goal clear removes recorded sidecar" "$(run_stop "${sid_clr}" t6 "${repo}")"
+rm -f "${g_clr}"
 
 printf '\ngoal-targets: %d passed, %d failed\n' "${passed}" "${failed}"
 [ "${failed}" -eq 0 ]

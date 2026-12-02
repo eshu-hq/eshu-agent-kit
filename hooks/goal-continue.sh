@@ -265,6 +265,7 @@ if [ -n "${CLAUDE_GOAL_CONSENT:-}" ]; then
 fi
 
 apply_session_header || exit 0
+gt_record_targets "${goal_file}"
 
 # BLOCKED: releases the stop only while a named watcher is alive -- a CI run, a
 # remote queue, anything outside this machine that will wake the agent when it

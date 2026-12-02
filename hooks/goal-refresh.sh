@@ -76,6 +76,8 @@ have_cwd=1
 # against the opened PR).
 # shellcheck source=hooks/lib/goal-issues.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-issues.sh" 2>/dev/null || exit 0
+# shellcheck source=hooks/lib/goal-targets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/goal-targets.sh" 2>/dev/null || exit 0
 
 # The SAME ordered lookup the Stop hook uses. When these two disagree, a goal
 # is enforced from a path that is never refreshed -- a $HOME-scoped goal would
@@ -211,9 +213,14 @@ case "${prompt}" in
 '/goal done'* | '/goal clear'* | 'GOAL: done'*)
 	retire="${goal_file:-${goal_write}}"
 	if writable_goal_target "${retire}" retirement; then
-		printf 'DONE\n' >"${retire}.tmp" 2>/dev/null &&
-			cat "${retire}" >>"${retire}.tmp" 2>/dev/null &&
-			mv "${retire}.tmp" "${retire}" 2>/dev/null || true
+		case "${prompt}" in
+		'/goal clear'*) gt_retire_clear "${retire}" ;;
+		*)
+			printf 'DONE\n' >"${retire}.tmp" 2>/dev/null &&
+				cat "${retire}" >>"${retire}.tmp" 2>/dev/null &&
+				mv "${retire}.tmp" "${retire}" 2>/dev/null || true
+			;;
+		esac
 	fi
 	exit 0
 	;;
@@ -310,6 +317,7 @@ except Exception:
 			printf 'CONSENT: %s\n' "${oneline_acts}"
 			printf '%s\n' "${oneline_text}"
 		} >"${goal_write}" 2>/dev/null || exit 0
+		gt_sync_targets "${goal_write}"
 		goal_file="${goal_write}"
 		;;
 	*)
@@ -341,6 +349,7 @@ except Exception:
 			printf 'SESSION: %s\n' "${session_id}"
 			printf '%s\n' "${goal_text}"
 		} >"${goal_write}" 2>/dev/null || exit 0
+		gt_sync_targets "${goal_write}"
 		goal_file="${goal_write}"
 	fi
 	;;
@@ -477,6 +486,7 @@ nudge_skills="$(goal_refresh_nudge_scan "${goal}" "${session_id}" "${have_cwd}" 
 # Issues filed during this goal and still open: restated every turn, no network.
 # Folds in the orphan ledger first -- see lib/goal-issues.sh.
 issues_note="$(gi_restate_note "${goal_file}")"
+gt_record_targets "${goal_file}"
 
 printf '%s' "${goal}" | CONSENT_ENV="${CLAUDE_GOAL_CONSENT:-}" NUDGE_SKILLS="${nudge_skills}" \
 	ISSUES_NOTE="${issues_note}" RESUME_NOTE="${resume_note}" python3 "$(dirname "${BASH_SOURCE[0]}")/lib/goal-refresh-note.py" 2>/dev/null || exit 0

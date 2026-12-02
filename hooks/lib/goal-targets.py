@@ -1,29 +1,11 @@
 #!/usr/bin/env python3
 """Mechanical DONE target verifier for goal files (`TARGETS:` leading metadata).
 
-Sourced via hooks/lib/goal-targets.sh from hooks/goal-continue.sh on all DONE
-paths. Unlike the issue ledger (fail-open by default), declared TARGETS: are
-strictly fail-closed: malformed syntax, missing/untrusted allowlist, command
-errors, and timeouts all refuse DONE with one block JSON object on stdout and
-one audit line on stderr.
-
-Subcommand:
-    gate GOAL_FILE --cwd DIR
-
-Environment:
-    CLAUDE_GOAL_TARGET_CALL_TIMEOUT   per-subprocess cap in seconds (default 5.0)
-    CLAUDE_GOAL_TARGET_TOTAL_TIMEOUT  total wall-time cap in seconds (default 15.0)
-    CLAUDE_GOAL_CHECKS_FILE           explicit owner-only allowlist JSON path
+Subcommand: gate GOAL_FILE --cwd DIR [--sidecar PATH]
+Env: CLAUDE_GOAL_TARGET_CALL_TIMEOUT (5.0), CLAUDE_GOAL_TARGET_TOTAL_TIMEOUT (15.0),
+CLAUDE_GOAL_CHECKS_FILE (owner-only allowlist JSON path).
 """
-import contextlib
-import json
-import os
-import re
-import signal
-import stat
-import subprocess
-import sys
-import time
+import contextlib, json, math, os, re, signal, stat, subprocess, sys, time
 from typing import Dict, List, Optional, Tuple
 
 
@@ -32,20 +14,17 @@ def _env_timeout(name: str, default: float) -> float:
     if raw is None or raw.strip() == "":
         return default
     try:
-        return float(raw)
+        val = float(raw)
     except ValueError:
         return default
+    return val if math.isfinite(val) and val > 0 else default
 
 
 CALL_TIMEOUT = _env_timeout("CLAUDE_GOAL_TARGET_CALL_TIMEOUT", 5.0)
 TOTAL_TIMEOUT = _env_timeout("CLAUDE_GOAL_TARGET_TOTAL_TIMEOUT", 15.0)
 
-PR_RE = re.compile(
-    r"^pr:(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#)?([1-9][0-9]*)=(open|merged|closed)$"
-)
-ISSUE_RE = re.compile(
-    r"^issue:(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#)?([1-9][0-9]*)=(open|closed)$"
-)
+PR_RE = re.compile(r"^pr:(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#)?([1-9][0-9]*)=(open|merged|closed)$")
+ISSUE_RE = re.compile(r"^issue:(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#)?([1-9][0-9]*)=(open|closed)$")
 FILE_RE = re.compile(r"^file:([A-Za-z0-9._/+-]+)$")
 BRANCH_RE = re.compile(r"^branch:([A-Za-z0-9._/-]+)$")
 GIT_RE = re.compile(r"^git:(clean|pushed)$")
@@ -61,6 +40,8 @@ def extract_target_lines(goal_file: str) -> List[str]:
     seen_done = False
     for line in lines:
         stripped = line.lstrip()
+        if not stripped:
+            continue
         low = stripped.lower()
         if low.startswith("targets:"):
             found.append(stripped.split(":", 1)[1])
@@ -161,35 +142,36 @@ def parse_all_targets(raw_lines: List[str]) -> Tuple[List[Tuple], List[Tuple[str
     return parsed, errors
 
 
+def _kill_reap(proc: subprocess.Popen) -> None:
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.communicate(timeout=0.2)
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=0.1)
+
+
 def run_cmd(argv: List[str], cwd: str, remaining: float) -> Tuple[Optional[int], str, str]:
     """Run argv with shell=False in its own session; kill process group on timeout."""
     timeout = min(CALL_TIMEOUT, remaining)
-    if timeout <= 0:
+    if not math.isfinite(timeout) or timeout <= 0:
         return None, "", "time budget exhausted"
     try:
         proc = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
+            argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, start_new_session=True,
         )
     except OSError as exc:
         return None, "", str(exc)
     try:
         out_b, err_b = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        with contextlib.suppress(OSError):
-            proc.communicate(timeout=1.0)
+        _kill_reap(proc)
         return None, "", "timed out after %.2gs" % timeout
-    return (
-        proc.returncode,
-        out_b.decode("utf-8", "replace"),
-        err_b.decode("utf-8", "replace"),
-    )
+    except Exception as exc:
+        _kill_reap(proc)
+        return None, "", "command error: %s" % exc
+    return proc.returncode, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
 def _one_line(text: str) -> str:
@@ -314,44 +296,45 @@ def load_checks_allowlist(cwd: str) -> Tuple[Optional[Dict[str, List[str]]], Opt
     checks_path, path_err = _resolve_checks_path()
     if path_err or not checks_path:
         return None, path_err or "checks allowlist path unavailable"
+    if not os.path.isabs(checks_path):
+        return None, "checks allowlist path must be absolute"
     real_cwd = os.path.realpath(cwd)
-    abs_checks = os.path.abspath(checks_path)
-    parent_real = os.path.realpath(os.path.dirname(abs_checks))
-    logical_real = os.path.join(parent_real, os.path.basename(abs_checks))
-    real_checks = os.path.realpath(abs_checks)
+    parent_real = os.path.realpath(os.path.dirname(checks_path))
+    logical_real = os.path.join(parent_real, os.path.basename(checks_path))
+    real_checks = os.path.realpath(checks_path)
     if _is_inside_dir(real_cwd, real_checks) or _is_inside_dir(real_cwd, logical_real):
         return None, "checks allowlist must not reside inside working directory"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        st = os.stat(real_checks)
+        fd = os.open(real_checks, flags)
     except OSError:
-        return None, "checks allowlist missing: %s" % checks_path
-    if not stat.S_ISREG(st.st_mode):
-        return None, "checks allowlist is not a regular file"
-    if st.st_uid != os.geteuid():
-        return None, "checks allowlist not owned by current user"
-    if (st.st_mode & 0o022) != 0:
-        return None, "checks allowlist is group/world-writable"
+        return None, "checks allowlist missing or unreadable: %s" % checks_path
     try:
-        with open(real_checks, encoding="utf-8") as fh:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "checks allowlist is not a regular file"
+        if st.st_uid != os.geteuid():
+            return None, "checks allowlist not owned by current user"
+        if (st.st_mode & 0o022) != 0:
+            return None, "checks allowlist is group/world-writable"
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
             data = json.load(fh)
     except (OSError, ValueError):
         return None, "checks allowlist is unreadable or invalid JSON"
+    finally:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
     if not isinstance(data, dict):
         return None, "checks allowlist must be a JSON object"
     return data, None
 
 
-def check_allowlisted(
-    name: str,
-    cwd: str,
-    remaining: float,
-    cache: Dict[str, object],
-) -> Optional[str]:
+def check_allowlisted(name: str, cwd: str, remaining: float, cache: Dict[str, object]) -> Optional[str]:
     if "loaded" not in cache:
         data, err = load_checks_allowlist(cwd)
-        cache["loaded"] = True
-        cache["data"] = data
-        cache["err"] = err
+        cache["loaded"], cache["data"], cache["err"] = True, data, err
     if cache["err"] is not None:
         return str(cache["err"])
     data = cache["data"]
@@ -370,6 +353,37 @@ def check_allowlisted(
     return None
 
 
+def read_sidecar_lines(sidecar: str) -> Tuple[Optional[List[str]], Optional[str]]:
+    """Read recorded TARGETS: lines from the tamper-evident sidecar."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(sidecar, flags)
+    except OSError as exc:
+        return None, "cannot open recorded targets sidecar (%s)" % exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "recorded targets sidecar is not a regular file"
+        if st.st_uid != os.geteuid():
+            return None, "recorded targets sidecar not owned by current user"
+        with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+            fd = -1
+            lines = fh.read().splitlines()
+    except OSError as exc:
+        return None, "cannot read recorded targets sidecar (%s)" % exc
+    finally:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+    found: List[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped:
+            continue
+        found.append(stripped.split(":", 1)[1] if stripped.lower().startswith("targets:") else stripped)
+    return found, None
+
+
 def emit_block(failures: List[Tuple[str, str]]) -> int:
     lines = ["You are ending a goal marked DONE, but mechanical DONE target(s) failed:"]
     summary_parts = []
@@ -377,40 +391,49 @@ def emit_block(failures: List[Tuple[str, str]]) -> int:
         clean = _one_line(reason)
         lines.append("  - %s: %s" % (tok, clean))
         summary_parts.append("%s (%s)" % (tok, clean))
-    lines += [
-        "",
-        "Satisfy every target in TARGETS: before marking DONE, then end the turn again.",
-    ]
+    lines += ["", "Satisfy every target in TARGETS: before marking DONE, then end the turn again."]
     print(json.dumps({"decision": "block", "reason": "\n".join(lines)}))
     sys.stderr.write("goal-continue: DONE refused; failed TARGETS: %s\n" % "; ".join(summary_parts))
     return 1
 
 
-def cmd_gate(goal_file: str, cwd: str) -> int:
+def cmd_gate(goal_file: str, cwd: str, sidecar: str = "") -> int:
     try:
         raw_lines = extract_target_lines(goal_file)
     except OSError as exc:
         return emit_block([("TARGETS:", "cannot read goal file (%s)" % exc)])
-    if not raw_lines:
+    sc_lines: List[str] = []
+    if sidecar:
+        loaded, sc_err = read_sidecar_lines(sidecar)
+        if sc_err is not None:
+            return emit_block([("TARGETS:", sc_err)])
+        sc_lines = loaded or []
+    if not raw_lines and not sc_lines:
         return 0
-
-    parsed, syntax_errors = parse_all_targets(raw_lines)
-    if syntax_errors:
-        return emit_block(syntax_errors)
-
+    file_parsed, file_errors = parse_all_targets(raw_lines)
+    sc_parsed, sc_errors = parse_all_targets(sc_lines)
+    if sc_errors and not raw_lines:
+        file_errors.append(("TARGETS:", "recorded TARGETS: line removed from goal file"))
+    if file_errors or sc_errors:
+        return emit_block(file_errors + sc_errors)
     if not cwd or cwd == "-" or not os.path.isdir(cwd):
         return emit_block([("TARGETS:", "invalid working directory '%s'" % cwd)])
-
-    local_targets = [t for t in parsed if t[0] in ("file", "branch", "git")]
-    remote_targets = [t for t in parsed if t[0] in ("pr", "issue", "check")]
-
+    file_toks = {t[1] for t in file_parsed}
+    missing = [t[1] for t in sc_parsed if t[1] not in file_toks]
+    merged, seen = [], set()
+    for t in sc_parsed + file_parsed:
+        if t[1] not in seen:
+            seen.add(t[1])
+            merged.append(t)
+    local_targets = [t for t in merged if t[0] in ("file", "branch", "git")]
+    remote_targets = [t for t in merged if t[0] in ("pr", "issue", "check")]
     start = time.monotonic()
     failures: List[Tuple[str, str]] = []
+    if missing:
+        failures.append(("TARGETS:", "recorded target(s) removed or weakened in goal file: %s" % ", ".join(missing)))
     checks_cache: Dict[str, object] = {}
-
     for target in local_targets + remote_targets:
-        kind = target[0]
-        tok = target[1]
+        kind, tok = target[0], target[1]
         remaining = TOTAL_TIMEOUT - (time.monotonic() - start)
         if kind == "file":
             err = check_file(target[2], cwd, goal_file)
@@ -426,25 +449,21 @@ def cmd_gate(goal_file: str, cwd: str) -> int:
             err = "unsupported target kind"
         if err is not None:
             failures.append((tok, err))
-
-    if failures:
-        return emit_block(failures)
-    return 0
+    return emit_block(failures) if failures else 0
 
 
 def main(argv: List[str]) -> int:
     if len(argv) < 3 or argv[1] != "gate":
         return emit_block([("TARGETS:", "invalid verifier invocation")])
-    goal_file = argv[2]
-    cwd = "-"
-    i = 3
+    goal_file, cwd, sidecar, i = argv[2], "-", "", 3
     while i < len(argv):
         if argv[i] == "--cwd" and i + 1 < len(argv):
-            cwd = argv[i + 1]
-            i += 2
+            cwd, i = argv[i + 1], i + 2
+        elif argv[i] == "--sidecar" and i + 1 < len(argv):
+            sidecar, i = argv[i + 1], i + 2
         else:
             i += 1
-    return cmd_gate(goal_file, cwd)
+    return cmd_gate(goal_file, cwd, sidecar)
 
 
 if __name__ == "__main__":
