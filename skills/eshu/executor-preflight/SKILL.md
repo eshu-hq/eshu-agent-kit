@@ -98,20 +98,35 @@ those. You are a leaf agent: do not dispatch other agents.
    `git status --short <file>` prints nothing before you go on.
    [golang-engineering](../golang-engineering/SKILL.md) holds the rule.
 
-7. **Repeat until clean.** Any fix is a new commit and restarts at step 1. Stop
-   when one full pass changes nothing. After six passes, stop and report the
-   remaining blockers instead of looping.
+7. **Repeat until clean (max 3 passes).** Any fix is a new commit and restarts
+   at step 1. Stop when one full pass changes nothing. After **three passes**
+   without converging, stop patching the same plan and escalate the remaining
+   blockers (`VERDICT: ESCALATE`) with raw observations from all three passes
+   instead of looping (per `[fill-in: orchestration model — this repo's agent orchestration doc]`).
 
 ## Handoff
 
 Include the head line from
-[Messages name their head](../session-lifecycle/SKILL.md#messages-name-their-head).
+[Messages name their head](../session-lifecycle/SKILL.md#messages-name-their-head)
+and end with the structured unit Return Packet from
+`[fill-in: orchestration model — this repo's agent orchestration doc]`:
+
+```text
+UNIT: <issue/wave/lane id>
+VERDICT: PASS | FAIL | BLOCKED | ESCALATE
+REASON: <one-line outcome or blocker; required on FAIL/BLOCKED/ESCALATE>
+EVIDENCE: HEAD=<sha>, BODY_SHA256=<sha256 or none>, passes=<1-3>, <exact command(s) and exit code(s)>
+SCOPE: <exact comma-separated touched files — narrow, never a wildcard>
+DERIVED: <optional newly discovered session constraint, or "none">
+```
+
 Your report must contain:
 
-- `HEAD`, the body `sha256` when a body exists, and the number of passes
+- `HEAD`, the body `sha256` when a body exists, and the number of passes (at most 3 before `VERDICT: ESCALATE`)
 - the claim table, or the path to it
 - each gate and registry check with `PASS`, `FAIL`, or `NOT_CHECKED`
 - the reason for every `NOT_CHECKED`
+- the Return Packet above with a narrow `SCOPE` (never a wildcard) and verifiable `EVIDENCE`
 
 ## Mistakes
 

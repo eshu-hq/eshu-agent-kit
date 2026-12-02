@@ -80,22 +80,14 @@ when the surface involves races, leases, queues, or shared-state ordering.
 opencode's built-in `explore`/`plan` agents and its name collides with Eshu's
 own Ask product surface (`POST /api/v0/ask`). Add it only when a distinct need appears.
 
-OpenCode role files bind their tier model from `.agents/roles.json`
-`models.opencode`, the same way the codex, claude, and muse bindings do.
-Contributors without those providers, or wanting different economics, override
-the model for a role through config rather than editing the tracked file.
 OpenCode provides no credit-aware automatic provider failover; when a provider
-is exhausted, override the model or restart with another override.
-
-Examples, with placeholder model IDs that must be replaced by `opencode models`
-output from the local machine:
+is exhausted or a contributor wants different economics, override the agent key
+in local config rather than editing the tracked role file (replace placeholder
+IDs with `opencode models` output):
 
 ```bash
 OPENCODE_CONFIG_CONTENT='{"agents":{"perf-eshu":{"model":"<provider>/<model-id>#high"}}}' opencode
 ```
-
-The same override shape works for any tracked OpenCode role; change the agent
-key, not the tracked role file.
 
 ### Default model bindings by tier
 
@@ -135,33 +127,23 @@ Muse spends `muse-wonder-full-1.0` only on its deep and arbiter tiers (xhigh).
 
 ### Goal and skill prompts
 
-The normal entry point is a goal that names project skills. The user does not
-need to name a role or invoke `agent-roles.py`. The three project
-`UserPromptSubmit` hooks run `scripts/goal-role-router.py` for explicit
-`/goal` or `GOAL:` prompts with named Eshu skills. It reads
-`.agents/roles.json` and injects candidate phase roles with model, effort,
-and access into the coordinator's context. The hook does not launch a worker;
-an explicit `/goal goal.txt` or `goal.md` reads up to 64 KiB from the
-workspace or the matching Claude session scratchpad. The Claude/Muse goal
-refresher stores its contents for later turns.
-The coordinator owns the goal and loads its skills. At each bounded phase it
-checks the actual work against the candidates and applies the selected role's
-model, effort, access, and instructions when delegating. A long issue goal can use
-`scan-eshu` for evidence, `debug-eshu` for an unknown cause, `develop-eshu` for
-a proved fix, and `review-eshu` for an independent final diff. It does not
-assign the entire goal to the first matching role.
+The normal entry point is a goal naming project skills; the user does not name
+a role or invoke `agent-roles.py`. The three `UserPromptSubmit` hooks run
+`scripts/goal-role-router.py` on explicit `/goal` or `GOAL:` prompts with named
+Eshu skills, reading `.agents/roles.json` to inject candidate phase roles
+(model, effort, access) without launching a worker. An explicit `/goal goal.txt`
+or `goal.md` reads up to 64 KiB from the workspace or matching Claude scratchpad,
+and the Claude/Muse goal refresher retains it across turns.
 
-Skill names describe methods, not automatic model switches. For example,
-`issue-driver` stays with the coordinator, `diagnostic-rigor` helps
-identify a diagnosis phase, and `concurrency-deadlock-rigor` refines the worker
-handling a race or lease. The coordinator preserves explicit phase ordering,
-ownership, and model choices in the goal. Small coupled work can stay in the
-main session; its selected model remains unchanged. Model savings come from
-bounded child work routed to the manifest tier. `eshu-<name>` in a goal or
-older doc means the canonical name in the map below (`eshu-agent-kit:<name>`
-through the plugin): resolve it, never report a missing skill.
-OpenCode roles bind the same manifest tiers through their frontmatter model
-reference.
+The coordinator owns the goal, loads its skills, and routes each bounded phase
+to the matching role (`scan-eshu`, `debug-eshu`, `develop-eshu`, `review-eshu`)
+rather than assigning the whole goal to the first match. Skill names describe
+methods, not automatic model switches (`issue-driver` stays with the
+coordinator; `concurrency-deadlock-rigor` refines the worker handling a race).
+Preserve explicit phase ordering, ownership, and model choices; keep small
+coupled work inline in the main session. Resolve `eshu-<name>` (or plugin
+`eshu-agent-kit:<name>`) to the canonical name below — never report a missing
+skill. OpenCode roles bind the same manifest tiers via frontmatter.
 
 ### Task-to-skill map
 
@@ -203,32 +185,22 @@ supplies any command output their proof needs.
 `scripts/agent-roles.py check` is part of `verify-agent-canon.sh`, so a stale
 binding fails locally and in CI.
 
-Every role can exchange task messages with its coordinator or named peers when
-its harness exposes native agent messaging. This is separate from dispatch:
-leaf roles still do not spawn agents, and a peer message cannot grant user
-approval or change permissions. Claude's read-role tool allowlist includes
-`SendMessage`; its write role inherits the available tool pool without a new
-deny rule. Codex enables multi-agent tools by default; the collaboration
-runtime supplies messaging to spawned roles, including read-only ones, without
-a per-role permission field. Standalone `codex-exec` sessions have no parent
-peer roster. Muse's headless role launcher also has no in-process teammate
-roster; a Muse session can use `muse session-message` only when it knows a target
-session. The shared messaging instruction applies when a role has a reachable
-coordinator or peer.
+Every role can exchange task messages with its coordinator or reachable peers
+when native messaging exists (separate from dispatch: leaf roles cannot spawn
+agents, and peer messages never grant approval or change permissions). Claude's
+read roles allow `SendMessage` (write roles inherit the tool pool); Codex
+supplies messaging to spawned roles by default. Standalone `codex-exec` and
+Muse's headless launcher have no in-process peer roster (`muse session-message`
+requires a known target session).
 
-Claude applies a role's frontmatter only when the named agent type is actually
-selected. A per-invocation model overrides its `model:` field; agent-team
-teammates do not preload its `skills:` field, so their task or role body must
-load the skill explicitly. Check `/tasks` for the running role and model when
-the chosen model matters. A resumed teammate may also lose a project role's
-definition until the agent file's folder is trusted.
-
-For an active Claude `/goal`, the `Agent` PreToolUse hook removes an unrequested
-model override from a named Eshu role call. The role's frontmatter then selects
-the manifest model. If the owner's goal names a Claude model, the hook leaves
-model selection to the coordinator; unknown or unnamed agent types are also
-untouched. The goal hook still provides phase hints, so the coordinator must
-select the named role for this guard to apply.
+Claude applies a role's frontmatter only when the named agent type is selected.
+A per-invocation model overrides `model:`; agent-team teammates do not preload
+`skills:`, so their task or role body must load skills explicitly. Check
+`/tasks` when the resolved model matters; a resumed teammate loses project role
+definitions until the folder is trusted. On an active Claude `/goal`, the
+`Agent` PreToolUse hook strips unrequested model overrides from named Eshu role
+calls so frontmatter selects the manifest model (leaving owner-named models and
+unknown agent types untouched).
 
 | Harness | Role artifact | Model binding | Read-only boxing |
 | --- | --- | --- | --- |
@@ -238,41 +210,27 @@ select the named role for this guard to apply.
 | Muse Code | `.agents/agents/*.md`; `scripts/agent-roles.py muse-exec ROLE TASK` when a headless session is wanted | Native `subagent_spawn` applies the definition's `model:` (proven live 2026-10-18: review-eshu → `muse-spark-1.3`, arbiter-eshu → `muse-wonder-full-1.0`); workflow children take explicit per-call model/effort; `.muse/hooks/guard-spawn.sh` (PreToolUse) blocks unknown `*-eshu` roles and wrong-tier explicit overrides; `--model`/`--reasoning-effort` in the launcher | prose read-only rules in the role body; `--permission-profile :read-only` for read roles in the launcher |
 | Cursor | `.cursor/agents/*.md` | `model: inherit`: the session's model (Auto when the session is on Auto). Cursor also loads the `.claude/` and `.codex/` shims and would run their pinned models; the same-named `.cursor/` shim wins, so `-deep` and arbiter roles run the session's model too | `readonly: true` for every read role (no file edits, no state-changing shell commands) |
 
-Muse discovers project role definitions only under `.agents/agents/` (frontmatter `name:` required and authoritative);
-its launcher runs one role as a headless session instead of a spawned child. Its read-only profile may prevent a diagnostic or
-performance role from running a proof that writes local artifacts. OpenCode's read roles
-cannot run shell commands, and Cursor's `readonly: true` roles cannot run
-state-changing ones. In each case, the coordinator should run blocked
-proof separately and pass the result back. When a Muse goal and skill prompt
-calls for a bounded role, the coordinator selects the manifest tier and either
-uses its native child tool with that configuration or invokes `muse-exec`
-itself; the user does not run the launcher.
+Muse discovers project roles only under `.agents/agents/` (`name:` required).
+Read-only profiles (Muse `:read-only`, OpenCode shell-denied, Cursor `readonly:
+true`) may block proofs that write artifacts or mutate state; the coordinator
+runs blocked proofs separately and passes outputs back. For bounded Muse phases,
+the coordinator uses its native child tool or `muse-exec` directly.
 
-Codex custom role files bind models only when the active spawn tool selects
-the named role. Codex 0.158.0 did so: a `debug-eshu` child resolved to Sol while
-the parent used Luna. The older 0.156.1 CLI/app schema exposed a task name and
-optional model override, but no custom-role selector. A child merely named
-`debug_eshu_deep` does not load `debug-eshu-deep.toml`. If the active spawn tool
-cannot select the role file, the coordinator can invoke
-`scripts/agent-roles.py codex-exec ROLE TASK`. The user still supplies only the
-goal and skills. The launcher starts a separate headless Codex session with
-the model, effort, role instructions, and sandbox from `.agents/roles.json`;
-it is not a spawned child of the coordinator. Check the CLI startup banner for
-the resolved model and effort. Do not report task-name dispatch as role routing.
+Codex custom role files bind models only when the spawn tool selects the named
+role (proved on Codex 0.158.0: `debug-eshu` resolved to Sol while parent ran
+Luna; 0.156.1 lacked custom-role selection, and naming a task `debug_eshu_deep`
+does not load `debug-eshu-deep.toml`). When custom-role selection is absent, the
+coordinator runs `scripts/agent-roles.py codex-exec ROLE TASK` (a separate
+headless session configured from `.agents/roles.json`; verify the resolved
+model/effort in the startup banner and never report task-name dispatch as role
+routing).
 
-For new trusted Eshu sessions, `.codex/config.toml` defaults the coordinator
-and the generic child fallback to GPT-6 Luna at high effort. The trusted spawn
-hook blocks generic child requests, so this fallback matters when the hook is
-untrusted or unavailable. A CLI model selection overrides the coordinator
-default. When a spawn selects a custom Eshu role, its role file supplies the
-manifest tier instead of the generic child default. The guard leaves explicit
-per-spawn model fields untouched; verify the resolved child model and only
-request an override when the owner asks for it.
-Routine workhorse roles currently use GPT-6 Sol at medium effort, and deep
-roles use Sol at high effort. Check the resolved model when spawning and audit
-actual usage after long goals. The Codex spawn `PreToolUse` hook requires a
-manifest-backed Eshu role; its canonical matcher was proved on CLI 0.158.0.
-New or changed hook definitions must be trusted with `/hooks` before they run.
+For trusted Eshu sessions, `.codex/config.toml` defaults coordinator and generic
+child fallback to GPT-6 Luna (high); the `PreToolUse` spawn hook (proved on CLI
+0.158.0; trust new/changed hooks with `/hooks`) blocks generic child requests so
+named Eshu roles bind manifest tiers (Sol medium for workhorse, Sol high for
+deep). Verify resolved child models and request overrides only when the owner
+asks.
 
 The reviewer uses the same skill in all five:
 [`.claude/agents/review-eshu.md`](../../.claude/agents/review-eshu.md),
@@ -311,89 +269,64 @@ failure rather than prompting, so the role sets `approval_policy =
 edits, and an approval prompt for one is the signal that the reviewer is doing
 something it should not.
 
-Every harness role file except Cursor's session-inheriting shims pins its tier
-model. That is not one contributor's economics: Workhorse is the tier this repo
-already declares for review in the table above, so the pins transcribe repo
-policy. Contributors without a pinned provider change the agent key in their
-local config (the `OPENCODE_CONFIG_CONTENT` example above), not the tracked
-role file.
-
 ## The handoff contract
 
-This is where a multi-model pipeline lives or dies. The user, built-in planning
-agent, or any other coordinator must hand the executor a **machine-followable
-task spec**, not prose. A loose handoff makes an executor flail; a tight one
-makes it reliable.
+The coordinator MUST hand every leaf a **machine-followable task spec**, not
+prose. Every implementation handoff MUST include:
 
-Every implementation handoff MUST contain:
+1. **Surface** — exact file(s) to touch, one disjoint ownership boundary.
+2. **Acceptance test** — failing test or check defining "done" (the TDD seed).
+3. **Gate commands** — exact commands to run and report (relevant subset of
+   [The gate floor](#the-gate-floor)).
+4. **Out of scope** — explicit boundaries the leaf must not cross.
+5. **Ownership / parallel-work note** — active surfaces read live (`gh pr list`,
+   `git worktree list`), never hard-coded issue numbers.
+6. **Performance packet when applicable** — primary metric boundaries, baseline
+   manifest, proven hypothesis, exactness/concurrency evidence, current total,
+   target gap, candidate-stage and recoverable seconds, minimum worthwhile win,
+   resource envelope, reference profile, and absolute-target applicability.
+7. **Head line and inherited constraints** — branch name and
+   `HEAD=<sha> BASE=<sha> RE:<request-id>` per
+   [session-lifecycle](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/session-lifecycle/SKILL.md#messages-name-their-head),
+   plus active `DERIVED:` constraints from the goal TSV trail.
 
-1. **Surface** — the exact file(s) to touch, one ownership boundary only.
-2. **Acceptance test** — the failing test that defines "done" (the TDD seed).
-3. **Gate commands** — the exact commands to run and paste before claiming
-   done (the relevant subset of [Verification Defaults](#the-gate-floor)).
-4. **Out of scope** — explicit boundaries the executor must not cross.
-5. **Ownership / parallel-work note** — which other surfaces are active, read
-   live (`gh pr list`, `git worktree list`); never hard-coded issue numbers.
-6. **Performance packet when applicable** — primary metric boundaries,
-   baseline manifest, proven hypothesis, exactness/concurrency evidence, current
-   total, target gap, candidate-stage seconds, maximum/expected recoverable
-   seconds, minimum worthwhile win, measured resource envelope, reference
-   profile, and absolute-target applicability.
-7. **Head line** — the branch name and `HEAD=<sha> BASE=<sha> RE:<request-id>`, as
-   [session-lifecycle](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/session-lifecycle/SKILL.md#messages-name-their-head)
-   defines it, so a receiver can tell a stale request from a live one.
-
-The raw material already exists in the project skills and `issue-driver`.
-Render that spec format on every handoff before dispatching implementation.
+Every leaf handoff returns a validated [Return Packet](agent-orchestration-contracts.md#return-packet).
+See [Agent Orchestration Contracts](agent-orchestration-contracts.md) for the
+full Return Packet schema, [3-Attempt Plan-Escalation Cap](agent-orchestration-contracts.md#3-attempt-plan-escalation-cap),
+[DAG Wave Edges](agent-orchestration-contracts.md#dag-wave-edges),
+[Learned Constraints Propagation](agent-orchestration-contracts.md#learned-constraints-propagation),
+and [3-Lane Reversibility Consent Mapping](agent-orchestration-contracts.md#3-lane-reversibility-consent-mapping).
 
 ## Dispatch
 
-The user or active primary agent delegates through the harness's subagent
-mechanism (in opencode, the **subagent tool**) or invokes a role through a
-launcher. The
-executor, debugger, performance engineer, and reviewer are leaf agents — they
-run as `mode: subagent` (child sessions only) and their own
-`subagent` permission is denied, so they cannot dispatch further. Aggregation and
-sequencing stay with the user or primary agent.
+The coordinator delegates through the harness subagent tool or role launcher.
+Leaf roles run as child sessions with subagent dispatch denied; aggregation,
+wave barriers, and promotion stay with the coordinator.
 
-Routing: bounded lookup → `scan-eshu`; implementation → `develop-eshu`; unknown-cause failure → `debug-eshu`
-(returns a root cause, then `develop-eshu` implements the fix); bottleneck /
-regression / tuning → `perf-eshu` (returns measurements, then any code change
-routes to `develop-eshu`); final diff / PR readiness → `review-eshu`. The
-`-deep` variants take the difficult cases of the same phases, and a decision
-the evidence cannot settle → `arbiter-eshu`. One
-surface per dispatch, always with the full handoff contract, sequenced
-accuracy-before-performance per the Life Motto.
+Routing: bounded lookup → `scan-eshu`; implementation → `develop-eshu`;
+unknown-cause failure → `debug-eshu` (then `develop-eshu` fixes); performance →
+`perf-eshu` (then `develop-eshu` edits); final diff / PR readiness →
+`review-eshu`; judgment-heavy cases → `-deep` variants (record any model
+substitution when the mapped model is unavailable); unsettled fork, disputed
+finding, waiver, or irreversible act → `arbiter-eshu`. Sequence
+accuracy-before-performance, and do not delegate implementation until cheap
+proof confirms the theory. Long waits, build polling, and GitHub bookkeeping
+stay with the coordinator or scripts.
 
-For performance investigation and debugging, the coordinator MUST use subagents
-or role agents when the work can be safely split into bounded lanes: live issue
-state, caller inventory, old/new query-shape proof, test discovery, and log or
-CI review are good splits. Do not delegate implementation until the cheap proof
-has proven the theory and the handoff packet names the exact surface, failing
-test, gate commands, required project skills, and out-of-scope boundary.
+Organize multi-lane work as parallel [DAG Wave Edges](agent-orchestration-contracts.md#dag-wave-edges)
+with disjoint file ownership per wave and a fan-in verification barrier before
+downstream dispatch; enforce the [3-Attempt Plan-Escalation Cap](agent-orchestration-contracts.md#3-attempt-plan-escalation-cap)
+on repeated fix rounds, inject [Learned Constraints Propagation](agent-orchestration-contracts.md#learned-constraints-propagation)
+rows into downstream briefs, and apply the [3-Lane Reversibility Consent Mapping](agent-orchestration-contracts.md#3-lane-reversibility-consent-mapping)
+for external mutations.
 
-Judgment-heavy performance and debugging work MUST escalate to
-`perf-eshu-deep` or `debug-eshu-deep`. If its mapped model is unavailable, use
-the nearest high-reasoning model and record the substitution in the handoff. Long waits,
-build polling, and GitHub bookkeeping remain coordinator or script work, not
-frontier-model work.
-
-Commit before dispatching any subagent. A subagent scoped as read-only has
-still reverted a production fix while probing whether a test was tautological
-— the reviewer's own tools were not the boundary that mattered, and a
-committed HEAD was the only reason the fix was recoverable. Never hand a
-subagent a working tree the dispatcher cannot restore.
-
-Re-verify a subagent's findings before acting on them, and before relaying
-them to another agent as verified. A subagent's report is a claim, not
-evidence: the dispatcher checks it against the source, the diff, or a rerun
-before treating it as settled, and never forwards it as "confirmed" on the
-strength of the subagent's own confidence.
-
-While a dispatched agent is in flight, check its liveness at most every 60
-seconds. Liveness means its process is still running, it has produced new
-commits, or the harness reports it active — never a file's mtime, which a
-thinking agent leaves untouched for long stretches while still working.
+- **Commit before dispatching any subagent.** Even a read-only role can mutate
+  state in error; never hand a leaf a working tree the coordinator cannot
+  restore from `HEAD`.
+- **Re-verify every subagent report.** A Return Packet is a claim until checked
+  against the diff, source, or rerun; never relay unverified claims as settled.
+- **Poll liveness at most every 60 seconds.** Judge liveness by running process,
+  new commits, or active harness state — never file mtime.
 
 ## The gate floor
 
@@ -446,35 +379,28 @@ that keeps the skill-nudge table from rotting.
 
 ## Token-budget optimization
 
-Use focused local proof for discovery and reserve the expensive promotion gate
-for a branch that has already survived design review. The order is:
+Use focused local proof for discovery and reserve the promotion floor for a
+branch that survived design review:
 
 1. Executor completes TDD implementation and focused local proof.
-2. Run a preliminary full `code-review` on the final rebased diff. A rebase
-   may follow the Rebase Waiver table in that skill instead. Fix every
-   P0, P1, and blocking P2 finding and repeat until the verdict is
-   `P0=0, P1=0, P2-blocking=0`, with every deferred P2 tracked in a linked
-   issue with the owner's agreement quoted in the PR, and named there with its
-   severity-table category.
+2. Run preliminary full `code-review` on the final rebased diff (or follow its
+   Rebase Waiver table). Fix every P0, P1, and blocking P2 until `P0=0, P1=0,
+   P2-blocking=0`, with every deferred P2 tracked in a linked issue with owner
+   agreement and its severity-table category quoted in the PR.
 3. Capture a `ci-gates review-attest` receipt for the clean preliminary review.
-4. Only when the branch is otherwise ready to push, run `make pre-push` once
-   (add `make pre-pr` for the risky change classes in `AGENTS.md`).
-5. Verify the receipt against the exact post-preflight inputs. A match replaces
-   a duplicate full semantic review. Any changed base, diff, worktree, claims,
-   packet, or verdict invalidates it. A rebase follows the Rebase Waiver table in
-   `code-review`. Any other change restarts the affected proof and review.
-   A deferred P2 is already tracked and a P3 is cosmetic; neither does.
-6. Push the reviewed diff, open or update the PR, then use CI and external
-   reviews as authoritative post-push gates. No edit may occur between the final
-   clean review and push.
+4. Run `make pre-push` once when ready to push (add `make pre-pr` for risky
+   change classes in `AGENTS.md`).
+5. Verify the receipt against post-preflight inputs; a match replaces a second
+   semantic review. Any changed base, diff, worktree, claims, packet, or verdict
+   invalidates it (rebases follow `code-review`'s Rebase Waiver; tracked deferred
+   P2s and cosmetic P3s do not).
+6. Push the reviewed diff, open or update the PR, and let CI and external
+   reviews gate merge. No edit may occur between final clean review and push.
 
-This maximizes the value of every frontier token: judgment, not janitorial.
-
-For performance work, the strongest diagnostic model stops after it localizes
-the bottleneck, proves or rejects the theory, interprets the evidence, and
-writes the implementation packet. An execution-focused model owns bounded TDD
-implementation. Scripts or the coordinator own builds, remote/CI polling,
-GitHub bookkeeping, and cleanup. Long waits are not frontier-model work.
+For performance work, the diagnostic model stops after localizing the
+bottleneck, proving or rejecting the theory, and writing the implementation
+packet; an executor owns bounded TDD implementation; scripts or the coordinator
+own builds, polling, GitHub bookkeeping, and cleanup.
 
 ## Per-harness wiring
 

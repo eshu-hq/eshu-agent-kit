@@ -14,8 +14,9 @@ adds authorization for external actions or peer-owned work.
 
 ## Pre-Flight Drive Checklist
 
-- Confirm issue numbers/URLs, sweep acceptance criteria against live `origin/main`, and post a claim comment before the first edit.
-- Create one worktree per leaf, commit before dispatching any subagent, and pass verified paths from `git worktree list --porcelain`.
+- Confirm issue numbers/URLs, sweep acceptance criteria against live `origin/main`, group leaves into parallel DAG waves with disjoint file ownership (naming a data/contract dependency or shared-surface collision for every sequential edge), and post a claim comment before the first edit.
+- Create one worktree per leaf, commit before dispatching any subagent, pass verified paths from `git worktree list --porcelain`, and propagate active `DERIVED:` constraints from [show-me-your-work](../../core/show-me-your-work/SKILL.md) into downstream leaf briefs.
+- Require a structured Return Packet (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`) from every delegated leaf and enforce the 3-attempt plan-escalation cap (escalate to `architect` or `arbiter-eshu` on the 3rd failed fix round).
 - Keep executors on focused proof; run `make pre-push` once per PR (opening push only) and arm the CI watcher in the same turn as `gh pr create`.
 - Inspect all inline review threads and top-level review bodies (including `reviewd`'s verdict summary), address every actionable finding, wait for fresh green CI and `reviewd` (`state == SUCCESS`, clean verdict) on the fixing SHA, reply with the fixing SHA, resolve every addressed thread via GraphQL, and re-query to confirm `0` unresolved threads before merge.
 - Close idle executors/arbiters immediately; keep reviewers alive only while their PR is open.
@@ -25,7 +26,11 @@ adds authorization for external actions or peer-owned work.
 Require issue numbers or URLs from the request; do not invent them. Read each
 issue's title, body, labels, and state. For epics, recursively enumerate children
 and deduplicate leaves, stopping cycles. Restate each leaf's problem, acceptance
-criteria, and affected flow, then present a numbered execution order.
+criteria, and affected flow, then group leaves into explicit **DAG waves** where
+parallel lanes own disjoint files and every sequential arrow (`Wave N -> Wave N+1`
+or `Unit X -> Unit Y`) names either a **data/contract dependency** or a
+**shared-surface collision** (per `[fill-in: orchestration model — this repo's agent orchestration doc]`).
+Run a fan-in verification barrier before launching downstream waves.
 
 Read-only exploration may proceed within authorized scope. Continue to
 implementation when scope and acceptance criteria are clear and authorized; take
@@ -47,12 +52,26 @@ private-data boundaries, and the prohibition on shared-worktree stashes. Commit
 before dispatching any subagent, pass the verified absolute worktree path
 (`git worktree list --porcelain`) and explicit file list (`git diff --name-only`
 / `rg --files`), and re-verify every subagent finding yourself before acting on
-it. Keep worker bars crisp: the bar stated in a subagent's handoff is the whole
-bar (do not invent extra gates or sign-offs above it), spawn **fresh subagents
-by default** for fix rounds and retries (carrying the original brief, later
-directives, and prior branch/report), and probe liveness by side effects rather
-than status prose. Stop idle executors and arbiters immediately; stop a reviewer
-when its PR merges or closes.
+it. Require every delegated leaf to end with a structured unit Return Packet
+(`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`, optional `DERIVED` —
+reject wildcard scopes or `PASS` without verifiable evidence, per
+`[fill-in: orchestration model — this repo's agent orchestration doc]`). Keep
+worker bars crisp: the bar stated in a subagent's handoff is the whole bar (do
+not invent extra gates or sign-offs above it), spawn **fresh subagents by
+default** for fix rounds and retries (carrying the original brief, later
+directives, active `DERIVED:` constraints, and prior branch/report), and probe
+liveness by side effects rather than status prose. Enforce the **3-attempt
+plan-escalation cap**: record each failed round's failure mode and any `DERIVED:`
+constraint before retrying; after 3 failed fix rounds on the same unit or
+finding, stop patching the same plan and escalate with raw observations from all
+3 attempts to [architect](../../core/architect/SKILL.md) (design/decomposition
+flaw) or `arbiter-eshu` (disputed finding, design fork, or waiver). At each
+fan-in barrier, log newly discovered `DERIVED:` constraints into the goal TSV
+trail via [show-me-your-work](../../core/show-me-your-work/SKILL.md), extract
+active constraints (`bash "$LOG_SH" --constraints <logfile>`, resolving
+`$LOG_SH` from `show-me-your-work`'s `scripts/log.sh`), and inject them
+into subsequent leaf handoff packets. Stop idle executors and arbiters
+immediately; stop a reviewer when its PR merges or closes.
 
 ## Implement And Promote Each PR
 
@@ -66,7 +85,9 @@ when its PR merges or closes.
    context when available; otherwise name self-review and its limitation), except
    when `code-review`'s [Rebase Waiver](../code-review/SKILL.md#rebase-waiver)
    grants row 4a, tier S, a waiver note, or scoped re-review. Fix P0/P1/blocking
-   P2 findings, rerun affected proof, and repeat until zero blockers remain.
+   P2 findings, rerun affected proof, and repeat until zero blockers remain (stop
+   and escalate after 3 failed fix rounds on the same finding per the 3-attempt
+   plan-escalation cap).
 4. Capture the clean verdict with `ci-gates review-attest capture`. Run
    `make pre-push` **once per PR** on the opening push (never on row 4a, tier S,
    or an owner push order; later pushes run focused proof only; `make pre-pr` is
