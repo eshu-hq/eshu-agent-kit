@@ -298,15 +298,15 @@ cold after eleven rounds of per-hook review had missed them:
   `/goal done` did not retire a goal for the refresher at all — it went on
   restating a finished objective indefinitely
 
-Metadata is a **leading block**: `CONSENT:` and `SESSION:` lines are consumed
-only while they are still at the top of the file, and the first ordinary line
-ends them. The order is the same in both now: DONE, strip `CONSENT:`, `SESSION:`, then
-DONE again beneath the header. A retired file is passed over during lookup, so
-a tombstone cannot shadow an active shared goal — except when
-`CLAUDE_GOAL_FILE` names it, since the owner naming a file means that file.
-`scripts/test-goal-refresh-hook-parity-cases.sh` runs every layout against
-**both** hooks and compares the goal text each would show. Testing each side
-separately is what let this through.
+Metadata is a **leading block**: `CONSENT:`, `TARGETS:`, and `SESSION:` lines
+are consumed only at the top of the file; the first ordinary line ends them.
+Both hooks follow the same order: DONE, strip `CONSENT:`/`TARGETS:`, `SESSION:`,
+then DONE beneath the header. On `DONE`, `goal-continue.sh` verifies leading `TARGETS:` plus a `${TMPDIR:-/tmp}`
+sidecar fail-closed (blocking goal-file stripping/weakening while the sidecar
+survives; like other same-UID hook state, no file in `${TMPDIR:-/tmp}` stops a
+shell-capable agent that deletes the sidecar too). A retired file is skipped on
+lookup unless named by `CLAUDE_GOAL_FILE`; `scripts/test-goal-refresh-hook-parity-cases.sh`
+checks both hooks together across layouts so parser drift cannot recur.
 
 ### The trailing-CONSENT pitfall
 
