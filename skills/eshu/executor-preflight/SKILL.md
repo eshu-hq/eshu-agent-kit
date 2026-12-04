@@ -32,7 +32,8 @@ those. You are a leaf agent: do not dispatch other agents.
    `HEAD=<sha>`, `BODY_SHA256=<sha256>` when `--body` is given, and
    `PASS`/`FAIL`/`NOT_CHECKED` rows for `bind`, `shape`, `license-header`,
    `live-tests-ledger`, `env-registry-doc`, `docs-cli-env-refs`,
-   `test-todo-scan`, and `live-test-refs`. The `bind` row fails on a dirty tracked tree or a `HEAD`
+   `test-todo-scan`, `live-test-refs`, `pr-live-enrollment`, `cited-shas`, and
+   `removed-sql-refs`. The `bind` row fails on a dirty tracked tree or a `HEAD`
    that moved during the run, so every result belongs to the printed `HEAD`.
    Exit 0 means no row failed, 1 means a row failed (its full output is on
    stderr), 2 means bad arguments or environment. Recovery: if it exits 1, fix
@@ -79,6 +80,9 @@ those. You are a leaf agent: do not dispatch other agents.
    | a new test file | The `test-todo-scan` row from step 1. A hit is a `FAIL`: reword the line or fix the stub, not the scan. Placeholder lines that carry SQL are not hits. |
 | a newly set or provisioned env var, a new client dial, or a new listener port | Name the live code that reads it, the live server that answers it, and the listener that opens it, plus the test that proves it end to end. A setting with no reader, a dial with no live-server test, or a port with no listener blocks the handoff. |
 | a changed `.go` file in a package containing `*_live_test.go` | Check the `live-test-refs` row from step 1 and grep sibling `*_live_test.go` files for assertions affected by the behavior change. Never claim "full suite green" from a DSN-less `go test` that silently `SKIP`s live tests. |
+| an added or modified `go/internal/storage/postgres/**/*_live_test.go` file | Check the `pr-live-enrollment` row from step 1: enroll the file in `scripts/lib/postgres_scheduled_inventory.d/*.json` and `specs/ci-pr-workflows.d/postgres-scheduled-live.yml`. If enrolled in `readiness.json`, use `reducerFairnessProofOptIn` or `ESHU_REDUCER_FAIRNESS_PROOF_DISPOSABLE` instead of checking `os.Getenv("ESHU_POSTGRES_DISPOSABLE")` directly (`Run readiness proofs` leaves `ESHU_POSTGRES_DISPOSABLE` unset). |
+| a PR body citing commit SHAs | Check the `cited-shas` row from step 1: every cited commit SHA must be an ancestor of `HEAD` (catches stale pre-rebase SHAs that `reviewd` blocks on). |
+| a changed non-test `.go` or `.sql` file removing a SQL CTE | Check the `removed-sql-refs` row from step 1: update any untouched `*_test.go` file that still references a removed CTE identifier. |
 | a performance, EXPLAIN, buffer, or latency claim | Trace the production caller to the exact SQL statement or function measured. Measuring a whole-chunk helper or test-only twin that the production path never executes blocks the handoff (`evidence-overclaim`). |
 | a PR body claiming `0 P0`/`0 P1`, "clean preliminary review", or "full suite green" | Name the verifiable receipt, verdict/HEAD SHA, or executed command + live/skip scope; `check-shape.sh` fails unbacked hand-typed claims (`unbacked-review-claim`, `unscoped-full-suite`). |
 

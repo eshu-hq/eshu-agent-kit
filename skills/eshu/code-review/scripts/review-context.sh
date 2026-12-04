@@ -4,7 +4,8 @@
 #
 # review-context.sh - Code Mode packet collector for code-review (#132).
 # Emits branch base/head, diff stats, risk/proof-tier classification of changed
-# paths, and optional --pr N live GitHub checks + unresolved thread count.
+# paths, reviewd proofreq requirement IDs, and optional --pr N live GitHub
+# checks + unresolved thread count.
 #
 # Usage: bash review-context.sh [--base <ref>] [--pr <number>] [--json]
 set -euo pipefail
@@ -127,6 +128,103 @@ for f in files:
     if not matched:
         surfaces.setdefault("other", {"proof": "focused unit/integration test", "files": []})["files"].append(f)
 
+PROOF_CATALOG = [
+    "focused-tests",
+    "race",
+    "live-postgres",
+    "contention",
+    "producer-consumer",
+    "scaled-perf",
+    "contract-golden",
+    "flow-diagram",
+]
+
+SOURCE_EXTS = {
+    ".go", ".py", ".js", ".ts", ".tsx", ".jsx",
+    ".rs", ".java", ".c", ".cc", ".cpp", ".h",
+    ".sh", ".sql", ".rb", ".php", ".kt", ".swift",
+}
+
+
+def has_any(text, *subs):
+    return any(sub in text for sub in subs)
+
+
+def is_doc(lower):
+    _, ext = os.path.splitext(lower)
+    return ext in (".md", ".markdown", ".rst", ".txt", ".adoc")
+
+
+def is_behavior_doc(lower):
+    return has_any(lower, "prompt", "template", "skill", "agent") or "/modules/" in lower
+
+
+def is_test(lower):
+    base = os.path.basename(lower)
+    return (
+        lower.endswith("_test.go")
+        or "/tests/" in lower
+        or lower.startswith("tests/")
+        or "testdata" in lower
+        or "_test." in base
+        or base.startswith("test_")
+        or ".test." in base
+    )
+
+
+def is_source(lower):
+    _, ext = os.path.splitext(lower)
+    return ext in SOURCE_EXTS and not is_test(lower)
+
+
+def is_api_surface(lower):
+    if (
+        "mcp" in lower
+        or "httpapi" in lower
+        or "/api/" in lower
+        or lower.startswith("api/")
+        or "/routes/" in lower
+        or has_any(lower, "_router", "router_", "routes.go", "routes.ts", "routes.py")
+    ):
+        return True
+    return "handler" in lower and has_any(lower, "query", "api", "http")
+
+
+def compute_proof_requirements(changed):
+    need = set()
+    for f in changed:
+        lower = f.lower()
+        if is_doc(lower):
+            if is_behavior_doc(lower):
+                need.add("focused-tests")
+                need.add("contract-golden")
+            continue
+        if is_source(lower) or is_test(lower):
+            need.add("focused-tests")
+        postgres = has_any(lower, "postgres", "migration") or lower.endswith(".sql")
+        queueish = has_any(lower, "queue", "claim", "lease", "reducer", "projector")
+        racey = queueish or has_any(lower, "poller", "worker", "concurr")
+        hot = has_any(lower, "reducer", "projector", "materializ", "cypher", "queryplan", "storage/", "ingester")
+        flow = has_any(lower, "queue", "reducer", "projector", "ingester", "pipeline", ".github/workflows/")
+        if postgres:
+            need.add("live-postgres")
+        if racey:
+            need.add("race")
+        if queueish:
+            need.add("contention")
+        if has_any(lower, "enqueue", "reducer", "projector", "ingester", "projection"):
+            need.add("producer-consumer")
+        if hot:
+            need.add("scaled-perf")
+        if has_any(lower, "openapi", "schema", "golden", "snapshot", "serial") or is_api_surface(lower):
+            need.add("contract-golden")
+        if flow:
+            need.add("flow-diagram")
+    return [req_id for req_id in PROOF_CATALOG if req_id in need]
+
+
+proof_requirements = compute_proof_requirements(files)
+
 pr_data = None
 if part_pr.strip():
     try:
@@ -168,7 +266,7 @@ doc = {
     "branch": branch, "head_sha": head_sha, "base_ref": base_ref, "merge_base": merge_base,
     "dirty_worktree_entries": int(dirty_s),
     "files_changed": len(files), "lines_added": added, "lines_deleted": deleted,
-    "files": files, "surfaces": surfaces, "pr": pr_data,
+    "files": files, "surfaces": surfaces, "proof_requirements": proof_requirements, "pr": pr_data,
 }
 
 if json_mode_s == "1":
@@ -179,6 +277,8 @@ else:
     print("surfaces:")
     for name, info in sorted(surfaces.items()):
         print(f"  - {name} ({len(info['files'])} files): {info['proof']}")
+    req_text = ", ".join(proof_requirements) if proof_requirements else "none"
+    print(f"Proof requirements (reviewd parity): {req_text}")
     if pr_data:
         if "error" in pr_data:
             print(f"pr #{pr_num}: {pr_data['error']}")

@@ -44,6 +44,7 @@ suites=(
 	scripts/tests/test-trigger-eval.sh
 	scripts/tests/test-code-mode-scripts.sh
 	scripts/tests/test-code-mode-wave3.sh
+	scripts/tests/test-reviewd-parity-preflight.sh
 	scripts/tests/test-replay-history.sh
 	scripts/tests/test-eval-suites.sh
 	scripts/tests/test-eval-flywheel.sh

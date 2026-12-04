@@ -9,14 +9,15 @@
 # Prints HEAD=<sha>, BODY_SHA256=<sha256> (when --body is given), and one
 # table row per check: <check> | PASS|FAIL|NOT_CHECKED | <detail>.
 # Rows: bind, shape, license-header, live-tests-ledger, env-registry-doc,
-# docs-cli-env-refs, test-todo-scan, live-test-refs. Full output of a failing check goes to
+# docs-cli-env-refs, test-todo-scan, live-test-refs, pr-live-enrollment,
+# cited-shas, removed-sql-refs. Full output of a failing check goes to
 # stderr. Base: --base, else origin/main, else main.
 # Exit 0 when no check fails, 1 on any FAIL, 2 on usage or environment error.
 set -euo pipefail
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0
 
 usage() {
-	sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '5,15p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 repo_arg="."
@@ -166,6 +167,55 @@ resolve_check_shape() {
 	return 1
 }
 
+resolve_parity_helper() {
+	local script_dir script_dir_phys candidate
+	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+	script_dir_phys="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+	for candidate in \
+		"${script_dir}/preflight_reviewd_parity.py" \
+		"${script_dir_phys}/preflight_reviewd_parity.py" \
+		"${repo_dir}/.agents/skills/executor-preflight/scripts/preflight_reviewd_parity.py" \
+		"${repo_dir}/skills/eshu/executor-preflight/scripts/preflight_reviewd_parity.py"; do
+		if [[ -f "${candidate}" ]]; then
+			printf '%s\n' "${candidate}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+run_reviewd_parity_checks() {
+	local helper parity_out parity_err rc c_name c_status c_detail c_full err_text
+	if ! helper="$(resolve_parity_helper)"; then
+		row "pr-live-enrollment" "FAIL" "preflight_reviewd_parity.py not found"
+		row "cited-shas" "FAIL" "preflight_reviewd_parity.py not found"
+		row "removed-sql-refs" "FAIL" "preflight_reviewd_parity.py not found"
+		return 0
+	fi
+	if ! command -v python3 >/dev/null 2>&1; then
+		row "pr-live-enrollment" "FAIL" "python3 not found"
+		row "cited-shas" "FAIL" "python3 not found"
+		row "removed-sql-refs" "FAIL" "python3 not found"
+		return 0
+	fi
+	parity_out="$(mktemp)"
+	parity_err="$(mktemp)"
+	rc=0
+	python3 "${helper}" --repo "${repo_dir}" --base "${base_resolved}" --body "${body_file}" >"${parity_out}" 2>"${parity_err}" || rc=$?
+	if ((rc != 0)); then
+		err_text="$(cat "${parity_err}")"
+		rm -f "${parity_out}" "${parity_err}"
+		row "pr-live-enrollment" "FAIL" "parity helper exited ${rc}: ${err_text}" "${err_text}"
+		row "cited-shas" "FAIL" "parity helper exited ${rc}: ${err_text}" "${err_text}"
+		row "removed-sql-refs" "FAIL" "parity helper exited ${rc}: ${err_text}" "${err_text}"
+		return 0
+	fi
+	while IFS= read -r -d '' c_name && IFS= read -r -d '' c_status && IFS= read -r -d '' c_detail && IFS= read -r -d '' c_full; do
+		row "${c_name}" "${c_status}" "${c_detail}" "${c_full}"
+	done <"${parity_out}"
+	rm -f "${parity_out}" "${parity_err}"
+}
+
 run_repo_script() {
 	local check_name="$1" rel_path="$2" out rc
 	if [[ ! -f "${repo_dir}/${rel_path}" ]]; then
@@ -301,6 +351,7 @@ run_repo_script "env-registry-doc" "scripts/verify-env-registry-doc.sh"
 run_repo_script "docs-cli-env-refs" "scripts/verify-docs-cli-env-refs.sh"
 run_test_todo_scan
 run_live_test_refs_scan
+run_reviewd_parity_checks
 
 # bind: every result above belongs to head_sha only if HEAD never moved and no
 # tracked file differs from it, before or after the checks ran.

@@ -311,7 +311,7 @@ assert_contains "${out}" "bind | FAIL |" "D: HEAD moving during the run FAILs bi
 # --- row order is fixed ---
 out="$(bash "${PREFLIGHT}" --repo "${r2}" --body "${pr_ok}" 2>/dev/null)"
 order="$(printf '%s\n' "${out}" | awk -F' [|] ' 'NF >= 3 {printf "%s,", $1}')"
-assert_eq "${order}" "bind,shape,license-header,live-tests-ledger,env-registry-doc,docs-cli-env-refs,test-todo-scan,live-test-refs," "preflight rows print in the fixed order"
+assert_eq "${order}" "bind,shape,license-header,live-tests-ledger,env-registry-doc,docs-cli-env-refs,test-todo-scan,live-test-refs,pr-live-enrollment,cited-shas,removed-sql-refs," "preflight rows print in the fixed order"
 
 # --- live-test-refs fails when PR claims full suite green with untouched *_live_test.go sibling ---
 r_live="$(make_git_repo case-live-refs)"
