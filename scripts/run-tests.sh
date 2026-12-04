@@ -55,6 +55,8 @@ suites=(
 	hooks/tests/test-goal-continue-hook.sh
 	hooks/tests/test-goal-issues-defer-url.sh
 	hooks/tests/test-goal-targets.sh
+	hooks/tests/test-command-deny.sh
+	hooks/tests/test-worktree-edit-guard.sh
 	hooks/tests/test-guard-live-gate.sh
 	hooks/tests/test-issue-shape-guard.sh
 	hooks/tests/test-muse-wrappers.sh

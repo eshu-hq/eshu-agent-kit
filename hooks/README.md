@@ -16,6 +16,8 @@ Install them two ways. The marketplace plugin registers everything below automat
 | `guard-live-gate.sh` | PreToolUse | `Bash` | Refuses a second live gate while Eshu ports are bound. Silent outside Eshu checkouts. |
 | `pr-watch-guard.sh` | PreToolUse | `Bash` / Muse `monitor`, `report_progress` | Marks session PRs watched when `watch-pr.sh`/`pr-watch` starts; blocks `git push` when unpushed commits carry placeholder/invalid git identities (`KIT_GIT_AUTHOR_GUARD_OFF=1`) or when an open PR has unanswered P0/P1 threads on untouched files (`KIT_PR_THREADS_GUARD_OFF=1`); on Muse, blocks one-shot `gh pr view` inside `monitor` and blocks `report_progress(snooze_minutes>0)` while an opened PR is unwatched. |
 | `issue-shape-guard.sh` | PreToolUse | `Bash` / `run_command` | Blocks `gh issue create` and body/title-editing `gh issue edit` (including `sh -c`/`bash -lc`/`sudo` wrappers, heredocs, and `< file` stdin redirects; fails open on piped stdin or dynamic paths) in Eshu-family repos when the draft fails `check-shape.sh --issue` (shape, private identifiers, unexplained session shorthand outside `<details>`) or when the title carries a private identifier (`KIT_ISSUE_SHAPE_MODE=checklist` for checklists; `KIT_ISSUE_SHAPE_GUARD_OFF=1` or `CLAUDE_HOOK_ALLOW=1` to override). |
+| `command-deny.sh` | PreToolUse | `Bash` / Muse `bash` / agy `run_command` | Exit 2 with a one-line hint for `grep` (use `rg`), `find` (use `rg --files`), `git stash`, and `--no-verify` on git; for Copilot review requests (`gh pr edit --add-reviewer`, `gh pr create --reviewer`, `gh api` POSTs to `requested_reviewers` naming copilot); and for `make pre-push`/`pre-pr`/`pre-pr-full` when the call carries `agent_id` (a subagent or in-process teammate). Matches only the command word, so `rg find`, `git grep`, quoted text, and filenames pass. Eshu-family repos only (`.agent-kit-version` pin, kit checkout, or `eshu-hq` origin); silent elsewhere. `KIT_COMMAND_DENY_OFF=1` or `CLAUDE_HOOK_ALLOW=1` overrides; as a command prefix, `CLAUDE_HOOK_ALLOW=1` waives only that command. Scanner: `lib/command-deny.awk`. |
+| `worktree-edit-guard.sh` | PreToolUse | `Edit\|MultiEdit\|Write` / Muse `edit_file`, `write_file` / agy `edit_file\|write_file` | Refuses an edit in the main checkout of a repo that opted in to worktree-only work (committed marker `.agents/require-worktree`, or `KIT_REQUIRE_WORKTREE=1` in the session environment). Linked worktrees, gitignored paths, `.git/`, and path prefixes listed in the marker (one per line, `#` comments; whole path components) pass. The target is judged after `.`, `..`, and doubled slashes are collapsed; a `..` that follows a symlink is resolved both ways, as the kernel would (follow the link, then step up) and as a lexically normalizing editor would (collapse `..` over the whole written path first), and the edit is refused if either lands on a protected main-checkout path. A symlink as the final component is followed to the file a write would reach, and that file is judged too. A path or cwd that contains a control character (newline, tab) is refused rather than guessed at. Repos with no marker are untouched. The marker counts only at the top of the repo that owns the file, so a repo nested under an opted-in checkout is untouched, and a submodule inside a linked worktree passes. Edit/Write carry no command text, so on Claude Code the override is environment only: `KIT_WORKTREE_GUARD_OFF=1` or `CLAUDE_HOOK_ALLOW=1` when the session starts. Muse clears the hook environment, so there the marker's exempt prefixes are the only override and `KIT_REQUIRE_WORKTREE` has no effect. Codex has no adapter for it. On Muse, a payload whose `path` and `file_path` name different files is refused. Git calls inside the guard run with `core.fsmonitor` and `core.hooksPath` disabled, so a repo cannot run code through its own config. |
 | `skill-loaded.sh` | PostToolUse | `Skill` | Records loaded skills as `/tmp` markers the nudge checks. |
 | `issue-capture.sh` | PostToolUse | `Bash` | Ledgers issues filed during a goal so the Stop gate can enforce them. |
 | `pr-watch-nudge.sh` | PostToolUse | `Bash` / `run_command` / `afterShellExecution` | Fires on `gh pr create`, records the opened PR as unwatched, logs `pr-opened`, and injects the exact `scripts/watch-pr.sh` command for the active harness. |
@@ -25,11 +27,13 @@ Install them two ways. The marketplace plugin registers everything below automat
 | `goal-continue.sh` | Stop | — | Refuses to end the session while a declared goal is unfinished. Fail-open with no goal file. |
 | `stop-failure.sh` | StopFailure (Muse only) | — | Writes an at-most-once resume note when a turn dies in a model failure; the next prompt surfaces it and deletes it. Cannot re-drive the turn. |
 
-Shared code lives in `lib/` (skill-nudge gate, goal machinery). `tests/` mirrors the blocking hooks — run the suite after any edit. `codex/` holds the Codex adapters (`goal-continue.sh` on `stop`, `eshu-doc-staleness.sh` on `apply_patch`, `skill-loaded.sh` on `PostToolUse`, `skill-nudge.sh` on `PreToolUse`). `agy/` holds the Antigravity adapters (below).
+Shared code lives in `lib/` (skill-nudge gate, goal machinery, the `command-deny.awk` scanner). `tests/` mirrors the blocking hooks — run the suite after any edit. `codex/` holds the Codex adapters (`goal-continue.sh` on `stop`, `eshu-doc-staleness.sh` on `apply_patch`, `skill-loaded.sh` on `PostToolUse`, `skill-nudge.sh` on `PreToolUse`). `agy/` holds the Antigravity adapters (below).
 
 ## Contract
 
 Every hook fails open outside its scope: missing interpreter, missing checker, non-Eshu checkout, no goal file — all allow. A hook that cannot read its input has no basis to refuse anything. One-off override for the guard: prefix the command with `CLAUDE_HOOK_ALLOW=1`.
+
+**Subagent detection (`command-deny.sh`).** Claude Code documents that a PreToolUse call made inside a subagent or in-process teammate carries `agent_id` and `agent_type` in its stdin JSON ([hooks reference](https://code.claude.com/docs/en/hooks)). `agent_type` also appears when the main session runs with `--agent`, so the `make pre-push`/`pre-pr` rule keys on `agent_id` alone. Muse and agy payloads have no such field, so that one rule never fires there; the other rules do. The hook scans only the command word of each shell segment (quotes, heredoc bodies, comments, `$(...)`, backticks and `sh -c` strings are handled) and does not try to see through shell variables or `--input` files; it is a guardrail for honest mistakes, not a sandbox.
 
 ## Manual wiring (Claude Code)
 
@@ -40,8 +44,14 @@ Every hook fails open outside its scope: missing interpreter, missing checker, n
       {"matcher": "Edit|MultiEdit|Write", "hooks": [
         {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}
       ]},
+      {"matcher": "Edit|MultiEdit|Write", "hooks": [
+        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/worktree-edit-guard.sh"}
+      ]},
       {"matcher": "Bash", "hooks": [
         {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-live-gate.sh"}
+      ]},
+      {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/command-deny.sh"}
       ]}
     ],
     "PostToolUse": [
@@ -226,8 +236,8 @@ Project hooks run only for trusted workspaces (unverified for this install).
 | agy event | Matcher | Kit hook it runs |
 | --- | --- | --- |
 | `PostToolUse` | `read_file\|view_file` | `skill-loaded.sh`, only for `.../skills/<id>/SKILL.md` |
-| `PreToolUse` | `edit_file\|write_file` | `skill-nudge.sh` |
-| `PreToolUse` | `run_command` | `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh` |
+| `PreToolUse` | `edit_file\|write_file` | `skill-nudge.sh`, `worktree-edit-guard.sh` |
+| `PreToolUse` | `run_command` | `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh`, `command-deny.sh` |
 | `Stop` | none | `goal-continue.sh` |
 
 **Adapter contract.** agy speaks camelCase JSON on stdin and reads one JSON
