@@ -76,6 +76,8 @@ have_cwd=1
 # against the opened PR).
 # shellcheck source=hooks/lib/goal-issues.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-issues.sh" 2>/dev/null || exit 0
+# shellcheck source=hooks/lib/goal-targets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/goal-targets.sh" 2>/dev/null || exit 0
 
 # The SAME ordered lookup the Stop hook uses. When these two disagree, a goal
 # is enforced from a path that is never refreshed -- a $HOME-scoped goal would
@@ -137,8 +139,8 @@ done
 # through AND reordered somebody else's file.
 #
 # So: owned means this session's own write target, or a `SESSION:` header
-# naming this session, found past any CONSENT lines. An unheaded file is the
-# owner's -- read it, enforce it, never write it.
+# naming this session, found past any CONSENT: or TARGETS: lines. An unheaded
+# file is the owner's -- read it, enforce it, never write it.
 owns_goal_file() { # path
 	local line header=""
 	[ -f "$1" ] || return 1
@@ -147,7 +149,7 @@ owns_goal_file() { # path
 	esac
 	while IFS= read -r line; do
 		case "${line#"${line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
 		esac
 		header="${line}"
 		break
@@ -211,9 +213,14 @@ case "${prompt}" in
 '/goal done'* | '/goal clear'* | 'GOAL: done'*)
 	retire="${goal_file:-${goal_write}}"
 	if writable_goal_target "${retire}" retirement; then
-		printf 'DONE\n' >"${retire}.tmp" 2>/dev/null &&
-			cat "${retire}" >>"${retire}.tmp" 2>/dev/null &&
-			mv "${retire}.tmp" "${retire}" 2>/dev/null || true
+		case "${prompt}" in
+		'/goal clear'*) gt_retire_clear "${retire}" ;;
+		*)
+			printf 'DONE\n' >"${retire}.tmp" 2>/dev/null &&
+				cat "${retire}" >>"${retire}.tmp" 2>/dev/null &&
+				mv "${retire}.tmp" "${retire}" 2>/dev/null || true
+			;;
+		esac
 	fi
 	exit 0
 	;;
@@ -253,16 +260,15 @@ except Exception:
 kept, meta_zone, saw_header_meta = [], True, False
 for l in lines:
     if meta_zone:
-        if l.lstrip().lower().startswith("consent:"):
+        bare = l.lstrip()
+        if bare.lower().startswith("consent:"):
             continue
-        # lstrip, like every sibling parser in these two hooks. Testing the RAW
-        # line meant an indented header ended the metadata zone here while the
-        # others still treated it as one -- the leading-whitespace disagreement
-        # this suite already pins as a defect for the Stop hook.
-        if not l.lstrip().startswith("SESSION:") or saw_header_meta:
-            meta_zone = False
-        else:
+        if bare.lower().startswith("targets:"):
+            pass
+        elif bare.startswith("SESSION:") and not saw_header_meta:
             saw_header_meta = True
+        else:
+            meta_zone = False
     kept.append(l)
 if acts:
     # Under the SESSION header, so the header stays first and the DONE /
@@ -311,6 +317,7 @@ except Exception:
 			printf 'CONSENT: %s\n' "${oneline_acts}"
 			printf '%s\n' "${oneline_text}"
 		} >"${goal_write}" 2>/dev/null || exit 0
+		gt_sync_targets "${goal_write}"
 		goal_file="${goal_write}"
 		;;
 	*)
@@ -342,6 +349,7 @@ except Exception:
 			printf 'SESSION: %s\n' "${session_id}"
 			printf '%s\n' "${goal_text}"
 		} >"${goal_write}" 2>/dev/null || exit 0
+		gt_sync_targets "${goal_write}"
 		goal_file="${goal_write}"
 	fi
 	;;
@@ -395,7 +403,7 @@ goal_seen_header=0
 while IFS= read -r goal_line; do
 	if [ "${goal_meta}" -eq 1 ]; then
 		case "${goal_line#"${goal_line%%[![:space:]]*}"}" in
-		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:*) continue ;;
+		[Cc][Oo][Nn][Ss][Ee][Nn][Tt]:* | [Tt][Aa][Rr][Gg][Ee][Tt][Ss]:*) continue ;;
 		SESSION:*)
 			# First one only; see the sibling comment in goal-continue.sh.
 			[ "${goal_seen_header}" -eq 1 ] && goal_meta=0
@@ -478,6 +486,7 @@ nudge_skills="$(goal_refresh_nudge_scan "${goal}" "${session_id}" "${have_cwd}" 
 # Issues filed during this goal and still open: restated every turn, no network.
 # Folds in the orphan ledger first -- see lib/goal-issues.sh.
 issues_note="$(gi_restate_note "${goal_file}")"
+gt_record_targets "${goal_file}"
 
 printf '%s' "${goal}" | CONSENT_ENV="${CLAUDE_GOAL_CONSENT:-}" NUDGE_SKILLS="${nudge_skills}" \
 	ISSUES_NOTE="${issues_note}" RESUME_NOTE="${resume_note}" python3 "$(dirname "${BASH_SOURCE[0]}")/lib/goal-refresh-note.py" 2>/dev/null || exit 0
