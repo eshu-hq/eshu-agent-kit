@@ -208,6 +208,30 @@ want="${REPO}/pkg/x.go"
 [ "$(targets_of "cp ${REPO}/a.txt ${REPO}/pkg/")" = "${REPO}/pkg/a.txt" ] &&
 	ok "helper: cp into a directory reports dir/basename" || no "helper: cp into a directory reports dir/basename"
 
+# pushd moves the directory exactly like cd. The basename is not governed, so
+# only the resolved path tells a tracked pushd from an ignored one.
+[ "$(targets_of "pushd docs/public && sed -i s/a/b/ p.md")" = "${REPO}/docs/public/p.md" ] &&
+	ok "helper: pushd DIR changes the directory for later relative writes" || no "helper: pushd DIR changes the directory for later relative writes"
+[ "$(targets_of "cd docs/public && sed -i s/a/b/ p.md")" = "${REPO}/docs/public/p.md" ] &&
+	ok "helper: cd DIR changes the directory for later relative writes" || no "helper: cd DIR changes the directory for later relative writes"
+
+# Runner wrappers: `uv run`, `poetry run` and `pipx run` launch the interpreter.
+for runner in "uv run" "uv run --quiet" "uv run --with requests --python 3.12" "poetry run" "pipx run" "uv run --"; do
+	[ "$(targets_of "${runner} python3 -c \"open('${GO}','w').write('x')\"")" = "${GO}" ] &&
+		ok "helper: ${runner} python -c write is seen" || no "helper: ${runner} python -c write is seen"
+done
+expect_no_targets "uv pip install is not a runner wrapper" "uv pip install python3"
+expect_no_targets "uv run of a read-only script is not a write" "uv run python3 -c \"open('x.go').read()\""
+# A literal echo/printf piped into an interpreter is the program it runs.
+[ "$(targets_of "echo \"open('${GO}','w').write('x')\" | python3")" = "${GO}" ] &&
+	ok "helper: echo piped into python3 is scanned" || no "helper: echo piped into python3 is scanned"
+[ "$(targets_of "printf '%s' \"open('${GO}','w').write('x')\" | python3 -")" = "${GO}" ] &&
+	ok "helper: printf piped into python3 - is scanned" || no "helper: printf piped into python3 - is scanned"
+expect_no_targets "echo that merely precedes python with && is not its stdin" "echo \"open('x.go','w')\" && python3 run.py"
+expect_no_targets "echo of a write that nothing executes" "echo \"open('x.go','w')\" | cat"
+expect 2 "RED uv run python -c write is refused" "${REPO}" "uv run python -c \"open('${GO}','w')\""
+expect 2 "RED echo piped into python3 is refused" "${REPO}" "echo \"open('${GO}','w').write('x')\" | python3"
+
 # Pathological inputs must finish fast: a backtracking pattern once let
 # `open(f, '>` plus a long run of spaces stall every Bash call (N=2000 took 7 s).
 python3 - "${HELPER}" <<'PY' && ok "helper: pathological long inputs finish in under 1 s each" || no "helper: pathological long inputs finish in under 1 s each"
@@ -338,12 +362,24 @@ LAST_RC=0
 printf '%s' "$(mk_payload "${REPO}" "echo hi > ${GO}")" | XDG_DATA_HOME="${XDG}" ESHU_SKILLS_TELEMETRY_OFF=0 "${PARTIAL}/skill-nudge.sh" >/dev/null 2>&1 || LAST_RC=$?
 [ "${LAST_RC}" -eq 0 ] && ok "broken helper import fails open" || no "broken helper import fails open (rc=${LAST_RC})"
 [ "$(helper_error_events)" = 1 ] && ok "broken helper import records a nudge-helper-error event" || no "broken helper import records a nudge-helper-error event ($(helper_error_events))"
+# The helper that would have named the session is the thing that failed, so the
+# event carries the id the hook read straight from the payload.
+helper_error_sessions() {
+	python3 - "${XDG}/eshu-agent-kit/skills-usage.jsonl" <<'PY'
+import json, sys
+print(",".join(sorted(json.loads(l).get("session", "") for l in open(sys.argv[1]) if "nudge-helper-error" in l)))
+PY
+}
+[ "$(helper_error_sessions)" = "${SID12}" ] && ok "helper-error event carries the payload session id" ||
+	no "helper-error event carries the payload session id ($(helper_error_sessions))"
 mv "${LIBDIR}/bash-write-targets.py" "${WORK}/targets.bak"
 LAST_RC=0
 printf '%s' "$(mk_payload "${REPO}" "echo hi > ${GO}")" | XDG_DATA_HOME="${XDG}" ESHU_SKILLS_TELEMETRY_OFF=0 "${HOOK}" >/dev/null 2>&1 || LAST_RC=$?
 mv "${WORK}/targets.bak" "${LIBDIR}/bash-write-targets.py"
 [ "${LAST_RC}" -eq 0 ] && [ "$(helper_error_events)" = 2 ] &&
 	ok "missing helper fails open and records an event" || no "missing helper fails open and records an event (rc=${LAST_RC}, events=$(helper_error_events))"
+[ "$(helper_error_sessions)" = "${SID12},${SID12}" ] && ok "missing-helper event carries the payload session id" ||
+	no "missing-helper event carries the payload session id ($(helper_error_sessions))"
 expect 2 "RED helper restored: gate blocks again" "${REPO}" "echo hi > ${GO}"
 
 # --- Explicit override applies to Bash writes too ---

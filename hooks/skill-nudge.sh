@@ -84,6 +84,7 @@ nudge_bash_screen() {
 # paths to check, one per line: an Edit's file_path, else every file the Bash
 # command writes. Either way, nothing to check means exit 0 (fail open).
 SID="na"
+PAYLOAD_SID=""
 FP=""
 TARGETS=""
 PAYLOAD_CWD=""
@@ -106,8 +107,14 @@ print((d.get("tool_input") or {}).get("file_path") or "")' 2>/dev/null)
 fi
 if [ -z "$TARGETS" ]; then
 	nudge_bash_screen "$INPUT" || exit 0
+	# The helper names the session, but it is also what may fail, so read the id
+	# here the same way the screen reads the command. A quote inside a JSON
+	# string is always escaped, so an embedded `"session_id":` cannot match.
+	if [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+		PAYLOAD_SID="${BASH_REMATCH[1]:0:12}"
+	fi
 	if [ ! -f "$HELPER" ]; then
-		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "na" "reason=helper-missing"
+		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-missing"
 		exit 0
 	fi
 	HELPER_RC=0
@@ -115,7 +122,7 @@ if [ -z "$TARGETS" ]; then
 	if [ "$HELPER_RC" -ne 0 ]; then
 		# Fail open, but never silently: a helper that crashes is a gate that
 		# stopped working, which is how #170 went unnoticed in the first place.
-		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "na" "reason=helper-failed" "rc=${HELPER_RC}"
+		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-failed" "rc=${HELPER_RC}"
 		exit 0
 	fi
 	SID="${OUT%%$'\n'*}"
@@ -209,11 +216,50 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 # command or an Edit can name a path in any directory on the machine, and
 # sourcing `.agents/nudge-table.sh` from an untrusted clone would run its code
 # inside this hook. Every other root is checked against the builtin table only.
+# A root matches by canonical path (symlinks, a trailing slash and `..` resolved)
+# or as a linked git worktree of the trusted root; see nudge_root_trusted.
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
 	TRUSTED_ROOT="$(kit_root_path "$CLAUDE_PROJECT_DIR")" || TRUSTED_ROOT=""
 else
 	TRUSTED_ROOT="$(kit_root_path "${PAYLOAD_CWD:-$PWD}")" || TRUSTED_ROOT=""
 fi
+
+TRUSTED_CANON=""
+
+# nudge_canon_dir <dir> -- prints the physical path of an existing directory
+# (symlinks, a trailing slash and `..` resolved). Pure bash builtins, no fork
+# beyond the command substitution.
+nudge_canon_dir() {
+	(cd -P "$1" 2>/dev/null && pwd -P)
+}
+
+# nudge_root_trusted <kit-root> -- succeeds when the root is the trusted project
+# root, or a linked git worktree of it. A worktree is accepted only when its
+# `.git` file names an entry under <trusted>/.git/worktrees/ AND that entry's
+# `gitdir` back-link names this root's `.git`, so a foreign clone cannot claim
+# the relationship by writing a pointer file.
+nudge_root_trusted() {
+	local root="$1" canon gd line back
+	[ -n "$TRUSTED_ROOT" ] || return 1
+	if [ -z "$TRUSTED_CANON" ]; then
+		TRUSTED_CANON="$(nudge_canon_dir "$TRUSTED_ROOT")" || TRUSTED_CANON=""
+		[ -n "$TRUSTED_CANON" ] || return 1
+	fi
+	canon="$(nudge_canon_dir "$root")" || return 1
+	[ "$canon" = "$TRUSTED_CANON" ] && return 0
+	[ -f "$canon/.git" ] || return 1
+	IFS= read -r line <"$canon/.git" || [ -n "$line" ]
+	[[ "$line" == "gitdir: "* ]] || return 1
+	gd="${line#gitdir: }"
+	[[ "$gd" == /* ]] || gd="$canon/$gd"
+	gd="$(nudge_canon_dir "$gd")" || return 1
+	[[ "$gd" == "$TRUSTED_CANON/.git/worktrees/"* ]] || return 1
+	[ -f "$gd/gitdir" ] || return 1
+	IFS= read -r back <"$gd/gitdir" || [ -n "$back" ]
+	[[ "$back" == */.git ]] || return 1
+	back="$(nudge_canon_dir "${back%/.git}")" || return 1
+	[ "$back" = "$canon" ]
+}
 
 # The builtin table, kept as text so each checked path starts from it: a repo
 # table sourced for one path must not stay in force for the next.
@@ -222,6 +268,7 @@ BUILTIN_NUDGE_DEF="$(declare -f nudge_ids_for)"
 # Skills missing across every checked path, deduplicated, with the paths and
 # notes that explain them. A command can write several governed surfaces; it
 # is refused once, naming all of them.
+UNTRUSTED_LOGGED=""
 MISSING_ALL=""
 BLOCKED_PATHS=""
 NOTES_ALL=""
@@ -236,8 +283,15 @@ nudge_check_path() {
 	# install (KIT_GLOBAL_HOOK=1): machine-wide hooks run before trust, and repo
 	# code must not execute pre-trust.
 	local table=""
-	if [ -z "${KIT_GLOBAL_HOOK:-}" ] && [ -n "$TRUSTED_ROOT" ] && [ "$root" = "$TRUSTED_ROOT" ] && [ -f "$root/.agents/nudge-table.sh" ]; then
-		table="$root/.agents/nudge-table.sh"
+	if [ -z "${KIT_GLOBAL_HOOK:-}" ] && [ -f "$root/.agents/nudge-table.sh" ]; then
+		if nudge_root_trusted "$root"; then
+			table="$root/.agents/nudge-table.sh"
+		elif [ -z "$UNTRUSTED_LOGGED" ]; then
+			# Never silent: a table that exists but is skipped means the builtin
+			# table decides, which can differ from the project's own.
+			UNTRUSTED_LOGGED=1
+			command -v si_event >/dev/null 2>&1 && si_event "nudge-table-untrusted" "${SID:-na}" "reason=root-not-trusted"
+		fi
 	fi
 	# A repo agy copy that stands down beside a working global install still owes
 	# the repo's own nudge table (the global copy never sources it); with no table

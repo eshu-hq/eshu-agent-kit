@@ -202,12 +202,15 @@ def tokenize(text):
 
 
 def split_commands(toks):
-    """Split tokens into (argv, redirect_targets, heredoc_bodies) per command.
+    """Split tokens into (argv, redirect_targets, heredoc_bodies, upstream).
 
     A heredoc body belongs to every command on the line that opened it, since
     `cat <<EOF | python3 -` feeds the body to a later command in the pipeline.
+    `upstream` is the argv of the command piped into this one (`a | b`), else
+    None.
     """
     cmds = []
+    cur_up = None
     argv, redirs = [], []
     line_start = 0
     bodies = []
@@ -221,11 +224,12 @@ def split_commands(toks):
             continue
         if kind == "sep":
             if argv or redirs:
-                cmds.append((argv, redirs, []))
+                cmds.append((argv, redirs, [], cur_up))
+            cur_up = argv if argv and text in ("|", "|&") else None
             argv, redirs = [], []
             if text == "\n":
                 for idx in range(line_start, len(cmds)):
-                    cmds[idx] = (cmds[idx][0], cmds[idx][1], bodies)
+                    cmds[idx] = (cmds[idx][0], cmds[idx][1], bodies, cmds[idx][3])
                 bodies = []
                 line_start = len(cmds)
             k += 1

@@ -51,8 +51,10 @@ file when it uses:
 - `cp` or `mv`, by destination (`-t DIR` and an existing directory included);
 - a Python `open(path, 'w'|'a'|'x'|'r+')`, `Path(path).write_text(` / `write_bytes(`,
   or Perl `open(FH, '>', path)`, with a literal path (also through a plain
-  `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument
-  or a heredoc attached to a `python` / `perl` command. An `rg` pattern or a `gh`
+  `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument,
+  a heredoc attached to a `python` / `perl` command, or a literal `echo` / `printf`
+  piped into one (`echo "open('x.go','w')" | python3`). `uv run`, `poetry run` and
+  `pipx run` are looked through to the interpreter. An `rg` pattern or a `gh`
   comment that quotes `open('x.go', 'w')` is text, not a write.
 
 Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), following
@@ -60,7 +62,7 @@ Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), follo
 bodies and `#` comments are skipped for the shell scan, so `if a > b` in a Go
 snippet is not a redirect. The hook fails open (exit 0) when no target resolves, and
 these forms are not seen at all: a path built from `$VAR`, `$(...)` or a glob; a file
-list piped to `xargs`; a command that writes through a script it runs (`make gen`);
+list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a command that writes through a script it runs (`make gen`);
 and tools that write a governed file without a redirect or a recognized command, such
 as `git apply`, `patch`, `gofmt -w` / `goimports -w`, `git checkout -- FILE`,
 `install`, `dd of=`, and `truncate`. A `[[ a > b ]]` test is read as a redirect. The
@@ -73,9 +75,15 @@ The Bash screen is pure bash: a command with no write-like text never starts Pyt
 **Trust note.** A command or an Edit can name a path in any directory, so
 `skill-nudge.sh` sources a repo's `.agents/nudge-table.sh` only for the trusted project
 root: `CLAUDE_PROJECT_DIR` when it is set, else the kit root of the payload's `cwd`.
-A path under any other kit root is checked against the builtin table alone, and that
-root's table never runs. Global installs (`KIT_GLOBAL_HOOK=1`) never source a repo
-table at all.
+Roots are compared by canonical path, so a symlinked project directory, a trailing
+slash, or a `..` hop does not change which root is trusted. A linked git worktree of
+the trusted root is trusted too, and its own table runs: its `.git` file must name an
+entry under `<trusted>/.git/worktrees/` whose `gitdir` back-link names that worktree,
+so a foreign clone cannot claim the relationship by writing a pointer file. A path
+under any other kit root is checked against the builtin table alone, and that root's
+table never runs; when such a table exists and is skipped, the hook appends a
+`nudge-table-untrusted` telemetry event instead of failing silently. Global installs
+(`KIT_GLOBAL_HOOK=1`) never source a repo table at all.
 
 Coverage by harness: `hooks/hooks.json` registers the `Bash` entry for Claude Code. The
 Codex adapter maps `exec`, `exec_command` and `shell` to `Bash` and forwards `workdir`

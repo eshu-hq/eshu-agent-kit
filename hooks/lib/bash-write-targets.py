@@ -47,6 +47,14 @@ WRAPPER_VAL_FLAGS = {
     "env": {"-u", "-C"},
     "nice": {"-n"},
 }
+# Runners whose `run` subcommand launches the program that follows it, and the
+# options of each that take a separate value operand.
+RUN_VAL_FLAGS = {
+    "uv": {"--with", "--with-editable", "--with-requirements", "--python", "-p", "--project",
+           "--directory", "--extra", "--group", "--env-file", "--package"},
+    "poetry": {"-C", "--directory", "--project"},
+    "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
+}
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -87,17 +95,48 @@ class Collector(object):
             self.add(path, False, cwd)
 
 
+def strip_run_wrapper(argv):
+    """Return argv after `uv run [opts]` (also poetry/pipx), or None when it is
+    not that form (`uv pip install ...`)."""
+    values = RUN_VAL_FLAGS[os.path.basename(argv[0][0])]
+    rest = argv[1:]
+    seen_run = False
+    k = 0
+    while k < len(rest):
+        word = rest[k][0]
+        if word == "--":
+            return rest[k + 1:] if seen_run else None
+        if word.startswith("-") and len(word) > 1:
+            k += 2 if word in values else 1
+        elif seen_run:
+            break
+        elif word == "run":
+            seen_run = True
+            k += 1
+        else:
+            return None
+    return rest[k:] if seen_run else None
+
+
 def strip_wrappers(argv):
     argv = list(argv)
     while argv and ASSIGN_RE.match(argv[0][0]):
         argv.pop(0)
-    while argv and os.path.basename(argv[0][0]) in WRAPPERS:
+    while argv:
         name = os.path.basename(argv[0][0])
-        argv.pop(0)
-        while argv and (argv[0][0].startswith("-") or ASSIGN_RE.match(argv[0][0])):
-            flag = argv.pop(0)[0]
-            if flag in WRAPPER_VAL_FLAGS.get(name, ()) and argv:
-                argv.pop(0)
+        if name in RUN_VAL_FLAGS:
+            rest = strip_run_wrapper(argv)
+            if rest is None:
+                break
+            argv = rest
+        elif name in WRAPPERS:
+            argv.pop(0)
+            while argv and (argv[0][0].startswith("-") or ASSIGN_RE.match(argv[0][0])):
+                flag = argv.pop(0)[0]
+                if flag in WRAPPER_VAL_FLAGS.get(name, ()) and argv:
+                    argv.pop(0)
+        else:
+            break
     return argv
 
 
@@ -218,7 +257,7 @@ def script_arg(args, letters):
 
 
 def analyze(col, text, cwd, depth):
-    for argv, redirs, bodies in split_commands(tokenize(text)):
+    for argv, redirs, bodies, upstream in split_commands(tokenize(text)):
         for op, word, dyn in redirs:
             if op == ">&" and (word.isdigit() or word == "-"):
                 continue
@@ -256,6 +295,11 @@ def analyze(col, text, cwd, depth):
             # argument and heredoc bodies, never an rg pattern or a gh comment
             # that merely quotes `open('x.go', 'w')`.
             code = [script_arg(args, "c" if name != "perl" else "eE")] + bodies
+            # `echo '<code>' | python3` runs the echoed text; only a literal
+            # echo/printf upstream is read, never an arbitrary producer.
+            up = strip_wrappers(upstream) if upstream else []
+            if up and os.path.basename(up[0][0]) in ("echo", "printf"):
+                code += [w for w, _ in up[1:]]
             for snippet in code:
                 for lit in literal_writes(snippet or ""):
                     col.add(lit, False, cwd)

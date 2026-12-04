@@ -63,6 +63,7 @@ suites=(
 	hooks/tests/test-pr-watch-hooks.sh
 	hooks/tests/test-skill-nudge-docs.sh
 	hooks/tests/test-skill-nudge-bash.sh
+	hooks/tests/test-skill-nudge-trust.sh
 	hooks/tests/test-stop-failure.sh
 	skills/eshu/publish/scripts/test-check-shape.sh
 )

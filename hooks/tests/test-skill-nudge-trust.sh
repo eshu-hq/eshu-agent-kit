@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
+#
+# hooks/tests/test-skill-nudge-trust.sh - hermetic RED/GREEN tests for which
+# repo `.agents/nudge-table.sh` hooks/skill-nudge.sh may source (#170): only the
+# trusted project root's, compared by canonical path, plus its own linked git
+# worktrees. A table that is skipped as untrusted leaves a telemetry event.
+#
+# The hook runs through its own `#!/bin/bash` shebang (macOS bash 3.2).
+set -uo pipefail
+
+unset KIT_GLOBAL_HOOK KIT_GLOBAL_PEER KIT_HARNESS CLAUDE_PROJECT_DIR
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+HOOK="${KIT}/hooks/skill-nudge.sh"
+WORK="$(mktemp -d)"
+SID="trust170-test-session"
+SID12="${SID:0:12}"
+cleanup() {
+	rm -rf "${WORK}"
+	rm -f "/tmp/claude-skill-loaded-${SID12}-"* "/tmp/claude-skill-override-${SID12}"
+}
+trap cleanup EXIT
+export HOME="${WORK}/home"
+mkdir -p "${HOME}"
+XDG="${WORK}/xdg"
+EVENTS="${XDG}/eshu-agent-kit/skills-usage.jsonl"
+
+PASS=0
+FAIL=0
+ok() {
+	PASS=$((PASS + 1))
+	printf 'ok   %s\n' "$1"
+}
+no() {
+	FAIL=$((FAIL + 1))
+	printf 'FAIL %s\n' "$1" >&2
+}
+
+git_q() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+
+# MAIN is a kit-pinned git repo whose table maps *.txt to a skill nobody has
+# loaded and touches $NUDGE_SENT when it is sourced. The builtin table has no
+# arm for *.txt, so "rc=2 and the sentinel exists" proves the repo table ran and
+# "rc=0 and no sentinel" proves the builtin table alone was used.
+MAIN="${WORK}/main"
+mkdir -p "${MAIN}/.agents" "${MAIN}/nested"
+git -C "${MAIN}" init -q
+printf 'v0.0.0\n' >"${MAIN}/.agent-kit-version"
+cat >"${MAIN}/.agents/nudge-table.sh" <<'TABLE'
+touch "${NUDGE_SENT:?}"
+nudge_ids_for() {
+	case "$1" in
+	*.txt) IDS="custom-skill" ;;
+	esac
+}
+TABLE
+printf 'x\n' >"${MAIN}/a.txt"
+git -C "${MAIN}" add -A
+git_q -C "${MAIN}" commit -q -m init
+WT="${WORK}/wt"
+git -C "${MAIN}" worktree add -q "${WT}" -b wt-branch 2>/dev/null
+LINK="${WORK}/link"
+ln -s "${MAIN}" "${LINK}"
+
+# A foreign clone: its own table, and no relation to MAIN.
+FOREIGN="${WORK}/foreign"
+mkdir -p "${FOREIGN}/.agents"
+git -C "${FOREIGN}" init -q
+printf 'v0.0.0\n' >"${FOREIGN}/.agent-kit-version"
+cp "${MAIN}/.agents/nudge-table.sh" "${FOREIGN}/.agents/nudge-table.sh"
+
+# A forged worktree: its `.git` file names MAIN's real linked-worktree entry,
+# but that entry's back-link points at WT, not at this directory.
+FORGED="${WORK}/forged"
+mkdir -p "${FORGED}/.agents"
+printf 'v0.0.0\n' >"${FORGED}/.agent-kit-version"
+cp "${MAIN}/.agents/nudge-table.sh" "${FORGED}/.agents/nudge-table.sh"
+WTGIT="$(sed -n 's/^gitdir: //p' "${WT}/.git")"
+printf 'gitdir: %s\n' "${WTGIT}" >"${FORGED}/.git"
+
+edit_payload() { # <file_path>
+	FP_ARG="$1" SID_ARG="${SID}" python3 -c 'import json,os; print(json.dumps({"session_id":os.environ["SID_ARG"],"tool_name":"Edit","tool_input":{"file_path":os.environ["FP_ARG"]}}))'
+}
+
+SENT="${WORK}/sentinel"
+# trust_case <label> <want-rc> <want-sourced yes|no> <project-dir> <file>
+trust_case() {
+	local label="$1" want_rc="$2" want_src="$3" proj="$4" file="$5" rc=0 src=no
+	rm -f "${SENT}"
+	edit_payload "${file}" | CLAUDE_PROJECT_DIR="${proj}" NUDGE_SENT="${SENT}" XDG_DATA_HOME="${XDG}" \
+		ESHU_SKILLS_TELEMETRY_OFF=0 "${HOOK}" >/dev/null 2>&1 || rc=$?
+	[ -e "${SENT}" ] && src=yes
+	if [ "${rc}" -eq "${want_rc}" ] && [ "${src}" = "${want_src}" ]; then
+		ok "${label}"
+	else
+		no "${label} (want rc=${want_rc} sourced=${want_src}, got rc=${rc} sourced=${src})"
+	fi
+}
+untrusted_events() { rg -c 'nudge-table-untrusted' "${EVENTS}" 2>/dev/null || echo 0; }
+
+# The same project and file, written five ways: all must be one trusted root.
+trust_case "project dir spelled exactly" 2 yes "${MAIN}" "${MAIN}/a.txt"
+trust_case "CLAUDE_PROJECT_DIR is a symlink to the root" 2 yes "${LINK}" "${MAIN}/a.txt"
+trust_case "edited file reached through a symlink path" 2 yes "${MAIN}" "${LINK}/a.txt"
+trust_case "CLAUDE_PROJECT_DIR has a trailing slash" 2 yes "${MAIN}/" "${MAIN}/a.txt"
+trust_case "CLAUDE_PROJECT_DIR is main/nested/.." 2 yes "${MAIN}/nested/.." "${MAIN}/a.txt"
+trust_case "edited file path carries a nested/.. hop" 2 yes "${MAIN}" "${MAIN}/nested/../a.txt"
+trust_case "edit in a linked worktree of the trusted project" 2 yes "${MAIN}" "${WT}/a.txt"
+[ "$(untrusted_events)" = 0 ] && ok "trusted spellings record no untrusted-table event" ||
+	no "trusted spellings record no untrusted-table event ($(untrusted_events))"
+
+# An unrelated repo's table must never run, and the skip must be visible.
+trust_case "unrelated repo's table is not sourced" 0 no "${MAIN}" "${FOREIGN}/a.txt"
+[ "$(untrusted_events)" = 1 ] && ok "skipped table records one nudge-table-untrusted event" ||
+	no "skipped table records one nudge-table-untrusted event ($(untrusted_events))"
+trust_case "forged worktree pointer (back-link mismatch) is not trusted" 0 no "${MAIN}" "${FORGED}/a.txt"
+[ "$(untrusted_events)" = 2 ] && ok "forged worktree records an untrusted event too" ||
+	no "forged worktree records an untrusted event too ($(untrusted_events))"
+trust_case "project dir that is not a kit root sources nothing" 0 no "/" "${MAIN}/a.txt"
+
+printf '%s passed, %s failed\n' "${PASS}" "${FAIL}"
+[ "${FAIL}" -eq 0 ]
