@@ -59,6 +59,10 @@ Load the project skills whose contracts match the diff, using root skill routing
 A separate reviewer works read-only until the verdict is delivered. Use a
 separate context when delegation is available and authorized. If it is unavailable
 or the user explicitly requests self-review, name that mode and limitation.
+A read-only reviewer without a shell tool MUST request `preflight.sh` output
+and repo-wide `rg` outputs for deleted identifiers, removed SQL CTEs, and
+changed or removed doc rules from the coordinator rather than relying solely
+on the review packet.
 
 This skill runs at **Workhorse tier** through `review-eshu`, and at **Deep
 tier** through `review-eshu-deep` for the final review of a difficult diff

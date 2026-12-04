@@ -9,7 +9,9 @@ reconcile line by line.
 
 ## Compute the rows
 
-1. List the changed paths: `git diff --name-only <base>..<head>`. Done when
+1. List the changed paths: `git diff --name-only <base>..<head>` (or run
+   `bash .agents/skills/code-review/scripts/review-context.sh --base <base>`
+   which computes the same `proof_requirements` IDs). Done when
    every path in the list has been classified against the table below.
 2. Collect the files that can evidence rows: test files (`_test.go`,
    `tests/`, `testdata/`), contract files (paths containing `openapi`,
@@ -61,6 +63,17 @@ surfaces should have produced on this head and which the rollup actually
 shows. A scheduled-only gate (for example a contention or golden-corpus
 lane that runs on main, not on PR heads) is never ran evidence for this
 head, however green its last scheduled run was.
+
+For `live-postgres`, local live-PostgreSQL runs alone do **not** satisfy
+`reviewd` unless the live test is also enrolled in a **PR-triggered** CI job
+(`postgres-scheduled`, via `scripts/lib/postgres_scheduled_inventory.d/*.json`
+and `specs/ci-pr-workflows.d/postgres-scheduled-live.yml`) that executes on
+`HEAD` without skipping. Watch the `ESHU_POSTGRES_DISPOSABLE`-unset trap in
+`.github/actions/postgres-scheduled-storage/action.yml` (`Run readiness
+proofs`): tests enrolled in `readiness.json` that check
+`os.Getenv("ESHU_POSTGRES_DISPOSABLE")` directly without using
+`reducerFairnessProofOptIn` or `ESHU_REDUCER_FAIRNESS_PROOF_DISPOSABLE`
+silently skip in CI, which counts as `missing`.
 
 ## Severity of an undischarged row
 
