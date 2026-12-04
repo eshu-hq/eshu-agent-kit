@@ -4,7 +4,7 @@ set -uo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"; rm -f /tmp/claude-skill-loaded-cdx133-* /tmp/claude-skill-nudged-cdx133-*' EXIT
+trap 'rm -rf "${work}"; rm -f /tmp/claude-skill-loaded-cdx133-* /tmp/claude-skill-nudged-cdx133-* /tmp/claude-skill-loaded-cdx170-00001-*' EXIT
 
 export HOME="${work}/home"
 export XDG_DATA_HOME="${work}/xdg"
@@ -73,6 +73,43 @@ if (
 else
 	no "Codex skill-nudge permits edit after skill-loaded records markers"
 fi
+
+# 5. Codex shell commands are gated like a Bash write: RED without the skill,
+# GREEN after it, and relative paths resolve against workdir, not the repo root.
+mkdir -p "${repo}/go/internal/queue" "${repo}/pkg"
+nsid="cdx170-00001"
+nudge_rc() { # <tool_name> <tool_input-json> -> exit code of the Codex adapter
+	local rc=0
+	(
+		cd "${repo}"
+		printf '{"session_id":"%s","tool_name":"%s","tool_input":%s}' "${nsid}" "$1" "$2" |
+			bash "${repo}/.codex/hooks/skill-nudge.sh" >/dev/null 2>&1
+	) || rc=$?
+	echo "${rc}"
+}
+rm -f /tmp/claude-skill-loaded-cdx170-00001-*
+[ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ go/internal/queue/claim.go"}')" = 2 ] &&
+	ok "Codex exec_command write to a governed path is refused without the skill" ||
+	no "Codex exec_command write to a governed path is refused without the skill"
+[ "$(nudge_rc shell '{"command":"echo hi > go/internal/queue/claim.go"}')" = 2 ] &&
+	ok "Codex shell redirect to a governed path is refused without the skill" ||
+	no "Codex shell redirect to a governed path is refused without the skill"
+[ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ claim.go","workdir":"'"${repo}"'/go/internal/queue"}')" = 2 ] &&
+	ok "Codex relative write resolves against workdir (governed subdir is refused)" ||
+	no "Codex relative write resolves against workdir (governed subdir is refused)"
+[ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ queue/notes.txt","workdir":"'"${repo}"'/go/internal"}')" = 2 ] &&
+	ok "Codex workdir decides whether a relative path is governed (internal/queue/notes.txt)" ||
+	no "Codex workdir decides whether a relative path is governed (internal/queue/notes.txt)"
+[ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ notes.txt","workdir":"'"${repo}"'/pkg"}')" = 0 ] &&
+	ok "Codex relative write to an ungoverned file is allowed" ||
+	no "Codex relative write to an ungoverned file is allowed"
+[ "$(nudge_rc exec_command '{"cmd":"cat go/internal/queue/claim.go"}')" = 0 ] &&
+	ok "Codex read-only command is allowed" || no "Codex read-only command is allowed"
+touch "/tmp/claude-skill-loaded-${nsid}-concurrency-deadlock-rigor" "/tmp/claude-skill-loaded-${nsid}-eshu-postgres-rigor"
+[ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ claim.go","workdir":"'"${repo}"'/go/internal/queue"}')" = 0 ] &&
+	ok "Codex shell write is allowed once the governing skills are loaded" ||
+	no "Codex shell write is allowed once the governing skills are loaded"
+rm -f /tmp/claude-skill-loaded-cdx170-00001-*
 
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL codex-hooks: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2

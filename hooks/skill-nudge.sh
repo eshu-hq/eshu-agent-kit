@@ -1,7 +1,13 @@
 #!/bin/bash
-# skill-nudge.sh — PreToolUse hook for Edit|MultiEdit|Write. Refuses an edit to
-# a surface governed by a project skill until that skill is loaded in the
-# current context window.
+# skill-nudge.sh — PreToolUse hook for Edit|MultiEdit|Write|Bash. Refuses an
+# edit to a surface governed by a project skill until that skill is loaded in
+# the current context window.
+#
+# A Bash call is checked too (#170): an agent that edits through `sed -i`, a
+# redirect, `tee`, or a Python heredoc skips the Edit tools entirely, and in a
+# measured run never loaded a skill. lib/bash-write-targets.py lists the files
+# a shell command writes; each one goes through the same governed-path check as
+# an Edit's file_path. A command with no resolvable write target is allowed.
 #
 # This was advisory once: exit 0 with additionalContext, a sentence in front of
 # the agent and nothing more. Measured in the session that first observed it
@@ -41,15 +47,84 @@ INPUT=$(cat)
 
 command -v python3 >/dev/null 2>&1 || exit 0
 
-# No eval: file_path can carry shell metacharacters (injection risk).
-SID=$(printf '%s' "$INPUT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("session_id","na")[:12])' 2>/dev/null)
-FP=$(printf '%s' "$INPUT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("file_path") or "")' 2>/dev/null)
-[ -z "${FP:-}" ] && exit 0
-ROOT="$(kit_root_path "$FP")" || exit 0
-# A repo agy copy that stands down beside a working global install still owes
-# the repo's own nudge table (the global copy never sources it); with no table
-# there is nothing left for this copy to add.
-[ -n "${KIT_GLOBAL_PEER:-}" ] && [ ! -f "$ROOT/.agents/nudge-table.sh" ] && exit 0
+# nudge_bash_screen <payload> -- succeeds when the payload's Bash command might
+# write a file. Pure bash, no interpreter: this hook now sits in front of every
+# Bash call on the machine, and a Python start costs about as much as the whole
+# guard-live-gate hook. It reads only the command string (never the description
+# or cwd, whose ordinary words trip substring checks), strips the redirects that
+# never write a file, and then looks for any substring a recognized write form
+# needs. The screen is a superset of bash-write-targets.py, so a miss here is a
+# command that cannot write a recognized file; a false hit only costs a Python
+# start.
+nudge_bash_screen() {
+	local rest piece trail cmd="" noise
+	[[ "$1" =~ \"command\"[[:space:]]*:[[:space:]]*\" ]] || return 1
+	rest="${1#*"${BASH_REMATCH[0]}"}"
+	while :; do
+		piece="${rest%%\"*}"
+		cmd="${cmd}${piece}"
+		[ "$piece" = "$rest" ] && break
+		trail="${piece##*[!\\]}"
+		[ $((${#trail} % 2)) -eq 1 ] || break # an odd run of backslashes escapes the quote
+		cmd="${cmd}\""
+		rest="${rest#*\"}"
+	done
+	cmd="${cmd} "
+	# Redirects that never name a file, only when a space ends them: `>&2.go`
+	# writes a file called 2.go, and stays in the screen.
+	for noise in '2>&1 ' '>&2 ' '2>/dev/null ' '&>/dev/null ' '>/dev/null ' '> /dev/null '; do
+		cmd="${cmd//"$noise"/ }"
+	done
+	[[ "$cmd" == *">"* || "$cmd" == *u003e* || "$cmd" == *tee* || "$cmd" == *sed* ||
+		"$cmd" == *perl* || "$cmd" == *cp* || "$cmd" == *mv* || "$cmd" == *open* ||
+		"$cmd" == *write_* ]]
+}
+
+# SID is the 12-character session id the skill markers use. TARGETS holds the
+# paths to check, one per line: an Edit's file_path, else every file the Bash
+# command writes. Either way, nothing to check means exit 0 (fail open).
+SID="na"
+FP=""
+TARGETS=""
+PAYLOAD_CWD=""
+HELPER="$(dirname "${BASH_SOURCE[0]}")/lib/bash-write-targets.py"
+if [[ "$INPUT" == *'"file_path"'* ]]; then
+	# No eval: file_path can carry shell metacharacters (injection risk).
+	PARSED=$(printf '%s' "$INPUT" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(str(d.get("session_id", "na"))[:12])
+cwd = d.get("cwd")
+print(cwd if isinstance(cwd, str) else "")
+print((d.get("tool_input") or {}).get("file_path") or "")' 2>/dev/null)
+	SID="${PARSED%%$'\n'*}"
+	PARSED="${PARSED#*$'\n'}"
+	PAYLOAD_CWD="${PARSED%%$'\n'*}"
+	[[ "$PARSED" == *$'\n'* ]] && FP="${PARSED#*$'\n'}"
+	[ -n "${SID:-}" ] || SID="na"
+	TARGETS="$FP"
+fi
+if [ -z "$TARGETS" ]; then
+	nudge_bash_screen "$INPUT" || exit 0
+	if [ ! -f "$HELPER" ]; then
+		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "na" "reason=helper-missing"
+		exit 0
+	fi
+	HELPER_RC=0
+	OUT=$(printf '%s' "$INPUT" | python3 "$HELPER" 2>/dev/null) || HELPER_RC=$?
+	if [ "$HELPER_RC" -ne 0 ]; then
+		# Fail open, but never silently: a helper that crashes is a gate that
+		# stopped working, which is how #170 went unnoticed in the first place.
+		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "na" "reason=helper-failed" "rc=${HELPER_RC}"
+		exit 0
+	fi
+	SID="${OUT%%$'\n'*}"
+	OUT="${OUT#*$'\n'}"
+	PAYLOAD_CWD="${OUT%%$'\n'*}"
+	[[ "$OUT" == *$'\n'* ]] && TARGETS="${OUT#*$'\n'}"
+	[ -n "${SID:-}" ] || SID="na"
+fi
+[ -z "${TARGETS:-}" ] && exit 0
 # Match the arms against the repo-relative path, not the absolute checkout
 # path: a worktree directory whose name contains a domain word (e.g.
 # eshu-6694-cypher-edge) would otherwise trip the broad `*cypher*` arm for
@@ -129,27 +204,85 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 	*.go) IDS="golang-engineering" ;;
 	esac
 }
-# Global installs (KIT_GLOBAL_HOOK=1) never source the repo table: machine-
-# wide hooks run before trust, and repo code must not execute pre-trust.
-# shellcheck source=/dev/null # owner-local optional table; absent from the repo by design
-[ -z "${KIT_GLOBAL_HOOK:-}" ] && [ -f "$ROOT/.agents/nudge-table.sh" ] && . "$ROOT/.agents/nudge-table.sh"
-REL="${FP#"$ROOT"/}"
-nudge_ids_for "/$REL"
-[ -z "$IDS" ] && exit 0
+# The one root whose repo nudge table may run: the project the session was
+# started in (CLAUDE_PROJECT_DIR), else the kit root of the payload's cwd. A
+# command or an Edit can name a path in any directory on the machine, and
+# sourcing `.agents/nudge-table.sh` from an untrusted clone would run its code
+# inside this hook. Every other root is checked against the builtin table only.
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+	TRUSTED_ROOT="$(kit_root_path "$CLAUDE_PROJECT_DIR")" || TRUSTED_ROOT=""
+else
+	TRUSTED_ROOT="$(kit_root_path "${PAYLOAD_CWD:-$PWD}")" || TRUSTED_ROOT=""
+fi
 
-# Which required skills are not loaded in THIS context window?
-# Accept either the harness alias (`eshu-<name>`) or the canonical kit name
-# (`<name>`) so loading the canonical skill satisfies an alias arm without a
-# forced double-load.
-MISSING=""
-for id in $IDS; do
-	canon="${id#eshu-}"
-	[ -f "/tmp/claude-skill-loaded-${SID}-${id}" ] && continue
-	[ -f "/tmp/claude-skill-loaded-${SID}-${canon}" ] && continue
-	[ -f "/tmp/claude-skill-loaded-${SID}-eshu-${canon}" ] && continue
-	MISSING="${MISSING}${MISSING:+ }${id}"
-done
-[ -z "$MISSING" ] && exit 0
+# The builtin table, kept as text so each checked path starts from it: a repo
+# table sourced for one path must not stay in force for the next.
+BUILTIN_NUDGE_DEF="$(declare -f nudge_ids_for)"
+
+# Skills missing across every checked path, deduplicated, with the paths and
+# notes that explain them. A command can write several governed surfaces; it
+# is refused once, naming all of them.
+MISSING_ALL=""
+BLOCKED_PATHS=""
+NOTES_ALL=""
+
+# nudge_check_path <absolute-path> -- records the project skills the path
+# requires and this context window has not loaded. Never blocks by itself;
+# returns 0 whether or not anything is missing.
+nudge_check_path() {
+	local fp="$1" root rel id canon missing=""
+	root="$(kit_root_path "$fp")" || return 0
+	# A repo table runs only for the trusted project root, and never in a global
+	# install (KIT_GLOBAL_HOOK=1): machine-wide hooks run before trust, and repo
+	# code must not execute pre-trust.
+	local table=""
+	if [ -z "${KIT_GLOBAL_HOOK:-}" ] && [ -n "$TRUSTED_ROOT" ] && [ "$root" = "$TRUSTED_ROOT" ] && [ -f "$root/.agents/nudge-table.sh" ]; then
+		table="$root/.agents/nudge-table.sh"
+	fi
+	# A repo agy copy that stands down beside a working global install still owes
+	# the repo's own nudge table (the global copy never sources it); with no table
+	# there is nothing left for this copy to add.
+	[ -n "${KIT_GLOBAL_PEER:-}" ] && [ -z "$table" ] && return 0
+	eval "$BUILTIN_NUDGE_DEF"
+	# shellcheck source=/dev/null # owner-local optional table; absent from the repo by design
+	[ -n "$table" ] && . "$table"
+	rel="${fp#"$root"/}"
+	# The table only assigns on a match, so clear both before each lookup.
+	IDS=""
+	NOTE=""
+	nudge_ids_for "/$rel"
+	[ -z "$IDS" ] && return 0
+
+	# Which required skills are not loaded in THIS context window?
+	# Accept either the harness alias (`eshu-<name>`) or the canonical kit name
+	# (`<name>`) so loading the canonical skill satisfies an alias arm without a
+	# forced double-load.
+	for id in $IDS; do
+		canon="${id#eshu-}"
+		[ -f "/tmp/claude-skill-loaded-${SID}-${id}" ] && continue
+		[ -f "/tmp/claude-skill-loaded-${SID}-${canon}" ] && continue
+		[ -f "/tmp/claude-skill-loaded-${SID}-eshu-${canon}" ] && continue
+		missing="${missing}${missing:+ }${id}"
+	done
+	[ -z "$missing" ] && return 0
+
+	for id in $missing; do
+		[[ " $MISSING_ALL " == *" $id "* ]] || MISSING_ALL="${MISSING_ALL}${MISSING_ALL:+ }${id}"
+	done
+	BLOCKED_PATHS="${BLOCKED_PATHS}${BLOCKED_PATHS:+, }${fp}"
+	if [ -n "$NOTE" ] && [[ "; $NOTES_ALL; " != *"; $NOTE; "* ]]; then
+		NOTES_ALL="${NOTES_ALL}${NOTES_ALL:+; }${NOTE}"
+	fi
+	return 0
+}
+
+# Not a pipe: a `| while` body runs in a subshell and would lose the totals.
+while IFS= read -r target; do
+	[ -n "$target" ] && nudge_check_path "$target"
+done <<TARGET_LIST
+$TARGETS
+TARGET_LIST
+[ -z "$MISSING_ALL" ] && exit 0
 
 # Explicit, deliberate escape hatch. A skill can be genuinely unloadable -- most
 # often when it lives on a branch the session's project directory cannot see --
@@ -160,10 +293,10 @@ OVERRIDE="/tmp/claude-skill-override-${SID}"
 [ -f "$OVERRIDE" ] && exit 0
 
 # Only skill ids are logged; file paths stay out of telemetry by design.
-command -v si_event >/dev/null 2>&1 && si_event "nudge-block" "${SID:-na}" "skills=${MISSING}"
-printf 'BLOCKED (auto-hook): %s\n' "$FP" >&2
-printf 'That surface is governed by project skill(s) not loaded in this context: %s\n' "$MISSING" >&2
-[ -n "$NOTE" ] && printf 'Note: %s\n' "$NOTE" >&2
+command -v si_event >/dev/null 2>&1 && si_event "nudge-block" "${SID:-na}" "skills=${MISSING_ALL}"
+printf 'BLOCKED (auto-hook): %s\n' "$BLOCKED_PATHS" >&2
+printf 'That surface is governed by project skill(s) not loaded in this context: %s\n' "$MISSING_ALL" >&2
+[ -n "$NOTES_ALL" ] && printf 'Note: %s\n' "$NOTES_ALL" >&2
 printf 'Invoke each via the Skill tool, then retry. Compaction clears loaded skills, so having loaded it earlier in the session does not count.\n' >&2
 printf 'TDD applies: failing test first.\n' >&2
 printf 'If a skill genuinely cannot be loaded here, say so and run: touch %s\n' "$OVERRIDE" >&2

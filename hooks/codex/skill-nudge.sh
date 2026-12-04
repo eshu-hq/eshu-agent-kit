@@ -60,12 +60,21 @@ mapped_tool = {
     "shell": "Bash",
 }.get(tname, tname)
 
-print(json.dumps({
+out = {
     "hook_event_name": "PreToolUse",
     "tool_name": mapped_tool,
     "session_id": sid,
     "tool_input": out_ti,
-}, separators=(",", ":")))
+}
+# A shell command resolves its relative paths against the directory Codex ran
+# it in: workdir on the tool call, else the payload cwd, else the repo root.
+cwd = str(out_ti.get("workdir") or out_ti.get("cwd") or d.get("cwd") or "")
+root = os.environ.get("CODEX_REPO_ROOT") or ""
+if cwd and not os.path.isabs(cwd) and root:
+    cwd = os.path.join(root, cwd)
+if cwd:
+    out["cwd"] = cwd
+print(json.dumps(out, separators=(",", ":")))
 ' 2>/dev/null)"
 
 [ -n "${normalized}" ] || exit 0
