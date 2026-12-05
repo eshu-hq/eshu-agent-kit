@@ -7,27 +7,31 @@ marked extract), so skill links resolve inside the kit.
 
 | File | Eshu source | Lines | Status |
 |---|---|---|---:|
-| agent-git-hygiene.md | `docs/internal/agent-git-hygiene.md` | 173 | byte-identical |
+| agent-git-hygiene.md | `docs/internal/agent-git-hygiene.md` (deleted upstream) | 173 | kit-owned; was byte-identical |
 | timing-proof-rules.md | `docs/internal/timing-proof-rules.md` | 106 | byte-identical |
-| agent-hooks-issues.md | `docs/internal/agent-hooks-issues.md` | 249 | byte-identical |
-| agent-orchestration.md | `docs/internal/agent-orchestration.md` | 426 | trimmed to link `agent-orchestration-contracts.md` |
+| agent-hooks-issues.md | `docs/internal/agent-hooks-issues.md` (deleted upstream) | 249 | kit-owned; was byte-identical |
+| agent-orchestration.md | `docs/internal/agent-orchestration.md` (deleted upstream) | 426 | kit-owned; was trimmed to link `agent-orchestration-contracts.md` |
 | agent-orchestration-contracts.md | companion to `docs/internal/agent-orchestration.md` | 187 | kit-authored companion contract doc |
-| writing-for-agents.md | `docs/internal/writing-for-agents.md` | 123 | byte-identical |
-| agent-verification-details.md | `docs/internal/agent-verification-details.md` | 126 | byte-identical |
-| agent-guide.md | `docs/internal/agent-guide.md` | 500 | byte-identical, at the file cap |
-| agent-hooks.md | `docs/internal/agent-hooks.md` | 499 | byte-identical, near the file cap |
+| writing-for-agents.md | `docs/internal/writing-for-agents.md` (deleted upstream) | 123 | kit-owned; was byte-identical |
+| agent-verification-details.md | `docs/internal/agent-verification-details.md` (deleted upstream) | 126 | kit-owned; was byte-identical |
+| agent-guide.md | `docs/internal/agent-guide.md` (deleted upstream) | 500 | kit-owned; was byte-identical, at the file cap |
+| agent-hooks.md | `docs/internal/agent-hooks.md` (deleted upstream) | 499 | kit-owned; was byte-identical, near the file cap |
 | orchestration-pr-ci-discipline.md | `AGENTS.md` § Orchestration, PR, And CI Discipline | 33 | extract, skill names updated to kit renames |
 | telemetry-discipline-precedent.md | `docs/internal/telemetry-discipline-precedent.md` | 261 | byte-identical |
 | contract-system-contributor-summary.md | `docs/internal/contract-system-contributor-summary.md` | 113 | byte-identical, links its `design/` companion |
 | design/contract-system-v1.md | `docs/internal/design/contract-system-v1.md` | 339 | byte-identical; second-order links recorded below |
 | naming.md | `docs/internal/naming.md` | 82 | byte-identical |
-| design/reducer-target-tree.md | `docs/internal/design/reducer-target-tree.md` | 443 | byte-identical; second-order links recorded below |
+| design/reducer-target-tree.md | `docs/internal/design/reducer-target-tree.md` (deleted upstream) | 443 | kit-owned; was byte-identical; second-order links recorded below |
 | query-engineering.md | `docs/internal/query-engineering.md` | 258 | byte-identical |
 | RELEASING.md | `RELEASING.md` (repo root) | 113 | byte-identical |
 
 Sync rule: if the eshu source changes, copy it over byte-identical (plus the
 skill renames in the extract) in a follow-up PR. Do not edit these files for
 any other reason.
+
+`eshu-hq/eshu#12066` deleted the source of every row marked kit-owned. Those
+files have no upstream to sync from: edit them here, and keep their links to
+deleted eshu pages pinned to commit `98decc0`, the last revision that has them.
 
 Deliberately excluded:
 
