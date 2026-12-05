@@ -136,6 +136,7 @@ PROOF_CATALOG = [
     "producer-consumer",
     "scaled-perf",
     "contract-golden",
+    "ui-runtime",
     "flow-diagram",
 ]
 
@@ -144,6 +145,17 @@ SOURCE_EXTS = {
     ".rs", ".java", ".c", ".cc", ".cpp", ".h",
     ".sh", ".sql", ".rb", ".php", ".kt", ".swift",
 }
+
+JS_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+
+UI_EXTS = {
+    ".tsx", ".jsx", ".vue", ".svelte", ".astro",
+    ".css", ".scss", ".sass", ".less",
+}
+
+UI_DIR_EXTS = {".ts", ".js", ".mjs", ".html"}
+
+UI_DIRS = {"components", "pages", "views", "screens", "layouts", "widgets"}
 
 
 def has_any(text, *subs):
@@ -161,20 +173,37 @@ def is_behavior_doc(lower):
 
 def is_test(lower):
     base = os.path.basename(lower)
+    _, ext = os.path.splitext(base)
     return (
         lower.endswith("_test.go")
         or "/tests/" in lower
         or lower.startswith("tests/")
         or "testdata" in lower
+        or "__tests__/" in lower
         or "_test." in base
         or base.startswith("test_")
         or ".test." in base
+        or (".spec." in base and ext in JS_EXTS)
     )
 
 
 def is_source(lower):
     _, ext = os.path.splitext(lower)
     return ext in SOURCE_EXTS and not is_test(lower)
+
+
+def is_ui_surface(lower):
+    if is_test(lower) or is_doc(lower):
+        return False
+    _, ext = os.path.splitext(lower)
+    if ext in UI_EXTS:
+        return True
+    if ext not in UI_DIR_EXTS:
+        return False
+    dir_part = os.path.dirname(lower)
+    if not dir_part:
+        return False
+    return any(seg in UI_DIRS for seg in dir_part.split("/"))
 
 
 def is_api_surface(lower):
@@ -220,6 +249,8 @@ def compute_proof_requirements(changed):
             need.add("contract-golden")
         if flow:
             need.add("flow-diagram")
+        if is_ui_surface(lower):
+            need.add("ui-runtime")
     return [req_id for req_id in PROOF_CATALOG if req_id in need]
 
 

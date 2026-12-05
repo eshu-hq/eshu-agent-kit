@@ -17,7 +17,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
 mkdir -p "${work}/home"
-export HOME="${work}/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export HOME="${work}/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+	GIT_AUTHOR_DATE="2026-01-02T00:00:00Z" GIT_COMMITTER_DATE="2026-01-02T00:00:00Z"
 
 passed=0
 failed=0
@@ -372,6 +373,18 @@ check_review_ctx "api-handler" "go/internal/query/http_handler.go" '["focused-te
 check_review_ctx "reducer-handler-not-api" "go/internal/reducer/handler.go" \
 	'["focused-tests","race","contention","producer-consumer","scaled-perf","flow-diagram"]' \
 	"focused-tests, race, contention, producer-consumer, scaled-perf, flow-diagram"
+check_review_ctx "ui-tsx" "web/src/components/Panel.tsx" \
+	'["focused-tests","ui-runtime"]' \
+	"focused-tests, ui-runtime"
+check_review_ctx "ui-ts-in-components" "web/src/components/panel_state.ts" \
+	'["focused-tests","ui-runtime"]' \
+	"focused-tests, ui-runtime"
+check_review_ctx "ui-spec-not-runtime" "web/src/components/Panel.spec.tsx" \
+	'["focused-tests"]' \
+	"focused-tests"
+check_review_ctx "non-ui-ts" "web/src/lib/format.ts" \
+	'["focused-tests"]' \
+	"focused-tests"
 
 printf '\nreviewd-parity-preflight: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
