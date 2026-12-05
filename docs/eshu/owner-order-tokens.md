@@ -84,7 +84,7 @@ The guards that enforce the last row:
   refused, and so are `if ...; fi &`, `while|until|for ...; done &`, `{ ...; } &`,
   and `case ... esac &` around a push, and `coproc`. The flag ends at `;`, `;;`,
   a newline, or the `&` itself. To start a watcher
-  after a push, put it after a `;`: `git push origin x; nohup watcher &`. Eshu-family repos only. The markers are `CLAUDECODE`,
+  after a push, put it after a `;` as a plain command: `git push origin x; nohup watcher &`. A backgrounded block after the push (`git push origin x; while ...; done &`) is refused as if it held the push; run the loop as its own command. Eshu-family repos only. The markers are `CLAUDECODE`,
   `CLAUDE_CODE_*`, `AI_AGENT`, `MUSE_SESSION_ID`, `CODEX_THREAD_ID`,
   `ANTIGRAVITY_CONVERSATION_ID`, `GEMINI_CLI`, `OPENCODE`.
 
