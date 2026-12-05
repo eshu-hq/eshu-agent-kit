@@ -53,11 +53,17 @@ command -v python3 >/dev/null 2>&1 || exit 0
 # guard-live-gate hook. It reads only the command string (never the description
 # or cwd, whose ordinary words trip substring checks), strips the redirects that
 # never write a file, and then looks for any substring a recognized write form
-# needs. The screen is a superset of bash-write-targets.py, so a miss here is a
-# command that cannot write a recognized file; a false hit only costs a Python
-# start.
+# needs. The screen is a superset of the shell-level write forms
+# bash-write-targets.py reads, so a miss here is a command that cannot write a
+# recognized file, and a false hit only costs a Python start. (A write through
+# a call the helper does not list, such as Python's shutil.copyfile, is outside
+# both.) JSON may spell any character, in a key or a value, as \uXXXX (hex in
+# either case), which no substring test can see through, so a payload holding
+# any \u escape goes to the helper, which decodes the JSON.
 nudge_bash_screen() {
 	local rest piece trail cmd="" noise
+	local cont='\\\n'
+	[[ "$1" == *'\u'* ]] && return 0
 	[[ "$1" =~ \"command\"[[:space:]]*:[[:space:]]*\" ]] || return 1
 	rest="${1#*"${BASH_REMATCH[0]}"}"
 	while :; do
@@ -75,7 +81,14 @@ nudge_bash_screen() {
 	for noise in '2>&1 ' '>&2 ' '2>/dev/null ' '&>/dev/null ' '>/dev/null ' '> /dev/null '; do
 		cmd="${cmd//"$noise"/ }"
 	done
-	[[ "$cmd" == *">"* || "$cmd" == *u003e* || "$cmd" == *tee* || "$cmd" == *sed* ||
+	# Shell quote removal joins t'e'e, s\ed and "m"v into one word, and the helper
+	# reads the joined word, so match on a copy with every quote and backslash
+	# gone. Dropping them can only add hits. A backslash-newline continuation
+	# joins a word too; in the raw JSON it reads as an escaped backslash and the
+	# \n escape, so the screen also reads a copy with those four characters gone.
+	cmd="${cmd} ${cmd//"$cont"/}"
+	cmd="${cmd//[\'\"\\]/}"
+	[[ "$cmd" == *">"* || "$cmd" == *tee* || "$cmd" == *sed* ||
 		"$cmd" == *perl* || "$cmd" == *cp* || "$cmd" == *mv* || "$cmd" == *open* ||
 		"$cmd" == *write_* ]]
 }

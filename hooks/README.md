@@ -87,7 +87,9 @@ same `/tmp/claude-skill-override-<session>` escape hatch applies.
 
 If the helper itself fails (a partial install, a bug), the hook still exits 0 so a
 broken gate never blocks work, but it appends a `nudge-helper-error` telemetry event.
-The Bash screen is pure bash: a command with no write-like text never starts Python.
+The Bash screen is pure bash: a command with no write-like text and no JSON `\u`
+escape never starts Python. A payload holding a `\u` escape goes to the helper,
+which decodes it.
 
 **Trust note.** A command or an Edit can name a path in any directory, so
 `skill-nudge.sh` sources a repo's `.agents/nudge-table.sh` only for the trusted project
@@ -108,9 +110,12 @@ table never runs; when such a table exists and is skipped, the hook appends a
 
 Coverage by harness: `hooks/hooks.json` registers the `Bash` entry for Claude Code. The
 Codex adapter maps `exec`, `exec_command` and `shell` to `Bash` and forwards `workdir`
-(else `cwd`), so a Codex shell command is gated the same way. A `shell` call whose
-`command` is an argv array is quoted back into one shell string first. The Muse and agy
-registrations still route `skill-nudge.sh` through their edit tools only.
+(else `cwd`), and a `shell` call whose `command` is an argv array is quoted back into one
+shell string first. Those payload shapes are written from the adapter's assumptions and
+tested against them; no live Codex call has been captured to pin them, so a Codex
+version that sends the command another way is not gated until a captured payload is
+added to `scripts/tests/test-codex-hooks.sh`. The Muse and agy registrations still route
+`skill-nudge.sh` through their edit tools only.
 
 **Repo-install gap.** `./install.sh --hooks --repo` symlinks the scripts into
 `.claude/hooks` and writes registrations for Muse (`.muse/hooks.json`) and agy

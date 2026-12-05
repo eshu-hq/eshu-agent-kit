@@ -63,6 +63,8 @@ PY
 }
 
 LAST_ERR=""
+NL="$(printf '\nx')"
+NL="${NL%x}"
 run_hook() { # <stdin-text> -> sets LAST_RC, LAST_ERR
 	LAST_RC=0
 	LAST_ERR="$(printf '%s' "$1" | "${HOOK}" 2>&1 >/dev/null)" || LAST_RC=$?
@@ -187,6 +189,46 @@ run_hook '{"session_id":"x","tool_name":"Bash","tool_input":{"command":["echo","
 [ "${LAST_RC}" -eq 0 ] && ok "GREEN non-string command fails open" || no "GREEN non-string command fails open (rc=${LAST_RC})"
 run_hook '{"session_id":"x","tool_name":"Bash","tool_input":{}}'
 [ "${LAST_RC}" -eq 0 ] && ok "GREEN Bash payload with no command fails open" || no "GREEN Bash payload with no command fails open (rc=${LAST_RC})"
+
+# JSON may spell any character of the command as \uXXXX, with hex digits in
+# either case. The pure-bash screen reads the raw payload, so an escaped write
+# must still reach the helper, which decodes the JSON. The paths are relative:
+# the absolute temp path could itself contain a screen token.
+escaped_payload() { # <command as raw JSON string text>
+	printf '{"session_id":"%s","tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "${SID}" "${REPO}" "$1"
+}
+cleanup_markers
+for row in 'uppercase-hex redirect|echo x \u003E pkg/x.go' \
+	'lowercase-hex redirect|echo x \u003e pkg/x.go' \
+	'escaped tee|echo x | \u0074ee pkg/x.go' \
+	'escaped sed -i|s\u0065d -i s/a/b/ pkg/x.go'; do
+	run_hook "$(escaped_payload "${row#*|}")"
+	[ "${LAST_RC}" -eq 2 ] && ok "RED JSON-escaped command: ${row%%|*}" ||
+		no "RED JSON-escaped command: ${row%%|*} (rc=${LAST_RC})"
+done
+run_hook "$(printf '{"session_id":"%s","tool_name":"Bash","cwd":"%s","tool_input":{"\\u0063ommand":"echo x > pkg/x.go"}}' "${SID}" "${REPO}")"
+[ "${LAST_RC}" -eq 2 ] && ok "RED JSON-escaped command key" || no "RED JSON-escaped command key (rc=${LAST_RC})"
+run_hook "$(escaped_payload 'cat \u0022pkg/x.go\u0022')"
+[ "${LAST_RC}" -eq 0 ] && ok "GREEN JSON-escaped read-only command" ||
+	no "GREEN JSON-escaped read-only command (rc=${LAST_RC})"
+
+# Shell quote removal joins a word split by quotes or a backslash, and the
+# helper reads the joined word, so the screen must see it too.
+cleanup_markers
+expect 2 "RED quote-split tee" "${REPO}" "echo x | t'e'e pkg/x.go"
+expect 2 "RED quote-split sed -i" "${REPO}" "s'e'd -i s/a/b/ pkg/x.go"
+expect 2 "RED backslash-split sed -i" "${REPO}" 's\ed -i s/a/b/ pkg/x.go'
+expect 2 "RED quote-split perl -pi" "${REPO}" "p'erl' -pi -e s/a/b/ pkg/x.go"
+expect 2 "RED empty-quote-split cp" "${REPO}" "c''p a.txt pkg/x.go"
+expect 2 "RED double-quote-split mv" "${REPO}" 'm"v" a.txt pkg/x.go'
+expect 0 "GREEN quote-split read-only command" "${REPO}" "c'a't pkg/x.go"
+
+# A backslash-newline continuation joins the two halves of a word, and the
+# helper reads the joined word, so the screen must too.
+expect 2 "RED continuation-split tee" "${REPO}" "echo x | te\\${NL}e pkg/x.go"
+expect 2 "RED continuation-split sed -i" "${REPO}" "s\\${NL}ed -i s/a/b/ pkg/x.go"
+expect 2 "RED continuation-split cp" "${REPO}" "c\\${NL}p a.txt pkg/x.go"
+expect 0 "GREEN continuation-split read-only command" "${REPO}" "ca\\${NL}t pkg/x.go"
 
 # --- helper contract: what is, and is not, read as a write ---
 # The hook-level GREEN cases above would pass even if /dev/null or an fd dup
@@ -361,6 +403,42 @@ n="$(python_starts "$(mk_described "echo hi > ${REPO}/notes.txt" "write a note")
 [ "${n}" = 1 ] && ok "a Bash write costs exactly one python start" || no "a Bash write costs exactly one python start (${n})"
 n="$(python_starts "$(SID_ARG=s FP_ARG="${GO}" python3 -c 'import json,os; print(json.dumps({"session_id":os.environ["SID_ARG"],"tool_name":"Edit","tool_input":{"file_path":os.environ["FP_ARG"]}}))')")"
 [ "${n}" = 1 ] && ok "an Edit costs exactly one python start" || no "an Edit costs exactly one python start (${n})"
+
+# The screen promises a superset of the writes the helper reads. The rows below
+# follow the "Recognized writes" list in bash-write-targets.py's docstring, one
+# command per listed form, plus a quote-split and a continuation-split spelling.
+# For each, the helper must report a target and the hook must start it; a
+# read-only command gets neither. The rows are written by hand: a form added to
+# that list needs a row here.
+superset_row() { # <command>
+	local out label="${1//${NL}/<newline>}"
+	out="$(targets_of "$1")"
+	n="$(python_starts "$(mk_payload "${REPO}" "$1")")"
+	if [ -n "${out}" ] && [ "${n}" -ge 1 ]; then ok "screen covers helper write: ${label}"; else no "screen covers helper write: ${label} (targets=${out:-none}, starts=${n})"; fi
+}
+cleanup_markers
+for c in "echo x > pkg/x.go" "echo x >> pkg/x.go" "echo x >| pkg/x.go" "echo x &> pkg/x.go" \
+	"echo x &>> pkg/x.go" "echo x 2> pkg/x.go" "echo x | tee pkg/x.go" "echo x | tee -a pkg/x.go" \
+	"sed -i s/a/b/ pkg/x.go" "sed --in-place s/a/b/ pkg/x.go" "sed -i.bak s/a/b/ pkg/x.go" \
+	"sed -i '' s/a/b/ pkg/x.go" "perl -i -pe s/a/b/ pkg/x.go" \
+	"perl -pi -e s/a/b/ pkg/x.go" "cp a.txt pkg/x.go" "mv a.txt pkg/x.go" "cp -t pkg a.go" "cp a.go pkg" \
+	"python3 -c 'open(\"pkg/x.go\", \"w\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").write_text(\"x\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").write_bytes(b\"x\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").open(\"w\")'" \
+	"python3 -c 'p = \"pkg/x.go\"; open(p, \"a\")'" \
+	"python3 -c 'from pathlib import Path; p = Path(\"pkg/x.go\"); p.write_text(\"x\")'" \
+	"python3 <<'EOF'${NL}open(\"pkg/x.go\", \"w\")${NL}EOF" \
+	"echo 'open(\"pkg/x.go\", \"w\")' | python3" \
+	"perl -e 'open(F, \">\", \"pkg/x.go\")'" "perl -e 'open(F, \">pkg/x.go\")'" \
+	"echo x | t'e'e pkg/x.go" "s\\${NL}ed -i s/a/b/ pkg/x.go"; do
+	superset_row "${c}"
+done
+cleanup_markers
+out="$(targets_of "cat pkg/x.go")"
+n="$(python_starts "$(mk_payload "${REPO}" "cat pkg/x.go")")"
+[ -z "${out}" ] && [ "${n}" = 0 ] && ok "read-only command: no helper target, no python start" ||
+	no "read-only command: no helper target, no python start (targets=${out:-none}, starts=${n})"
 
 # --- helper failure fails open, but leaves a telemetry event ---
 XDG="${WORK}/xdg"
