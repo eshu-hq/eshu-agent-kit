@@ -21,7 +21,7 @@ ignoring the payload and rebuilding the whole snapshot, which only works for a h
 | Hook | Harness | Event | Tier | What it does |
 |---|---|---|---|---|
 | `eshu-doc-staleness.sh` | Claude, Codex | PostToolUse on edits | side effect | Rebuilds the `go/` doc-drift snapshot |
-| `skill-nudge.sh` | Claude | PreToolUse on edits | **blocking** | Refuses an edit until the governing skill is loaded |
+| `skill-nudge.sh` | Claude, Codex | PreToolUse on edits and Bash/shell file writes | **blocking** | Refuses an edit, or a Bash command that writes a governed path, until the governing skill is loaded |
 | `skill-loaded.sh` | Claude | PostToolUse on `Skill` | side effect | Records which skills were loaded this session |
 | `guard-live-gate.sh` | Claude | PreToolUse on Bash | **blocking** | Blocks a second live gate on the default ports |
 | `command-deny.sh` | Claude, Muse, agy | PreToolUse on Bash | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr`/`pre-pr-full` from a subagent session (Eshu-family repos only) |

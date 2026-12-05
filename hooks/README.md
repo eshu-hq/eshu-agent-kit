@@ -12,7 +12,7 @@ Install them two ways. The marketplace plugin registers everything below automat
 
 | Hook | Event | Matcher | What it does |
 |---|---|---|---|
-| `skill-nudge.sh` | PreToolUse | `Edit\|MultiEdit\|Write` | Refuses edits to a governed surface until the governing skill loads. Table overridable per repo via `.agents/nudge-table.sh`. |
+| `skill-nudge.sh` | PreToolUse | `Edit\|MultiEdit\|Write` and `Bash` | Refuses edits to a governed surface until the governing skill loads, including files a Bash command writes (see [Bash writes](#bash-writes-and-the-claude-code-repo-install-gap)). Table overridable per repo via `.agents/nudge-table.sh`. |
 | `guard-live-gate.sh` | PreToolUse | `Bash` | Refuses a second live gate while Eshu ports are bound. Silent outside Eshu checkouts. |
 | `pr-watch-guard.sh` | PreToolUse | `Bash` / Muse `monitor`, `report_progress` | Marks session PRs watched when `watch-pr.sh`/`pr-watch` starts; blocks `git push` when unpushed commits carry placeholder/invalid git identities (`KIT_GIT_AUTHOR_GUARD_OFF=1`) or when an open PR has unanswered P0/P1 threads on untouched files (`KIT_PR_THREADS_GUARD_OFF=1`); on Muse, blocks one-shot `gh pr view` inside `monitor` and blocks `report_progress(snooze_minutes>0)` while an opened PR is unwatched. |
 | `issue-shape-guard.sh` | PreToolUse | `Bash` / `run_command` | Blocks `gh issue create` and body/title-editing `gh issue edit` (including `sh -c`/`bash -lc`/`sudo` wrappers, heredocs, and `< file` stdin redirects; fails open on piped stdin or dynamic paths) in Eshu-family repos when the draft fails `check-shape.sh --issue` (shape, private identifiers, unexplained session shorthand outside `<details>`) or when the title carries a private identifier (`KIT_ISSUE_SHAPE_MODE=checklist` for checklists; `KIT_ISSUE_SHAPE_GUARD_OFF=1` or `CLAUDE_HOOK_ALLOW=1` to override). |
@@ -35,6 +35,99 @@ Every hook fails open outside its scope: missing interpreter, missing checker, n
 
 **Subagent detection (`command-deny.sh`).** Claude Code documents that a PreToolUse call made inside a subagent or in-process teammate carries `agent_id` and `agent_type` in its stdin JSON ([hooks reference](https://code.claude.com/docs/en/hooks)). `agent_type` also appears when the main session runs with `--agent`, so the `make pre-push`/`pre-pr` rule keys on `agent_id` alone. Muse and agy payloads have no such field, so that one rule never fires there; the other rules do. The hook scans only the command word of each shell segment (quotes, heredoc bodies, comments, `$(...)`, backticks and `sh -c` strings are handled) and does not try to see through shell variables or `--input` files; it is a guardrail for honest mistakes, not a sandbox.
 
+## Bash writes and the Claude Code repo-install gap
+
+An agent that edits through a shell command never reaches the `Edit` matcher, so
+`skill-nudge.sh` also runs on `Bash` (#170). `lib/bash-write-targets.py` lists the
+files the command writes, and each one goes through the same governed-path and
+skill-marker check an `Edit`'s `file_path` gets. A command is read as writing a
+file when it uses:
+
+- a `>`, `>>`, `>|`, `&>` or `N>` redirect (not `>&2`, `2>&1`, or a target under
+  `/dev/`), including `cat > file <<EOF`;
+- `tee` or `tee -a`;
+- `sed -i` (GNU `-i`, `-i.bak`, `--in-place`; BSD `-i ''` and `-i .bak`) or
+  `perl -i` / `-pi`;
+- `cp` or `mv`, by destination (`-t DIR` and an existing directory included);
+- a Python `open(path, 'w'|'a'|'x'|'r+')`, `Path(path).write_text(` / `write_bytes(`,
+  or Perl `open(FH, '>', path)`, with a literal path (also through a plain
+  `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument,
+  or, when stdin is the program (a bare `python3` / `perl`, or `python3 -` /
+  `perl -`), from a heredoc, a here-string (`<<< "code"`) or a literal `echo` /
+  `printf` piped in (`echo "open('x.go','w')" | python3`, also with the command on
+  the next line). Piped or heredoc text is read as data only when the command
+  positively shows it: `-c`/`-m` (python), `-e`/`-E` (perl) or a script operand other
+  than `-`, `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` (any slash or dot spelling,
+  such as `//dev/stdin` or `/dev/./stdin`, counts as the same operand). `python -i`
+  keeps reading stdin after its own program, so it is always scanned. Option values
+  (`-Wonce`, `-MFile::Temp`, `-Ilib/Perl`) are not read as switches, and an option the
+  hook does not recognize leaves stdin scanned. `python3.N`, `pypy3` and `perl5.N` are
+  interpreters too. `uv run`, `poetry run`, `pipx run`, `timeout [OPTS] DURATION` and
+  `sudo` / `env` / `nice` and similar are looked through to the program; `uvx` and
+  `uv tool run` skip to the first `python` / `perl` word (an absolute path such as
+  `/usr/bin/python3` counts, a relative tool argument such as `src/python` does not), whatever
+  options come first, but never read the value of `--python` / `-p` as that word. An
+  `rg` pattern or a `gh` comment that quotes `open('x.go', 'w')` is text, not a write.
+  The parsing lives in `lib/bash_interp.py`, the shell lexer in `lib/bash_shell_lex.py`.
+
+Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), following
+`cd DIR` / `pushd DIR` inside the command and `bash -c '...'` wrappers. Heredoc
+bodies and `#` comments are skipped for the shell scan, so `if a > b` in a Go
+snippet is not a redirect. The hook fails open (exit 0) when no target resolves, and
+these forms are not seen at all: a path built from `$VAR`, `$(...)` or a glob; a file
+list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a
+program run through a wrapper the hook does not know (`ionice`, `stdbuf`, `setsid`,
+`taskset`, `xargs`), an interpreter of another language (`ruby`, `node`), or stdin
+named through a path the hook cannot resolve (`/proc/$$/fd/0`, `../../dev/stdin`); a shell that reads its script from stdin (`bash <<EOF`, `bash -s <<< ...`,
+`echo '...' | bash`), whose body is not scanned; a command that writes through a script it runs (`make gen`);
+and tools that write a governed file without a redirect or a recognized command, such
+as `git apply`, `patch`, `gofmt -w` / `goimports -w`, `git checkout -- FILE`,
+`install`, `dd of=`, and `truncate`. A `[[ a > b ]]` test is read as a redirect. The
+same `/tmp/claude-skill-override-<session>` escape hatch applies.
+
+If the helper itself fails (a partial install, a bug), the hook still exits 0 so a
+broken gate never blocks work, but it appends a `nudge-helper-error` telemetry event.
+The Bash screen is pure bash: a command with no write-like text never starts Python.
+
+**Trust note.** A command or an Edit can name a path in any directory, so
+`skill-nudge.sh` sources a repo's `.agents/nudge-table.sh` only for the trusted project
+root: `CLAUDE_PROJECT_DIR` when it is set, else the kit root of the payload's `cwd`.
+Roots are compared by canonical path, so a symlinked project directory, a trailing
+slash, or a `..` hop does not change which root is trusted. A linked git worktree of
+the trusted root is trusted too, and its own table runs: its `.git` file must name an
+entry under `<trusted>/.git/worktrees/` whose `gitdir` back-link names that worktree,
+so a foreign clone cannot claim the relationship by writing a pointer file. The
+relationship runs one way. A session rooted in a linked worktree trusts only that
+worktree's table: the main checkout and sibling worktrees fall back to the builtin
+table and log `nudge-table-untrusted`. The table that runs is the one at the canonical
+path the check judged, not a second resolution of the spelled root. A path
+under any other kit root is checked against the builtin table alone, and that root's
+table never runs; when such a table exists and is skipped, the hook appends a
+`nudge-table-untrusted` telemetry event instead of failing silently. Global installs
+(`KIT_GLOBAL_HOOK=1`) never source a repo table at all.
+
+Coverage by harness: `hooks/hooks.json` registers the `Bash` entry for Claude Code. The
+Codex adapter maps `exec`, `exec_command` and `shell` to `Bash` and forwards `workdir`
+(else `cwd`), so a Codex shell command is gated the same way. A `shell` call whose
+`command` is an argv array is quoted back into one shell string first. The Muse and agy
+registrations still route `skill-nudge.sh` through their edit tools only.
+
+**Repo-install gap.** `./install.sh --hooks --repo` symlinks the scripts into
+`.claude/hooks` and writes registrations for Muse (`.muse/hooks.json`) and agy
+(`.agents/hooks.json`), but writes nothing for Claude Code. Claude Code reads its
+hooks from `.claude/settings.json`, which a consuming repo owns and usually tracks.
+The installer does not merge into it because the entries would need the
+`${CLAUDE_PROJECT_DIR}` command form (the global installer writes absolute paths
+instead), a repo install next to a plugin or global install would fire every hook
+twice, and a rewrite of a consumer's settings file is not something an installer
+should do unasked. A repo that ran only `--hooks --repo` therefore has the scripts
+but no `skill-nudge`, `Bash` writes included, until one of these is done:
+
+- install the marketplace plugin (it registers `hooks/hooks.json`);
+- run `./install.sh --hooks --global claude` (merges the same entries into
+  `~/.claude/settings.json`, idempotently, with a plugin-covered check);
+- paste the snippet under "Manual wiring" into the repo's `.claude/settings.json`.
+
 ## Manual wiring (Claude Code)
 
 ```json
@@ -46,6 +139,9 @@ Every hook fails open outside its scope: missing interpreter, missing checker, n
       ]},
       {"matcher": "Edit|MultiEdit|Write", "hooks": [
         {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/worktree-edit-guard.sh"}
+      ]},
+      {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}
       ]},
       {"matcher": "Bash", "hooks": [
         {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-live-gate.sh"}
@@ -159,7 +255,7 @@ Plugin users already get machine-wide hooks through the marketplace plugin
 (`hooks/hooks.json` auto-registers). `./install.sh --hooks --global claude`
 is the non-plugin path: it links a pseudo-root tree under
 `~/.claude/agent-kit-hooks/` (mirroring the repo layout, so siblings resolve
-their lib unchanged) and merges the same 13 entries into the `hooks` block of
+their lib unchanged) and merges the same 14 entries into the `hooks` block of
 `~/.claude/settings.json` with absolute commands into that tree. Matchers
 stay exactly as in `hooks/hooks.json` — Claude matches them as regex
 alternation natively (`Edit|MultiEdit|Write` in one entry, verified live),
@@ -332,7 +428,7 @@ for improving how we work, not for watching people.
 
 **Events.** `skill-loaded.sh` appends `skill-load` (skill id, session,
 harness); `skill-nudge.sh` appends `nudge-block` (demanded skill ids) on its
-refusal path; `issue-shape-guard.sh` appends `issue-shape-block` on its refusal
+refusal path and `nudge-helper-error` when its Bash write helper fails; `issue-shape-guard.sh` appends `issue-shape-block` on its refusal
 path; `pr-watch-guard.sh` and `pr-watch-nudge.sh` append `pr-opened`,
 `pr-watch-armed`, and `pr-watch-block`; `goal-continue.sh` appends `goal-done`,
 `goal-released` (stop count), `goal-blocked-watcher`, or `goal-continued`

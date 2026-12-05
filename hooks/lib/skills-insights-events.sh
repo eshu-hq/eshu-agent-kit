@@ -10,7 +10,7 @@
 # never let telemetry change hook behavior. Honor ESHU_SKILLS_TELEMETRY_OFF=1.
 #
 # si_event <type> <session_id> [key=value ...]
-#   type:         skill-load | nudge-block | goal-done | goal-released |
+#   type:         skill-load | nudge-block | nudge-helper-error | goal-done | goal-released |
 #                 goal-blocked-watcher | goal-continued
 #   session_id:   any session string; sanitized then truncated to 12 chars.
 #                 Events join with each other on that form, which matches the

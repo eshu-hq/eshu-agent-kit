@@ -45,7 +45,8 @@ Three pieces carry that loop:
   before touching its tree, rebasing when `main` moves, and cleaning up.
 - **Hooks own enforcement at the exact point of action.** An edit can
   trigger skill-nudge or doc-staleness; a shell command can hit
-  guard-live-gate; stopping can trigger goal-continue. Every hook fails
+  guard-live-gate, and one that writes a governed file hits skill-nudge;
+  stopping can trigger goal-continue. Every hook fails
   open outside its scope — a missing interpreter, a non-Eshu checkout,
   or no goal file all allow the action through.
   [hooks/README.md](../../hooks/README.md) has the full table.

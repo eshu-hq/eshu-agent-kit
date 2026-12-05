@@ -1,6 +1,6 @@
 # Global Claude hooks delivery (--hooks --global claude). Sourced by
 # install.sh; extracted to keep the entrypoint under the 500-line cap, like
-# install-hooks-global.sh. Registration merges the 13 shared entries from
+# install-hooks-global.sh. Registration merges the shared entries from
 # hooks/hooks.json into ~/.claude/settings.json with absolute commands into
 # a kit-owned tree that mirrors the repo layout, so the siblings resolve
 # their lib and helpers unchanged. Claude matchers are regex alternation
