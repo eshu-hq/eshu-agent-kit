@@ -112,8 +112,8 @@ generator and stages the result, then run the artifact's own drift gate
 The tier-S gate/hook path test in [SKILL.md](../SKILL.md#small-change-tier)
 criterion 4 is the single list of agent-rule paths. In short, `AGENTS.md`,
 `.agents/skills/**`, `.claude/rules/**`, `.claude/settings.json`,
-`.muse/hooks.json`, `.codex/**`, `docs/internal/agent-*.md`, and
-`docs/internal/writing-for-agents.md` are the rules this review regime runs on.
+`.muse/hooks.json`, `.codex/**`, and `docs/internal/agent-*.md` are the rules
+this review regime runs on.
 A conflict there is row 4a only as a keep-both union of distinct bullets, rows,
 or sections. Run `bash scripts/verify-docs-contradiction.sh`, post its output,
 and treat any contradiction it reports as row 4b (a scoped re-review). A

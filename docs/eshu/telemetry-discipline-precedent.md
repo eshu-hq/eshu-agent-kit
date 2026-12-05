@@ -239,7 +239,7 @@ the code agree.
 
 ## Cross-References
 
-- `docs/internal/agent-guide.md:120-146` — the five evidence markers policy
+- [agent-guide.md § Performance And Evidence](agent-guide.md#performance-and-evidence) — the evidence markers policy
   that this discipline complements. Every PR that touches runtime, queue,
   collector, or graph writes needs at least one of `Performance Evidence:`,
   `Benchmark Evidence:`, `No-Regression Evidence:`, `Observability Evidence:`,
