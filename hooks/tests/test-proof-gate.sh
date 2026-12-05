@@ -9,7 +9,7 @@ set -uo pipefail
 
 export ESHU_SKILLS_TELEMETRY_OFF=1
 unset KIT_PROOF_GATE_OFF CLAUDE_HOOK_ALLOW ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF \
-	ESHU_PROOF_GATE_ALLOW_ESCAPE_HATCH KIT_GLOBAL_HOOK KIT_HARNESS
+	KIT_GLOBAL_HOOK KIT_HARNESS
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROOF_PY="${KIT}/skills/eshu/executor-preflight/scripts/proof_gate.py"
@@ -455,6 +455,9 @@ if [ -n "${elapsed_ms}" ] && [ "${elapsed_ms}" -lt 1000 ]; then
 else
 	no "timing: hook took ${elapsed_ms:-error}ms (>=1000ms)"
 fi
+
+# shellcheck source=hooks/tests/proof-gate-extra-cases.sh
+. "${KIT}/hooks/tests/proof-gate-extra-cases.sh"
 
 printf '\ntest-proof-gate: %d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

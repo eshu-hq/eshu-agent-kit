@@ -292,7 +292,7 @@ def collect_matches(mod, cmd, initial_dir="", inherited_env=None, depth=0):
 
 
 def _with_seg_env(seg_env, fn):
-    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF", "ESHU_PROOF_GATE_ALLOW_ESCAPE_HATCH")
+    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF",)
     saved = {k: os.environ.get(k) for k in keys}
     try:
         for k in keys:

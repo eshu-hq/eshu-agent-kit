@@ -13,6 +13,7 @@
 # ## Proof rows. Exit 0 on pass, 1 on gate failure, 2 on usage error.
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -27,8 +28,13 @@ if SCRIPT_DIR not in sys.path:
 import preflight_reviewd_parity as parity  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
-RE_PG_LIVE_GATE = re.compile(
-    r"\b(?:ESHU_POSTGRES_(?:TEST_)?DSN|ESHU_POSTGRES_DISPOSABLE|requireLivePostgres|skipWithoutPostgres)\b"
+PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
+DEFAULT_PG_LIVE_ENVS = (
+    "ESHU_POSTGRES_DSN",
+    "ESHU_POSTGRES_TEST_DSN",
+    "ESHU_POSTGRES_DISPOSABLE",
+    "ESHU_PROJECTOR_CLAIM_DEADLOCK_PROOF_DSN",
+    "ESHU_REDUCER_FAIRNESS_PROOF_DSN",
 )
 RE_STRING_LIT = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|\'(?:\\.|[^\'\\])*\'')
 RE_T_SKIP = re.compile(r"\bt\.Skipf?\s*\(")
@@ -85,6 +91,38 @@ def _read_head_file(repo_dir, rel):
     return res.stdout if res.returncode == 0 else None
 
 
+def _load_pg_live_env_regex(repo_dir):
+    """Build os.Getenv/os.LookupEnv regex from default + contract DSNS/ADMIN_ENVS via static AST."""
+    envs = set(DEFAULT_PG_LIVE_ENVS)
+    raw = _read_head_file(repo_dir, PG_CONTRACT_PATH)
+    if raw:
+        try:
+            tree = ast.parse(raw)
+            for node in tree.body:
+                target_id = None
+                val_node = None
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                    target_id, val_node = node.targets[0].id, node.value
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    target_id, val_node = node.target.id, node.value
+                if target_id not in ("DSNS", "ADMIN_ENVS") or val_node is None:
+                    continue
+                parsed = ast.literal_eval(val_node)
+                if not isinstance(parsed, dict):
+                    continue
+                for v in parsed.values():
+                    if isinstance(v, str) and v:
+                        envs.add(v)
+                    elif isinstance(v, (tuple, list, set)):
+                        for item in v:
+                            if isinstance(item, str) and item:
+                                envs.add(item)
+        except (SyntaxError, ValueError):
+            pass
+    alts = "|".join(re.escape(name) for name in sorted(envs))
+    return re.compile(rf'\bos\.(?:Getenv|LookupEnv)\(\s*["`](?:{alts})["`]\s*\)')
+
+
 def check_live_enrollment(repo_dir, am_files):
     inv_dir_abs = os.path.join(repo_dir, parity.INVENTORY_DIR)
     wf_abs = os.path.join(repo_dir, parity.PR_WORKFLOW_SPEC)
@@ -92,11 +130,12 @@ def check_live_enrollment(repo_dir, am_files):
         return {"name": "pr-live-enrollment", "status": "NOT_CHECKED", "detail": "enrollment specs absent"}
 
     test_go_files = sorted(f for f in am_files if f.endswith("_test.go"))
+    pg_live_gate_re = _load_pg_live_env_regex(repo_dir) if test_go_files else None
     gated_files = {}
     for rel in test_go_files:
         content = _read_head_file(repo_dir, rel) or ""
         is_pg_live = rel.startswith(parity.POSTGRES_STORAGE_PREFIX) and rel.endswith("_live_test.go")
-        if is_pg_live or RE_PG_LIVE_GATE.search(content):
+        if is_pg_live or (pg_live_gate_re and pg_live_gate_re.search(content)):
             gated_files[rel] = content
 
     if not gated_files:
@@ -216,9 +255,6 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
 
 
 def check_escape_hatches_from_diff(file_diffs):
-    if os.environ.get("ESHU_PROOF_GATE_ALLOW_ESCAPE_HATCH") == "1":
-        return {"name": "added-escape-hatches", "status": "PASS", "detail": "waived via ESHU_PROOF_GATE_ALLOW_ESCAPE_HATCH=1"}
-
     hits, bad_files, has_nosec = [], set(), False
     for rel, fdiff in file_diffs.items():
         low = rel.lower()
@@ -239,8 +275,6 @@ def check_escape_hatches_from_diff(file_diffs):
                 continue
             line, lineno = raw[1:], cur_line
             cur_line += 1
-            if "proof-gate:allow" in line:
-                continue
             no_str = RE_STRING_LIT.sub('""', line)
             code_only = no_str.split("//", 1)[0]
             found = []

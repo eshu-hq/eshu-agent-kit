@@ -17,7 +17,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
 mkdir -p "${work}/home"
-export HOME="${work}/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export HOME="${work}/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+	GIT_AUTHOR_DATE="2026-01-02T00:00:00Z" GIT_COMMITTER_DATE="2026-01-02T00:00:00Z"
 
 passed=0
 failed=0

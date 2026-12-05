@@ -168,6 +168,58 @@ def compute_proof_requirements(changed):
     return ordered, {req_id: sorted(set(triggers[req_id])) for req_id in ordered}
 
 
+def _norm_stem(path_low):
+    base = os.path.basename(path_low)
+    stem, _ = os.path.splitext(base)
+    for suf in ("_live_test", "_bench_test", "_test", ".test", ".spec"):
+        if stem.endswith(suf):
+            stem = stem[: -len(suf)]
+            break
+    for pre in ("test_", "test-"):
+        if stem.startswith(pre):
+            stem = stem[len(pre) :]
+            break
+    return stem.replace("_", "-")
+
+
+def _stem_matches(s_stem, t_stem):
+    if not s_stem or not t_stem:
+        return False
+    if s_stem == t_stem:
+        return True
+    if len(t_stem) >= 3 and s_stem.startswith(t_stem + "-"):
+        return True
+    return len(s_stem) >= 3 and t_stem.startswith(s_stem + "-")
+
+
+def _test_covers_source(src_low, test_low):
+    src_dir = os.path.dirname(src_low)
+    test_dir = os.path.dirname(test_low)
+    if src_dir == test_dir:
+        return True
+    child_test_dirs = (
+        ("tests", "__tests__", "testdata")
+        if not src_dir
+        else (f"{src_dir}/tests", f"{src_dir}/__tests__", f"{src_dir}/testdata")
+    )
+    if test_dir in child_test_dirs:
+        return True
+    s_stem = _norm_stem(src_low)
+    t_stem = _norm_stem(test_low)
+    if src_dir:
+        src_parent = os.path.dirname(src_dir)
+        sibling_dirs = (
+            ("", "tests", "__tests__")
+            if not src_parent
+            else (src_parent, f"{src_parent}/tests", f"{src_parent}/__tests__")
+        )
+        if test_dir in sibling_dirs and _stem_matches(s_stem, t_stem):
+            return True
+    if ("/tests/" in test_low or test_low.startswith("tests/")) and _stem_matches(s_stem, t_stem):
+        return True
+    return False
+
+
 def check_untested_source(changed_files, mode, proof_text):
     source_files, test_files = [], []
     for f in changed_files:
@@ -179,26 +231,31 @@ def check_untested_source(changed_files, mode, proof_text):
         if ext in UNTESTED_SOURCE_EXTS:
             source_files.append(f)
 
-    if not source_files or test_files:
-        return {"name": "untested-source-diff", "status": "PASS", "detail": f"{len(source_files)} source, {len(test_files)} test file(s)"}
+    if not source_files:
+        return {"name": "untested-source-diff", "status": "PASS", "detail": f"0 source, {len(test_files)} test file(s)"}
+    uncovered = [
+        src for src in source_files if not any(_test_covers_source(src.lower(), tst.lower()) for tst in test_files)
+    ]
+    if not uncovered:
+        return {"name": "untested-source-diff", "status": "PASS", "detail": f"{len(source_files)} source, {len(test_files)} matching test file(s)"}
     if os.environ.get("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF") == "1":
         return {"name": "untested-source-diff", "status": "PASS", "detail": "waived via ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1"}
     if mode == "pr" and proof_text and RE_TEST_CMD.search(proof_text):
         return {"name": "untested-source-diff", "status": "PASS", "detail": "executed test command cited in ## Proof"}
 
     reread = [".agents/skills/code-review/references/proof-matrix.md"]
-    if any(f.lower().endswith(".go") for f in source_files):
+    if any(f.lower().endswith(".go") for f in uncovered):
         reread.append(".agents/skills/golang-engineering/SKILL.md")
     hint = (
-        "add/update a test file (or set ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1 if genuinely untestable)"
+        "add/update a matching test file in the same package/directory (or set ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1 if genuinely untestable)"
         if mode == "push"
-        else "add/update a test file or cite an executed test command in ## Proof"
+        else "add/update a matching test file or cite an executed test command in ## Proof"
     )
     return {
         "name": "untested-source-diff",
         "status": "FAIL",
-        "detail": f"{len(source_files)} source file(s) changed with zero test files in diff; {hint}",
-        "files": sorted(source_files),
+        "detail": f"{len(uncovered)} source file(s) changed without a matching test file; {hint}",
+        "files": sorted(uncovered),
         "reread": reread,
     }
 
