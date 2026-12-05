@@ -98,6 +98,23 @@ class Collector(object):
             self.add(path, False, cwd)
 
 
+INTERPRETER_RE = re.compile(r"^(python[0-9.]*(@.*)?|perl)$")
+
+
+def find_interpreter(words):
+    """Return `words` from the first python/perl word on, or None.
+
+    `uvx` and `uv tool run` take many options (`-w X`, `--index URL`,
+    `--constraints F`, `--from pkg`), so listing the value-taking ones is a
+    losing race. Looking for the interpreter by name needs no such table. A
+    `python@3.12` version request is read as `python`.
+    """
+    for k, (word, dyn) in enumerate(words):
+        if INTERPRETER_RE.match(os.path.basename(word)):
+            return [(word.split("@", 1)[0], dyn)] + list(words[k + 1:])
+    return None
+
+
 def strip_run_wrapper(argv):
     """Return argv after `uv run [opts]` (also `uv tool run`, `uvx`, poetry and
     pipx), or None when it is not that form (`uv pip install ...`)."""
@@ -105,6 +122,10 @@ def strip_run_wrapper(argv):
     values = RUN_VAL_FLAGS[runner]
     rest = argv[1:]
     seen_run = runner == "uvx"
+    if seen_run:
+        found = find_interpreter(rest)
+        if found is not None:
+            return found
     k = 0
     while k < len(rest):
         word = rest[k][0]
@@ -120,6 +141,9 @@ def strip_run_wrapper(argv):
         elif word == "tool" and runner == "uv" and k + 1 < len(rest) and rest[k + 1][0] == "run":
             k += 2
             seen_run = True
+            found = find_interpreter(rest[k:])
+            if found is not None:
+                return found
         else:
             return None
     return rest[k:] if seen_run else None
@@ -263,34 +287,60 @@ def script_arg(args, letters):
     return None
 
 
-def stdin_is_code(name, args):
-    """True when piped or heredoc stdin is the program the interpreter runs.
+STDIN_OPERANDS = frozenset(("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"))
+# Short switches that take no value, and that consume the rest of their cluster
+# as a value, per interpreter. A letter in neither set is unknown: fail closed.
+PY_PLAIN = frozenset("bBdEhiIOPqsSuvVxR")
+PY_VALUE = frozenset("WX")  # rest of the cluster, or the next word when none
+PERL_PLAIN = frozenset("acfnpsStTuUwWX")
+PERL_REST = frozenset("mMxlC0dDFiV")  # the rest of the cluster is the value
+PY_LONG_VALUE = frozenset(("--check-hash-based-pycs",))  # takes the next word
 
-    That is a bare `python3`/`perl`, or `python3 -` / `perl -`. Inline code
-    (`-c`, `-e`), a module (`-m`) or a script operand means stdin is only data.
+
+def stdin_is_code(name, args):
+    """True unless a left-to-right parse proves stdin is only data.
+
+    Fails closed: stdin is scanned unless the parse positively finds inline
+    code (`-c`, `-e`/`-E`), a module (`-m`) or a script operand that does not
+    name stdin. Each short-option cluster is read one letter at a time, so an
+    option value such as `-MFile::Temp`, `-Wonce` or `-Ilib/Perl` is never read
+    as another switch. An operand of `-`, `/dev/stdin`, `/dev/fd/0` or
+    `/proc/self/fd/0` (also after `--`) is the program on stdin. An unknown
+    short or long option is not understood well enough to rule stdin out.
     """
     perl = name == "perl"
     k = 0
     while k < len(args):
         word = args[k][0]
         k += 1
-        if word == "-":
-            return True
         if word == "--":
-            return k >= len(args)
+            return k >= len(args) or args[k][0] in STDIN_OPERANDS
+        if word in STDIN_OPERANDS or not word.startswith("-"):
+            return word in STDIN_OPERANDS
         if word.startswith("--"):
-            continue
-        if word.startswith("-") and len(word) > 1:
-            body = word[1:]
+            if not perl and word in PY_LONG_VALUE:
+                k += 1
+                continue
+            return True
+        for idx, ch in enumerate(word[1:], 1):
             if perl:
-                if any(ch in body for ch in "eE"):
+                if ch in "eE":
                     return False
-            elif any(ch in body for ch in "cm"):
-                return False
-            elif body in ("W", "X"):
-                k += 1  # python's -W/-X take a separate value operand
-            continue
-        return False
+                if ch == "I":  # perl accepts `-Idir` and `-I dir`
+                    k += 1 if idx == len(word) - 1 else 0
+                    break
+                if ch in PERL_REST:
+                    break
+                if ch not in PERL_PLAIN:
+                    return True
+            else:
+                if ch in "cm":
+                    return False
+                if ch in PY_VALUE:
+                    k += 1 if idx == len(word) - 1 else 0
+                    break
+                if ch not in PY_PLAIN:
+                    return True
     return True
 
 

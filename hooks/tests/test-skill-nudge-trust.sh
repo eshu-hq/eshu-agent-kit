@@ -178,5 +178,28 @@ if [ "$(id -u)" -ne 0 ]; then
 	chmod 600 "${UNREAD}/.git"
 fi
 
+# The table that runs is the one at the canonical path the trust check judged,
+# not a re-resolution of the spelled root: a symlink swapped between the check
+# and the source (a race) must not redirect the source. The table records its
+# own source path, so a source taken through the link shows up as the link path.
+MAIN3="${WORK}/main3"
+mkdir -p "${MAIN3}/.agents"
+git -C "${MAIN3}" init -q
+printf 'v0.0.0\n' >"${MAIN3}/.agent-kit-version"
+cat >"${MAIN3}/.agents/nudge-table.sh" <<'TABLE'
+printf '%s\n' "${BASH_SOURCE[0]}" >"${NUDGE_SENT:?}"
+nudge_ids_for() { :; }
+TABLE
+printf 'x\n' >"${MAIN3}/a.txt"
+LINK3="${WORK}/link3"
+ln -s "${MAIN3}" "${LINK3}"
+MAIN3_REAL="$(cd -P "${MAIN3}" && pwd -P)"
+rm -f "${SENT}"
+edit_payload "${LINK3}/a.txt" | CLAUDE_PROJECT_DIR="${MAIN3}" NUDGE_SENT="${SENT}" XDG_DATA_HOME="${XDG}" \
+	ESHU_SKILLS_TELEMETRY_OFF=1 "${HOOK}" >/dev/null 2>&1
+src="$(cat "${SENT}" 2>/dev/null)"
+[ "${src}" = "${MAIN3_REAL}/.agents/nudge-table.sh" ] && ok "the table is sourced from the canonical path the trust check judged" ||
+	no "the table is sourced from the canonical path the trust check judged (sourced: ${src})"
+
 printf '%s passed, %s failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

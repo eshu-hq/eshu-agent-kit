@@ -252,6 +252,73 @@ expect 2 "RED uvx python -c write is refused" "${REPO}" "uvx python -c \"open('$
 expect 2 "RED uv tool run python -c write is refused" "${REPO}" "uv tool run python -c \"open('${GO}','w')\""
 expect 2 "RED uvx --from pkg python -c write is refused" "${REPO}" "uvx --from requests python -c \"open('${GO}','w')\""
 
+# Fail closed (#170): piped or heredoc text is read as data only when a
+# left-to-right parse positively finds -c/-m (python), -e/-E (perl) or a real
+# script operand. An option value that merely contains those letters, an
+# operand that names stdin, and an unknown long option all still scan stdin.
+PYW="open('${GO}','w').write('x')"
+PLW="open(F, '>${GO}')"
+scan_row() { # <interpreter and args> <code>: piped and heredoc forms both refused
+	local invoke="$1" code="$2"
+	[ "$(targets_of "echo \"${code}\" | ${invoke}")" = "${GO}" ] &&
+		ok "helper: piped into '${invoke}' is scanned" || no "helper: piped into '${invoke}' is scanned"
+	[ "$(targets_of "${invoke} <<EOF
+${code}
+EOF")" = "${GO}" ] &&
+		ok "helper: heredoc into '${invoke}' is scanned" || no "helper: heredoc into '${invoke}' is scanned"
+}
+for inv in "python3 -Wonce" "python3 -Ximporttime" "python3 -uW ignore" "python3 -W ignore -" "python3 -X dev -" \
+	"python3 /dev/stdin" "python3 /dev/fd/0" "python3 /proc/self/fd/0" "python3 -- -" "python3 -- /dev/stdin" \
+	"python3 --check-hash-based-pycs always -" "python3 --check-hash-based-pycs always" "python3 --not-an-option" \
+	"python3 -I -" "python3 -Q" "python3 --not-an-option scripts/count.py" "python3 --check-hash-based-pycs"; do
+	scan_row "${inv}" "${PYW}"
+done
+for inv in "perl -MFile::Temp" "perl -Ilib/Perl -" "perl -I lib -" "perl /dev/stdin" "perl -- -" "perl -l -0777" "perl -pi" "perl -Z"; do
+	scan_row "${inv}" "${PLW}"
+done
+expect 2 "RED perl -MFile::Temp heredoc is refused" "${REPO}" "perl -MFile::Temp <<EOF
+open(F, '>${GO}')
+EOF"
+expect 2 "RED perl -Ilib/Perl - pipe is refused" "${REPO}" "echo \"open(F, '>${GO}')\" | perl -Ilib/Perl -"
+expect 2 "RED python3 -Wonce pipe is refused" "${REPO}" "echo \"${PYW}\" | python3 -Wonce"
+expect 2 "RED python3 -Ximporttime heredoc is refused" "${REPO}" "python3 -Ximporttime <<EOF
+${PYW}
+EOF"
+expect 2 "RED python3 -uW ignore pipe is refused" "${REPO}" "echo \"${PYW}\" | python3 -uW ignore"
+expect 2 "RED python3 /dev/stdin pipe is refused" "${REPO}" "echo \"${PYW}\" | python3 /dev/stdin"
+expect 2 "RED python3 /dev/stdin heredoc is refused" "${REPO}" "python3 /dev/stdin <<EOF
+${PYW}
+EOF"
+expect 2 "RED python3 /dev/fd/0 heredoc is refused" "${REPO}" "python3 /dev/fd/0 <<EOF
+${PYW}
+EOF"
+expect 2 "RED perl /dev/stdin pipe is refused" "${REPO}" "echo \"open(F, '>${GO}')\" | perl /dev/stdin"
+expect 2 "RED python3 -- - heredoc is refused" "${REPO}" "python3 -- - <<EOF
+${PYW}
+EOF"
+expect 2 "RED python3 --check-hash-based-pycs always - pipe is refused" "${REPO}" "echo \"${PYW}\" | python3 --check-hash-based-pycs always -"
+# Data forms stay clean: a switch or operand that proves stdin is not the program.
+for inv in "python3 -m json.tool" "python3 -c 'import sys; print(sys.stdin.read())'" "python3 -uc 'print(1)'" \
+	"python3 -I -c 'print(1)'" "python3 -Wonce -m json.tool" "python3 -W ignore scripts/count.py" \
+	"python3 -- scripts/count.py" "python3 scripts/count.py" "perl scripts/count.pl" "perl -I lib scripts/count.pl" \
+	"perl -MFile::Temp scripts/count.pl" "perl -pe 's/a/b/'" "perl -Mstrict -e 'print 1'" "perl -ne 'print'" "perl -- scripts/count.pl"; do
+	expect_no_targets "stdin is data for '${inv}'" "echo \"${PYW}; open(F, '>${GO}')\" | ${inv}"
+done
+expect_no_targets "a reset after ; drops the upstream echo" "echo \"${PYW}\" | true; python3"
+expect_no_targets "a reset after && drops the upstream echo" "echo \"${PYW}\" | true && python3"
+
+# uvx / uv tool run: skip options of any shape to the first python or perl word.
+for inv in "uvx -w X python" "uvx --index X python3" "uvx --index-url X python" "uvx --constraints X python" \
+	"uvx python@3.12" "uvx --from x python" "uv tool run --from x python" "uv tool run -w X python" \
+	"uv tool run --index-url X python3.12" "uvx --from pkg --with a python3 -u"; do
+	[ "$(targets_of "${inv} -c \"${PYW}\"")" = "${GO}" ] &&
+		ok "helper: '${inv} -c' write is seen" || no "helper: '${inv} -c' write is seen"
+done
+[ "$(targets_of "uvx --from pkg perl -e \"${PLW}\"")" = "${GO}" ] &&
+	ok "helper: uvx perl -e write is seen" || no "helper: uvx perl -e write is seen"
+expect_no_targets "uvx of a non-interpreter tool is not a write" "uvx ruff check ."
+expect 2 "RED uvx python@3.12 -c write is refused" "${REPO}" "uvx python@3.12 -c \"${PYW}\""
+
 # Pathological inputs must finish fast: a backtracking pattern once let
 # `open(f, '>` plus a long run of spaces stall every Bash call (N=2000 took 7 s).
 python3 - "${HELPER}" <<'PY' && ok "helper: pathological long inputs finish in under 1 s each" || no "helper: pathological long inputs finish in under 1 s each"

@@ -233,13 +233,15 @@ nudge_canon_dir() {
 	(cd -P "$1" 2>/dev/null && pwd -P)
 }
 
-# nudge_root_trusted <kit-root> -- succeeds when the root is the trusted project
+# nudge_root_trusted <kit-root> -- sets the caller's `canon` (declared local
+# there, so this function leaves it unlocal on purpose) to the canonical path it
+# judged, and succeeds when the root is the trusted project
 # root, or a linked git worktree of it. A worktree is accepted only when its
 # `.git` file names an entry under <trusted>/.git/worktrees/ AND that entry's
 # `gitdir` back-link names this root's `.git`, so a foreign clone cannot claim
 # the relationship by writing a pointer file.
 nudge_root_trusted() {
-	local root="$1" canon gd line back
+	local root="$1" gd line back
 	[ -n "$TRUSTED_ROOT" ] || return 1
 	if [ -z "$TRUSTED_CANON" ]; then
 		TRUSTED_CANON="$(nudge_canon_dir "$TRUSTED_ROOT")" || TRUSTED_CANON=""
@@ -285,7 +287,9 @@ nudge_check_path() {
 	local table=""
 	if [ -z "${KIT_GLOBAL_HOOK:-}" ] && [ -f "$root/.agents/nudge-table.sh" ]; then
 		if nudge_root_trusted "$root"; then
-			table="$root/.agents/nudge-table.sh"
+			# Source the path that was judged, never a fresh resolution of $root: a
+			# symlink swapped after the check must not redirect what runs.
+			table="$canon/.agents/nudge-table.sh"
 		elif [ -z "$UNTRUSTED_LOGGED" ]; then
 			# Never silent: a table that exists but is skipped means the builtin
 			# table decides, which can differ from the project's own.

@@ -55,9 +55,13 @@ file when it uses:
   or, when stdin is the program (a bare `python3` / `perl`, or `python3 -` /
   `perl -`), from a heredoc or a literal `echo` / `printf` piped in
   (`echo "open('x.go','w')" | python3`, also with the command on the next line).
-  Piped or heredoc text given to `python3 -m MOD`, `python3 -c` or a script operand is
-  data, not code, and is not read. `uv run`, `uv tool run`, `uvx`, `poetry run` and
-  `pipx run` are looked through to the interpreter. An `rg` pattern or a `gh`
+  Piped or heredoc text is read as data only when the command positively shows it:
+  `-c`/`-m` (python), `-e`/`-E` (perl) or a script operand other than `-`,
+  `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0`. Option values (`-Wonce`,
+  `-MFile::Temp`, `-Ilib/Perl`) are not read as switches, and an option the hook does
+  not recognize leaves stdin scanned. `uv run`, `poetry run` and `pipx run` are looked
+  through to the interpreter; `uvx` and `uv tool run` skip to the first `python` /
+  `perl` word, whatever options come first. An `rg` pattern or a `gh`
   comment that quotes `open('x.go', 'w')` is text, not a write.
 
 Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), following
@@ -85,7 +89,8 @@ entry under `<trusted>/.git/worktrees/` whose `gitdir` back-link names that work
 so a foreign clone cannot claim the relationship by writing a pointer file. The
 relationship runs one way. A session rooted in a linked worktree trusts only that
 worktree's table: the main checkout and sibling worktrees fall back to the builtin
-table and log `nudge-table-untrusted`. A path
+table and log `nudge-table-untrusted`. The table that runs is the one at the canonical
+path the check judged, not a second resolution of the spelled root. A path
 under any other kit root is checked against the builtin table alone, and that root's
 table never runs; when such a table exists and is skipped, the hook appends a
 `nudge-table-untrusted` telemetry event instead of failing silently. Global installs
