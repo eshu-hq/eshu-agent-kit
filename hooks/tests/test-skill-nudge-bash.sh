@@ -404,10 +404,12 @@ n="$(python_starts "$(mk_described "echo hi > ${REPO}/notes.txt" "write a note")
 n="$(python_starts "$(SID_ARG=s FP_ARG="${GO}" python3 -c 'import json,os; print(json.dumps({"session_id":os.environ["SID_ARG"],"tool_name":"Edit","tool_input":{"file_path":os.environ["FP_ARG"]}}))')")"
 [ "${n}" = 1 ] && ok "an Edit costs exactly one python start" || no "an Edit costs exactly one python start (${n})"
 
-# The screen promises a superset of the writes the helper reads. For one command
-# per write form the helper documents today, check that the helper reports a
-# target and that the hook then started it; a read-only command gets neither.
-# The list is written by hand: a write form added to the helper needs a row here.
+# The screen promises a superset of the writes the helper reads. The rows below
+# follow the "Recognized writes" list in bash-write-targets.py's docstring, one
+# command per listed form, plus a quote-split and a continuation-split spelling.
+# For each, the helper must report a target and the hook must start it; a
+# read-only command gets neither. The rows are written by hand: a form added to
+# that list needs a row here.
 superset_row() { # <command>
 	local out label="${1//${NL}/<newline>}"
 	out="$(targets_of "$1")"
@@ -415,9 +417,20 @@ superset_row() { # <command>
 	if [ -n "${out}" ] && [ "${n}" -ge 1 ]; then ok "screen covers helper write: ${label}"; else no "screen covers helper write: ${label} (targets=${out:-none}, starts=${n})"; fi
 }
 cleanup_markers
-for c in "echo x > pkg/x.go" "echo x >> pkg/x.go" "echo x | tee pkg/x.go" "sed -i s/a/b/ pkg/x.go" \
-	"perl -pi -e s/a/b/ pkg/x.go" "cp a.txt pkg/x.go" "mv a.txt pkg/x.go" \
-	"python3 -c 'open(\"pkg/x.go\", \"w\")'" "python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").write_text(\"x\")'" \
+for c in "echo x > pkg/x.go" "echo x >> pkg/x.go" "echo x >| pkg/x.go" "echo x &> pkg/x.go" \
+	"echo x &>> pkg/x.go" "echo x 2> pkg/x.go" "echo x | tee pkg/x.go" "echo x | tee -a pkg/x.go" \
+	"sed -i s/a/b/ pkg/x.go" "sed --in-place s/a/b/ pkg/x.go" "sed -i.bak s/a/b/ pkg/x.go" \
+	"sed -i '' s/a/b/ pkg/x.go" "perl -i -pe s/a/b/ pkg/x.go" \
+	"perl -pi -e s/a/b/ pkg/x.go" "cp a.txt pkg/x.go" "mv a.txt pkg/x.go" "cp -t pkg a.go" "cp a.go pkg" \
+	"python3 -c 'open(\"pkg/x.go\", \"w\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").write_text(\"x\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").write_bytes(b\"x\")'" \
+	"python3 -c 'from pathlib import Path; Path(\"pkg/x.go\").open(\"w\")'" \
+	"python3 -c 'p = \"pkg/x.go\"; open(p, \"a\")'" \
+	"python3 -c 'from pathlib import Path; p = Path(\"pkg/x.go\"); p.write_text(\"x\")'" \
+	"python3 <<'EOF'${NL}open(\"pkg/x.go\", \"w\")${NL}EOF" \
+	"echo 'open(\"pkg/x.go\", \"w\")' | python3" \
+	"perl -e 'open(F, \">\", \"pkg/x.go\")'" "perl -e 'open(F, \">pkg/x.go\")'" \
 	"echo x | t'e'e pkg/x.go" "s\\${NL}ed -i s/a/b/ pkg/x.go"; do
 	superset_row "${c}"
 done

@@ -87,7 +87,9 @@ same `/tmp/claude-skill-override-<session>` escape hatch applies.
 
 If the helper itself fails (a partial install, a bug), the hook still exits 0 so a
 broken gate never blocks work, but it appends a `nudge-helper-error` telemetry event.
-The Bash screen is pure bash: a command with no write-like text never starts Python.
+The Bash screen is pure bash: a command with no write-like text and no JSON `\u`
+escape never starts Python. A payload holding a `\u` escape goes to the helper,
+which decodes it.
 
 **Trust note.** A command or an Edit can name a path in any directory, so
 `skill-nudge.sh` sources a repo's `.agents/nudge-table.sh` only for the trusted project
