@@ -3,7 +3,8 @@
 #
 # hooks/lib/command-deny.awk - command-word scanner for hooks/command-deny.sh.
 #
-# Usage: awk -v is_subagent=0|1 -f command-deny.awk   (shell command on stdin)
+# Usage: awk -v is_subagent=0|1 -f command-deny.awk -f command-deny-rules.awk
+#        (shell command on stdin; the git and gh rules live in the second file)
 #
 # Prints ONE hint line when the command runs a denied command, else nothing.
 # Always exits 0; the caller turns a hint into exit 2.
@@ -16,6 +17,10 @@
 # reserved words (if/then/do/!/{ ...), and wrappers (sudo/xargs/command/exec...)
 # with their flags. Words inside quotes, filenames, and arguments never match,
 # so `rg find`, `git grep foo`, `echo grep`, and `cat find.txt` pass.
+#
+# `case WORD in` opens a case: its pattern lists (up to each closing `)`) are
+# operand text, not commands, so `case $x in find|grep)` passes; the arm bodies
+# after the `)` are scanned as usual, and `esac` closes the case.
 #
 # `sh -c STRING` and `eval STRING` queue STRING for a second scan. Fail-open
 # everywhere: anything the scanner cannot classify is allowed.
@@ -40,6 +45,7 @@ BEGIN {
 	ALLOWSEG = 0
 	nq = 0
 	qi = 0
+	PT = 0 # 1 while the `)` that ends a case pattern list is being handled
 }
 
 {
@@ -82,6 +88,28 @@ function init_level(kind)
 	BUF[D] = ""
 	INW[D] = 0
 	NW[D] = 0
+	CD[D] = 0
+}
+
+# True when the innermost open case at level d is reading pattern lists. CD is
+# the case nesting depth per level; CST[level, depth] is "P" (pattern list: its
+# words are operand text) or "B" (arm body: commands, scanned as usual).
+function in_pat(d)
+{
+	return CD[d] > 0 && CST[d, CD[d]] == "P"
+}
+
+# `case WORD in` opens a case (WORD may follow a reserved word like `then`);
+# `esac` straight after `in` closes an empty one.
+function case_word(   n)
+{
+	n = NW[D]
+	if (W[D, n] == "in" && n >= 3 && W[D, n - 2] == "case" && (n == 3 || (W[D, n - 3] in RESERVED))) {
+		CD[D]++
+		CST[D, CD[D]] = "P"
+	} else if (W[D, n] == "esac" && n >= 2 && W[D, n - 1] == "in" && in_pat(D)) {
+		CD[D]--
+	}
 }
 
 function add(ch)
@@ -97,6 +125,7 @@ function endword()
 		W[D, NW[D]] = BUF[D]
 		BUF[D] = ""
 		INW[D] = 0
+		case_word()
 	}
 }
 
@@ -278,14 +307,33 @@ function scan(s,   c, nx, d)
 			INW[D] = 0
 			NW[D] = 0
 			I += 2
+		} else if (c == "(" && in_pat(D) && (!INW[D] || index("?*+@!", C[I - 1]))) {
+			# Inside a case pattern list a leading `(` or an extglob
+			# `@(a|b)` belongs to the pattern, not to a subshell.
+			if (INW[D]) I = skip_arith(I)
+			else I++
 		} else if (c == "(") {
 			endseg()
 			push("sub", 0)
 			I++
 		} else if (c == ")") {
-			endseg()
-			if (D > 1 && KIND[D] != "bt") pop()
+			if (in_pat(D)) {
+				# The `)` that ends a case pattern list: arm body follows.
+				PT = 1
+				endseg()
+				PT = 0
+				CST[D, CD[D]] = "B"
+			} else {
+				endseg()
+				if (D > 1 && KIND[D] != "bt") pop()
+			}
 			I++
+		} else if (c == ";" && (nx == ";" || nx == "&")) {
+			# `;;`, `;;&`, `;&` end a case arm: the next words are patterns.
+			endseg()
+			if (CD[D] > 0 && CST[D, CD[D]] == "B") CST[D, CD[D]] = "P"
+			I += 2
+			if (nx == ";" && I <= N && C[I] == "&") I++
 		} else if (c == "|" || c == ";") {
 			endseg()
 			I++
@@ -322,6 +370,17 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 {
 	n = NW[d]
 	if (n == 0 || denied) return
+	if (CD[d] > 0) {
+		# Pattern-list words are operand text; `esac` closes the case.
+		if (in_pat(d)) {
+			if (n == 1 && W[d, 1] == "esac" && !PT) CD[d]--
+			return
+		}
+		if (W[d, 1] == "esac") {
+			CD[d]--
+			return
+		}
+	}
 	ALLOWSEG = 0
 	k = 1
 	while (k <= n) {
@@ -381,114 +440,5 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 		cmd = ""
 		for (j = k + 1; j <= n; j++) cmd = cmd " " W[d, j]
 		enqueue(cmd)
-	}
-}
-
-function gitrules(d, k, n,   j, sc, m, w, skip, len, q, ch)
-{
-	j = k + 1
-	while (j <= n && substr(W[d, j], 1, 1) == "-") {
-		w = W[d, j]
-		j++
-		if (w in GITVAL) j++
-	}
-	sc = (j <= n) ? W[d, j] : ""
-	if (sc == "stash") {
-		hit("git stash is blocked here; use git diff or a throwaway worktree (all worktrees share one stash stack).")
-		return
-	}
-	skip = 0
-	for (m = j + 1; m <= n; m++) {
-		w = W[d, m]
-		if (skip) {
-			skip = 0 # the value of -m/-F/...: never a flag
-			continue
-		}
-		if (w == "--no-verify") {
-			hit("--no-verify is blocked here; fix the failing hook instead of skipping it.")
-			return
-		}
-		if (sc != "commit") continue
-		if (w in COMMITVAL) {
-			skip = 1
-			continue
-		}
-		# Short cluster: `n` before the first value-taking letter is -n
-		# (--no-verify); after it the rest of the word is that flag's value
-		# (-mdone, -uno, -unormal).
-		if (w ~ /^-[a-zA-Z]+$/) {
-			len = length(w)
-			for (q = 2; q <= len; q++) {
-				ch = substr(w, q, 1)
-				if (ch == "n") {
-					hit("--no-verify is blocked here; fix the failing hook instead of skipping it.")
-					return
-				}
-				if (index("mFCctuS", ch)) {
-					if (q == len && ch != "u" && ch != "S") skip = 1
-					break
-				}
-			}
-		}
-	}
-}
-
-function ghrules(d, k, n,   j, w, lw, p1, p2, val, rr, method, write, input, cop)
-{
-	p1 = ""
-	p2 = ""
-	for (j = k + 1; j <= n; j++) {
-		w = W[d, j]
-		if (substr(w, 1, 1) == "-") {
-			if (w == "-R" || w == "--repo" || w == "--hostname") j++
-			continue
-		}
-		if (p1 == "") p1 = w
-		else {
-			p2 = w
-			break
-		}
-	}
-	if (p1 == "pr" && (p2 == "edit" || p2 == "create")) {
-		for (j = k + 1; j <= n; j++) {
-			lw = tolower(W[d, j])
-			val = ""
-			if (lw == "--add-reviewer" || lw == "--reviewer" || lw == "-r") {
-				if (j < n) val = tolower(W[d, j + 1])
-			} else if (lw ~ /^--(add-)?reviewer=/ || lw ~ /^-r=/) {
-				val = lw
-			}
-			if (index(val, "copilot")) {
-				hit("Copilot review requests are blocked here; request human or named reviewers only.")
-				return
-			}
-		}
-	} else if (p1 == "api") {
-		rr = 0
-		method = ""
-		write = 0
-		input = 0
-		cop = 0
-		for (j = k + 1; j <= n; j++) {
-			lw = tolower(W[d, j])
-			if (index(lw, "requested_reviewers")) rr = 1
-			if (index(lw, "copilot")) cop = 1
-			if ((lw == "-x" || lw == "--method") && j < n) method = toupper(W[d, j + 1])
-			else if (lw ~ /^--method=/) method = toupper(substr(lw, 10))
-			else if (lw ~ /^-x[a-z]+$/) method = toupper(substr(lw, 3))
-			if (lw == "-f" || lw == "--field" || lw == "--raw-field" || lw ~ /^--(raw-)?field=/ || lw ~ /^-f./) write = 1
-			if (lw == "--input" || lw ~ /^--input=/) {
-				write = 1
-				input = 1
-			}
-		}
-		# gh sends GET unless a body flag is present; an explicit -X wins.
-		if (method == "") method = write ? "POST" : "GET"
-		# Copilot must appear in this gh command's own words; the payload of
-		# `--input` is invisible here, so only then is the whole command read.
-		if (input && index(LOWALL, "copilot")) cop = 1
-		if (rr && cop && method != "GET" && method != "DELETE") {
-			hit("Copilot review requests are blocked here (requested_reviewers API); request human or named reviewers only.")
-		}
 	}
 }

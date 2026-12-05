@@ -15,7 +15,8 @@
 # after | || && ; ( $( ` and after env assignments / sudo / xargs / command /
 # exec). Words inside quotes, filenames, and arguments never match, so
 # `rg find`, `git grep foo`, `echo grep`, and `cat find.txt` pass. The scan
-# lives in lib/command-deny.awk.
+# lives in lib/command-deny.awk; its git and gh rules in
+# lib/command-deny-rules.awk.
 #
 # Scope: Eshu-family repos only (an `.agent-kit-version` ancestor, a kit
 # checkout, or an eshu-hq origin remote), keyed off payload `cwd`. Everywhere
@@ -42,8 +43,10 @@ case "${payload}" in
 *) exit 0 ;;
 esac
 
-AWK_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/lib/command-deny.awk"
-[ -f "${AWK_SCRIPT}" ] || exit 0
+AWK_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
+AWK_SCRIPT="${AWK_DIR}/command-deny.awk"
+AWK_RULES="${AWK_DIR}/command-deny-rules.awk"
+[ -f "${AWK_SCRIPT}" ] && [ -f "${AWK_RULES}" ] || exit 0
 
 # Line 1: 1 when the call comes from a subagent (agent_id present), else 0.
 # Line 2: cwd. Remaining lines: the command.
@@ -89,7 +92,7 @@ in_scope() {
 }
 in_scope "${cwd}" || exit 0
 
-hint="$(printf '%s' "${cmd}" | awk -v is_subagent="${is_subagent}" -f "${AWK_SCRIPT}" 2>/dev/null)" || exit 0
+hint="$(printf '%s' "${cmd}" | awk -v is_subagent="${is_subagent}" -f "${AWK_SCRIPT}" -f "${AWK_RULES}" 2>/dev/null)" || exit 0
 [ -n "${hint}" ] || exit 0
 
 printf 'command-deny: %s One-off override: prefix each command with CLAUDE_HOOK_ALLOW=1.\n' "${hint}" >&2

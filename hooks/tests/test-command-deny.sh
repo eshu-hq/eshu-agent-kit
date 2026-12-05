@@ -228,6 +228,53 @@ unbalanced " quote and grep at line start
 EOF
 ls'
 
+# --- case patterns are operand text; arm bodies still run -----------------
+allow 'case "$x" in find|grep) echo hit;; esac'
+allow 'case $x in grep) echo hit;; esac'
+allow 'case $x in
+  grep)
+    echo hit
+    ;;
+  find|git)
+    echo hit
+    ;;
+esac'
+allow 'case $x in
+  a|
+  grep) echo hit ;;
+esac'
+allow 'case $x in (grep) echo hit;; esac'
+allow 'case $x in a) echo ok;; (find) echo hit;; esac'
+allow 'case $x in @(a|grep)) echo hit;; esac'
+allow 'y=$(case $x in grep) echo a;; esac)'
+allow 'case $x in a) case $y in grep) echo hit;; esac;; esac'
+allow 'echo case grep'
+allow 'echo case $x in'
+allow 'case $x in esac; echo ok'
+deny 'case $x in a) grep foo f;; esac'
+deny 'case $x in (a) grep foo f;; esac'
+deny 'case $x in grep) echo ok;; a) grep foo f;; esac'
+deny 'case $x in
+  grep)
+    echo ok
+    ;;
+  a)
+    find . -name x
+    ;;
+esac'
+deny 'case $x in a) grep foo f
+esac'
+deny 'case $x in a) git stash;; esac'
+deny 'case $x in a) true;; esac; grep foo f'
+deny 'case $x in a) true;; esac
+find . -name x'
+deny 'case $x in a) case $y in b) grep z f;; esac;; esac'
+deny 'case $x in esac; grep foo f'
+deny 'case $x in a) echo $(case $y in grep) true;; esac);; esac; grep foo f'
+deny 'if case $x in a) true;; esac; then grep x f; fi'
+deny 'for case in a b; do grep x f; done'
+deny 'case $x in a) echo $(grep x f);; esac'
+
 # --- GREEN: overrides, scope, and fail-open -------------------------------
 allow 'CLAUDE_HOOK_ALLOW=1 grep foo file.txt'
 allow 'CLAUDE_HOOK_ALLOW=1 git stash pop'
@@ -307,6 +354,15 @@ import json, os
 print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "write_file", "cwd": os.environ["CD_CWD"],
     "tool_input": {"path": "a.txt", "content": "x"}}))' | bash "${MREPO}/.muse/hooks/worktree-edit-guard.sh" >/dev/null 2>&1
 [ $? -eq 2 ] && ok "RED muse edit wrapper resolves a relative path and denies" || no "RED muse edit wrapper resolves a relative path and denies"
+err="$(CD_CWD="${MREPO}" python3 -c '
+import json, os
+print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "write_file", "cwd": os.environ["CD_CWD"],
+    "tool_input": {"path": "a.txt", "content": "x"}}))' | bash "${MREPO}/.muse/hooks/worktree-edit-guard.sh" 2>&1 >/dev/null)"
+case "${err}" in
+*CLAUDE_HOOK_ALLOW*) no "RED muse edit wrapper message must not offer the env override (${err})" ;;
+*.agents/require-worktree*) ok "RED muse edit wrapper message names only the marker-prefix remedy" ;;
+*) no "RED muse edit wrapper message names only the marker-prefix remedy (${err})" ;;
+esac
 # Muse edits `tool_input.path`. A payload that also carries a differing
 # `file_path` must not let the guard judge one file while Muse writes another.
 muse_edit() { # path file_path -> payload on stdout; either may be empty

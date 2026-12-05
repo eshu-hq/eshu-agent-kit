@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Behavioural mirror for install.sh --hooks --global claude.
 #
-# Global Claude hooks merge the 8 shared entries into ~/.claude/settings.json
+# Global Claude hooks merge the 13 shared entries into ~/.claude/settings.json
 # with absolute commands into a kit-owned tree, one settings key per entry
 # (Claude has no managed_hooks_path). The settings writer is the dangerous
 # surface -- a malformed write bricks every claude command -- so refusal cases

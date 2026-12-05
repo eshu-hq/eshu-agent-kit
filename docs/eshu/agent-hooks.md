@@ -1,7 +1,7 @@
 # Agent Hooks
 
 Harness hooks that reach the failures CI structurally cannot. Detail for the
-hook files under `.claude/hooks/` and `.codex/hooks/`.
+hook files under `.claude/hooks/`, `.codex/hooks/`, `.muse/hooks/`, `.agy/hooks/`.
 
 Some of them block and the rest only speak. The tier column says which; check
 the exit code before assuming a hook stops anything.
@@ -12,12 +12,11 @@ where ambiguity can mutate state, and let CI enforce the rest.
 
 ## Layout
 
-Hooks are a real file per harness, not a shared file with symlinks. The skills
-under `.agents/skills/` use symlinks because their content is harness-neutral
-prose. Hook payloads are not: Claude Code delivers `tool_input.file_path`, while
-Codex's `apply_patch` shape varies by version and names several files at once.
-`.codex/hooks/eshu-doc-staleness.sh` handles that by ignoring the payload and
-rebuilding the whole snapshot, which only works for a hook that needs no path.
+Hooks are a real file per harness, not a shared file with symlinks. The skills under
+`.agents/skills/` use symlinks because their content is harness-neutral prose. Hook payloads
+are not: Claude Code delivers `tool_input.file_path`, while Codex's `apply_patch` shape varies
+by version and names several files at once. `.codex/hooks/eshu-doc-staleness.sh` handles that by
+ignoring the payload and rebuilding the whole snapshot, which only works for a hook needing no path.
 
 | Hook | Harness | Event | Tier | What it does |
 |---|---|---|---|---|
@@ -28,8 +27,7 @@ rebuilding the whole snapshot, which only works for a hook that needs no path.
 | `command-deny.sh` | Claude, Muse, agy | PreToolUse on Bash | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr` from a subagent session (Eshu-family repos only) |
 | `worktree-edit-guard.sh` | Claude, Muse, agy | PreToolUse on edits | **blocking** | Refuses an edit in the main checkout of a repo that opted in with `.agents/require-worktree` |
 | `on-compact.sh` | Claude | SessionStart, compact or resume | advisory | Points a re-grounded session at `session-lifecycle` |
-| `goal-continue.sh` | Claude | Stop | **blocking** | Refuses to end the turn while this session's goal file (`.claude/active-goal.<session_id>`, else the shared `.claude/active-goal`) names unfinished work, and hands the goal back. |
-| `goal-continue.sh` | Codex | Stop | **blocking** | Applies the same active-goal rule; includes only an allowlisted capacity, policy, or error category. |
+| `goal-continue.sh` | Claude, Codex | Stop | **blocking** | Refuses to end the turn while this session's goal file (`.claude/active-goal.<session_id>`, else the shared `.claude/active-goal`) names unfinished work, and hands the goal back. On Codex the same rule applies; it includes only an allowlisted capacity, policy, or error category. |
 | `goal-refresh.sh` | Claude | UserPromptSubmit | side effect | Sets a goal from `/goal <text>`, and re-injects the active goal into context on every prompt so it cannot go stale. |
 | `issue-capture.sh` | Claude, Muse | PostToolUse on Bash | side effect | Records an issue filed during a goal in the goal's ledger; `goal-continue.sh` then refuses DONE while one is open. |
 

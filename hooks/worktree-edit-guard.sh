@@ -33,8 +33,10 @@
 # Fail-open contract: exits 0 for repos that did not opt in, outside a git
 # repo, on missing python3/git, on unparseable stdin, on a missing file path,
 # and when KIT_WORKTREE_GUARD_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set. Edit and
-# Write carry no command text, so the override is environment only. A
-# submodule is judged by its superproject: inside a linked worktree it passes.
+# Write carry no command text, so the override is environment only (the denial
+# message leaves that sentence out when KIT_HARNESS=muse, where the environment
+# is cleared). A submodule is judged by its superproject: inside a linked
+# worktree it passes.
 set -uo pipefail
 
 [ "${KIT_WORKTREE_GUARD_OFF:-0}" = "1" ] && exit 0
@@ -276,5 +278,9 @@ for mode in P L; do
 done
 [ "${denied}" -eq 1 ] || exit 0
 
-printf 'worktree-edit-guard: %s is in the main checkout of %s, which requires worktree-only edits. Create a worktree (git worktree add) and edit there. Scratch paths can be listed in .agents/require-worktree; one-off override: start the session with CLAUDE_HOOK_ALLOW=1 in its environment.\n' "${deny_rel}" "${deny_top}" >&2
+# Muse clears the hook environment, so an env override cannot reach the hook
+# there: name only the marker-prefix remedy for a Muse session.
+override="; one-off override: start the session with CLAUDE_HOOK_ALLOW=1 in its environment"
+[ "${KIT_HARNESS:-}" = "muse" ] && override=""
+printf 'worktree-edit-guard: %s is in the main checkout of %s, which requires worktree-only edits. Create a worktree (git worktree add) and edit there. Scratch paths can be listed in .agents/require-worktree%s.\n' "${deny_rel}" "${deny_top}" "${override}" >&2
 exit 2

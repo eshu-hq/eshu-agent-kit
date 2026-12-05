@@ -212,5 +212,27 @@ for junk in '' 'not json' '[]' '{"tool_input":{}}'; do
 	[ $? -eq 0 ] && [ -z "${out}" ] && ok "GREEN edit guard unparseable stdin '${junk}'" || no "GREEN edit guard unparseable stdin '${junk}'"
 done
 
+# Denial message: the env-var override is offered everywhere except Muse, which
+# clears the hook environment, so there only the marker-prefix remedy is named.
+msg_of() { # [env...] -> stderr of a denied edit
+	env "$@" bash "${EDIT_HOOK}" 2>&1 >/dev/null <<<"$(edit_payload "${MAIN}/src/a.txt" "${MAIN}")"
+}
+msg="$(msg_of A=1)"
+case "${msg}" in
+*CLAUDE_HOOK_ALLOW=1*".agents/require-worktree"* | *".agents/require-worktree"*CLAUDE_HOOK_ALLOW=1*) ok "RED message offers the env override and the marker prefix by default" ;;
+*) no "RED message offers the env override and the marker prefix by default (${msg})" ;;
+esac
+msg="$(msg_of KIT_HARNESS=muse)"
+case "${msg}" in
+*CLAUDE_HOOK_ALLOW*) no "RED muse message must not offer the env override (${msg})" ;;
+*".agents/require-worktree"*) ok "RED muse message names only the marker-prefix remedy" ;;
+*) no "RED muse message names only the marker-prefix remedy (${msg})" ;;
+esac
+msg="$(msg_of KIT_HARNESS=codex)"
+case "${msg}" in
+*CLAUDE_HOOK_ALLOW=1*) ok "RED non-muse harness still offers the env override" ;;
+*) no "RED non-muse harness still offers the env override (${msg})" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]
