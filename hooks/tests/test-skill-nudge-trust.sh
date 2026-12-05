@@ -175,7 +175,21 @@ if [ "$(id -u)" -ne 0 ]; then
 	errs="$(edit_payload "${UNREAD}/a.txt" | CLAUDE_PROJECT_DIR="${MAIN}" NUDGE_SENT="${SENT}" XDG_DATA_HOME="${XDG}" ESHU_SKILLS_TELEMETRY_OFF=0 "${HOOK}" 2>&1 >/dev/null)"
 	[ -z "${errs}" ] && [ ! -e "${SENT}" ] && ok "unreadable .git is untrusted and prints nothing to stderr" ||
 		no "unreadable .git is untrusted and prints nothing to stderr (stderr: ${errs})"
+	# The hook's shebang is /bin/bash, which on macOS is 3.2, where `local x`
+	# is set to "". Run it under PATH bash too: on bash 5 an unassigned local is
+	# unset and a failed read used to abort the hook under set -u (rc 1).
+	rc=0
+	errs="$(edit_payload "${UNREAD}/a.txt" | CLAUDE_PROJECT_DIR="${MAIN}" NUDGE_SENT="${SENT}" XDG_DATA_HOME="${XDG}" ESHU_SKILLS_TELEMETRY_OFF=0 bash "${HOOK}" 2>&1 >/dev/null)" || rc=$?
+	[ "${rc}" -eq 0 ] && [ -z "${errs}" ] && ok "unreadable .git under PATH bash exits 0 silently" ||
+		no "unreadable .git under PATH bash exits 0 silently (rc=${rc}, stderr: ${errs})"
 	chmod 600 "${UNREAD}/.git"
+	# The same for an unreadable worktree back-link (`gitdir` under .git/worktrees).
+	chmod 000 "${WTGIT}/gitdir"
+	rc=0
+	errs="$(edit_payload "${FORGED}/a.txt" | CLAUDE_PROJECT_DIR="${MAIN}" NUDGE_SENT="${SENT}" XDG_DATA_HOME="${XDG}" ESHU_SKILLS_TELEMETRY_OFF=0 bash "${HOOK}" 2>&1 >/dev/null)" || rc=$?
+	chmod 644 "${WTGIT}/gitdir"
+	[ "${rc}" -eq 0 ] && [ -z "${errs}" ] && [ ! -e "${SENT}" ] && ok "unreadable worktree back-link is untrusted and exits 0 silently" ||
+		no "unreadable worktree back-link is untrusted and exits 0 silently (rc=${rc}, stderr: ${errs})"
 fi
 
 # The table that runs is the one at the canonical path the trust check judged,

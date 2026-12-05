@@ -94,6 +94,19 @@ rm -f /tmp/claude-skill-loaded-cdx170-00001-*
 [ "$(nudge_rc shell '{"command":"echo hi > go/internal/queue/claim.go"}')" = 2 ] &&
 	ok "Codex shell redirect to a governed path is refused without the skill" ||
 	no "Codex shell redirect to a governed path is refused without the skill"
+# Codex's `shell` tool takes its command as an argv array.
+[ "$(nudge_rc shell '{"command":["bash","-lc","echo hi > go/internal/queue/claim.go"]}')" = 2 ] &&
+	ok "Codex shell argv-array write to a governed path is refused without the skill" ||
+	no "Codex shell argv-array write to a governed path is refused without the skill"
+[ "$(nudge_rc shell '{"command":["sed","-i","s/a/b/","go/internal/queue/claim.go"]}')" = 2 ] &&
+	ok "Codex shell argv-array sed -i on a governed path is refused" ||
+	no "Codex shell argv-array sed -i on a governed path is refused"
+[ "$(nudge_rc shell '{"command":["bash","-lc","cat go/internal/queue/claim.go"]}')" = 0 ] &&
+	ok "Codex shell argv-array read-only command is allowed" ||
+	no "Codex shell argv-array read-only command is allowed"
+[ "$(nudge_rc shell '{"command":["echo","a > go/internal/queue/claim.go"]}')" = 0 ] &&
+	ok "Codex shell argv-array: a '>' inside one argument is text, not a redirect" ||
+	no "Codex shell argv-array: a '>' inside one argument is text, not a redirect"
 [ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ claim.go","workdir":"'"${repo}"'/go/internal/queue"}')" = 2 ] &&
 	ok "Codex relative write resolves against workdir (governed subdir is refused)" ||
 	no "Codex relative write resolves against workdir (governed subdir is refused)"

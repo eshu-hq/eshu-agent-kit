@@ -108,7 +108,8 @@ table never runs; when such a table exists and is skipped, the hook appends a
 
 Coverage by harness: `hooks/hooks.json` registers the `Bash` entry for Claude Code. The
 Codex adapter maps `exec`, `exec_command` and `shell` to `Bash` and forwards `workdir`
-(else `cwd`), so a Codex shell command is gated the same way. The Muse and agy
+(else `cwd`), so a Codex shell command is gated the same way. A `shell` call whose
+`command` is an argv array is quoted back into one shell string first. The Muse and agy
 registrations still route `skill-nudge.sh` through their edit tools only.
 
 **Repo-install gap.** `./install.sh --hooks --repo` symlinks the scripts into

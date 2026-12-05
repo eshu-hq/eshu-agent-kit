@@ -241,7 +241,7 @@ nudge_canon_dir() {
 # `gitdir` back-link names this root's `.git`, so a foreign clone cannot claim
 # the relationship by writing a pointer file.
 nudge_root_trusted() {
-	local root="$1" gd line back
+	local root="$1" gd line="" back=""
 	[ -n "$TRUSTED_ROOT" ] || return 1
 	if [ -z "$TRUSTED_CANON" ]; then
 		TRUSTED_CANON="$(nudge_canon_dir "$TRUSTED_ROOT")" || TRUSTED_CANON=""

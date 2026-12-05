@@ -16,7 +16,7 @@ payload="$(cat)"
 [ -n "${payload}" ] || exit 0
 
 normalized="$(CODEX_REPO_ROOT="${repo_root}" printf '%s' "${payload}" | CODEX_REPO_ROOT="${repo_root}" python3 -c '
-import json, os, re, sys
+import json, os, re, shlex, sys
 
 try:
     d = json.load(sys.stdin)
@@ -50,6 +50,12 @@ if fp:
     out_ti["file_path"] = fp
 if not out_ti.get("command") and isinstance(out_ti.get("cmd"), str):
     out_ti["command"] = out_ti["cmd"]
+# Codex `shell` passes argv as a list (["bash", "-lc", "..."]). Quote it back
+# into one shell string so a ">" inside one argument stays text and a
+# `bash -lc` script is unwrapped like any other.
+argv = out_ti.get("command")
+if isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv):
+    out_ti["command"] = shlex.join(argv)
 
 mapped_tool = {
     "apply_patch": "Edit",
