@@ -98,11 +98,26 @@ bash .agents/skills/code-review/scripts/review-context.sh --base origin/main --p
 bash .agents/skills/publish/scripts/check-shape.sh --pr <body-file>
 bash scripts/dev/select-gates.sh --base origin/main --tier pre-pr --explain
 
-# First-push promotion sequence after focused proof and clean preliminary review:
-ci-gates review-attest capture --verdict <verdict-file>
+# First-push promotion sequence after focused proof and clean preliminary review.
+# Save claims.md, packet.txt, and verdict.md in the review directory first.
+(cd go && go run ./cmd/ci-gates review-attest capture)
 make pre-push
-ci-gates review-attest verify
+(cd go && go run ./cmd/ci-gates review-attest verify)
 ```
+
+`capture` and `verify` need no flags. Each worktree keeps its review files in
+`$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/<branch>/`:
+`receipt.json`, `claims.md`, `packet.txt`, and `verdict.md`. Capture never writes
+the last three: they are the review's own bytes, and a missing one is an error
+that names its path. Without `--base`, capture stores the merge-base SHA, so the
+receipt stays valid when `main` moves; `verify` reads that base from the receipt.
+An explicit flag always wins.
+
+Eshu's pre-push hook (`ci-gates review-attest pre-push`) checks every agent push.
+It passes a push that carries a matching receipt, or one that it proves is a
+receipt-less lane from git: tier S, a rebase, or an owner push order. The lanes
+and what the hook refuses are in
+[rebase-waiver.md](references/rebase-waiver.md#what-the-pre-push-hook-passes-without-a-receipt).
 
 ## Rebase Waiver
 
@@ -114,7 +129,7 @@ requirements, and owner push order live in [references/rebase-waiver.md](referen
 | 1 | No clean prior verdict for the old head: none, `blocked`, or for another SHA or branch | Full review. Not a waiver case. |
 | 2 | An open finding, with or without conflicts | Full review, unless the [fixed-awaiting-push transfer](#fixed-awaiting-push-transfer-across-a-content-identical-rebase) holds: then transfer, no repeat semantic review. |
 | 3 | Rebase adds a commit (`>` in `git range-diff`), every other commit `=` or read conflict resolution | If the added commit meets [Small-change tier](#small-change-tier), take tier S. Otherwise scoped review + [scoped rebase verdict](references/verdict.md#scoped-rebase-verdict). |
-| 4a | Mechanical conflict, no open finding, every non-conflicted commit `=` | No review, verdict, `make pre-push`, or receipt. Run [4a checks](#row-4a-mechanical-conflict), post PR comment, push `--force-with-lease`. |
+| 4a | Mechanical conflict, no open finding, every non-conflicted commit `=` | No new review, verdict, or `make pre-push`; the pre-push hook proves the lane from the last receipt. Run [4a checks](#row-4a-mechanical-conflict), post PR comment, push `--force-with-lease`. |
 | 4b | Any other conflict, no open finding | Scoped re-review of resolutions + [scoped rebase verdict](references/verdict.md#scoped-rebase-verdict). |
 | 5 | No conflicts, no open finding, but a commit is not `=` in `git range-diff` or patch-id changed | Full review. |
 | 6 | No conflicts, no open finding, every commit `=`, patch-id equal | [Waiver note](references/verdict.md#waiver-note) (the only row that uses it). |
@@ -131,6 +146,8 @@ At most 10 choice lines in at most 2 non-code/test/Markdown/data files (never
 gate, hook, or non-test Go/SQL/Cypher; any [conflict recipe](references/conflict-recipes.md)
 is 4a at any size). Read the exact eligibility rules and required checks in
 [references/rebase-waiver.md](references/rebase-waiver.md#row-4a-mechanical-conflict).
+The pre-push hook replays each commit and refuses a resolution it cannot
+measure. The file-class and path lists are Eshu's `specs/review-lanes.v1.yaml`.
 
 ## Small-change tier
 
@@ -138,6 +155,9 @@ Tier S ships a small post-verdict commit (<=5 files, <=60 changed lines, <=20
 net-new Markdown lines, no gate/hook/agent-rule/production-code/assertion edits)
 with row 4a checks and a PR comment, no repeat review. Read all 6 cumulative
 criteria in [references/rebase-waiver.md](references/rebase-waiver.md#small-change-tier).
+The pre-push hook measures the caps and checks the file classes and paths from
+Eshu's `specs/review-lanes.v1.yaml`, since the last receipt; a push outside them
+is refused.
 
 ## Reporting
 

@@ -145,6 +145,25 @@ if [ -z "$TARGETS" ]; then
 	[ -n "${SID:-}" ] || SID="na"
 fi
 [ -z "${TARGETS:-}" ] && exit 0
+
+# Owner push-order tokens live under eshu-review/owner-orders/ and only the
+# owner's prompt hook may write there (docs/eshu/owner-order-tokens.md). A write
+# into it is refused outright, in any repo and before the skill check, so it
+# cannot be cleared by loading a skill. The path is lower-cased: macOS file
+# systems ignore case. Reading and listing never reach this check.
+while IFS= read -r target; do
+	[ -n "$target" ] || continue
+	low="$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')"
+	case "$low/" in
+	*/eshu-review/owner-orders/*)
+		printf 'BLOCKED (auto-hook): a write under eshu-review/owner-orders/ is refused. Owner push-order tokens come only from the owner'"'"'s own prompt; an agent may not write them. Ask the owner to type `push it`, or to push from their own terminal.\n' >&2
+		exit 2
+		;;
+	esac
+done <<TARGET_LIST
+$TARGETS
+TARGET_LIST
+
 # Match the arms against the repo-relative path, not the absolute checkout
 # path: a worktree directory whose name contains a domain word (e.g.
 # eshu-6694-cypher-edge) would otherwise trip the broad `*cypher*` arm for

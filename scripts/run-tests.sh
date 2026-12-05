@@ -56,6 +56,12 @@ suites=(
 	hooks/tests/test-goal-issues-defer-url.sh
 	hooks/tests/test-goal-targets.sh
 	hooks/tests/test-command-deny.sh
+	hooks/tests/test-command-deny-evasion.sh
+	hooks/tests/test-command-deny-prefilter.sh
+	hooks/tests/test-owner-order-grammar.sh
+	hooks/tests/test-owner-order-guards.sh
+	hooks/tests/test-owner-order-tokens.sh
+	hooks/tests/test-scheduled-prompt-guard.sh
 	hooks/tests/test-worktree-edit-guard.sh
 	hooks/tests/test-guard-live-gate.sh
 	hooks/tests/test-issue-shape-guard.sh

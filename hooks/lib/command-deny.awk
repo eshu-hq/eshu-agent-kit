@@ -3,8 +3,10 @@
 #
 # hooks/lib/command-deny.awk - command-word scanner for hooks/command-deny.sh.
 #
-# Usage: awk -v is_subagent=0|1 -f command-deny.awk -f command-deny-rules.awk
-#        (shell command on stdin; the git and gh rules live in the second file)
+# Usage: awk -v is_subagent=0|1 -f command-deny.awk -f command-deny-lex.awk
+#        -f command-deny-rules.awk -f command-deny-guards.awk -f command-deny-tags.awk
+#        (shell command on stdin; the heredoc and arithmetic helpers, the git
+#        and gh rules, and the owner-order guards live in the other files)
 #
 # Prints ONE hint line when the command runs a denied command, else nothing.
 # Always exits 0; the caller turns a hint into exit 2.
@@ -29,10 +31,10 @@ BEGIN {
 	RS = "\001" # whole stdin is one record unless the command holds \001
 	n = split("if then else elif do while until time ! { }", T, " ")
 	for (i = 1; i <= n; i++) RESERVED[T[i]] = 1
-	n = split("sudo doas xargs command exec env nohup nice timeout builtin", T, " ")
+	n = split("sudo doas xargs command exec env nohup setsid nice timeout builtin", T, " ")
 	for (i = 1; i <= n; i++) WRAP[T[i]] = 1
 	# Wrapper flags that take a separate value word (`xargs -n 1 grep`).
-	n = split("sudo:-u sudo:-g sudo:-h sudo:-p sudo:-C sudo:-r sudo:-t sudo:-U doas:-u doas:-C env:-u env:-C env:-S xargs:-n xargs:-I xargs:-P xargs:-L xargs:-s xargs:-d xargs:-E xargs:-a xargs:-J nice:-n timeout:-s timeout:-k", T, " ")
+	n = split("sudo:-u sudo:-g sudo:-h sudo:-p sudo:-C sudo:-r sudo:-t sudo:-U doas:-u doas:-C env:-u env:--unset env:-C env:-S xargs:-n xargs:-I xargs:-P xargs:-L xargs:-s xargs:-d xargs:-E xargs:-a xargs:-J nice:-n timeout:-s timeout:-k", T, " ")
 	for (i = 1; i <= n; i++) WVAL[T[i]] = 1
 	# git global options that take a separate value word.
 	n = split("-C -c --git-dir --work-tree --namespace --super-prefix --config-env", T, " ")
@@ -46,6 +48,8 @@ BEGIN {
 	nq = 0
 	qi = 0
 	PT = 0 # 1 while the `)` that ends a case pattern list is being handled
+	SOFTOFF = 0 # 1 while scanning text that a CLAUDE_HOOK_ALLOW=1 segment queued
+	if (in_scope == "") in_scope = 1
 }
 
 {
@@ -56,17 +60,30 @@ BEGIN {
 END {
 	while (qi < nq && !denied) {
 		qi++
+		SOFTOFF = QSOFT[qi]
 		scan(Q[qi])
 	}
+	if (!denied) finalrules()
 	if (denied) print HINT
 }
 
 function hit(msg)
 {
-	# A `CLAUDE_HOOK_ALLOW=1` assignment waives only the segment it prefixes.
-	if (!denied && !ALLOWSEG) {
+	# A `CLAUDE_HOOK_ALLOW=1` assignment waives only the segment it prefixes (and
+	# the text it queues). The soft rules are Eshu-family only.
+	if (!denied && !ALLOWSEG && !SOFTOFF && in_scope + 0) {
 		denied = 1
 		HINT = msg
+	}
+}
+
+# A guard that no waiver opens (rules in command-deny-guards.awk). The leading
+# `!` tells command-deny.sh to leave out the one-off override sentence.
+function hard(msg, scoped)
+{
+	if (!denied && (!scoped || in_scope + 0)) {
+		denied = 1
+		HINT = "!" msg
 	}
 }
 
@@ -78,7 +95,12 @@ function basename(w)
 
 function enqueue(str)
 {
-	if (nq < 12 && !ALLOWSEG) Q[++nq] = str
+	# Queued even under a waiver: the hard guards must see inside `sh -c`. The
+	# waiver follows the text through QSOFT, so soft rules stay waived there.
+	if (nq < 12) {
+		Q[++nq] = str
+		QSOFT[nq] = ALLOWSEG
+	}
 }
 
 function init_level(kind)
@@ -89,6 +111,10 @@ function init_level(kind)
 	INW[D] = 0
 	NW[D] = 0
 	CD[D] = 0
+	RDT[D] = 0
+	GPUSH[D] = 0
+	PIPEPUSH[D] = 0 # the and-or list being read holds a push (see on_amp)
+	LASTPIPE[D] = 0
 }
 
 # True when the innermost open case at level d is reading pattern lists. CD is
@@ -121,6 +147,9 @@ function add(ch)
 function endword()
 {
 	if (INW[D]) {
+		if (RDT[D]) note_redirect(BUF[D])
+		RDT[D] = 0
+		LASTPIPE[D] = 0
 		NW[D]++
 		W[D, NW[D]] = BUF[D]
 		BUF[D] = ""
@@ -129,11 +158,21 @@ function endword()
 	}
 }
 
-function endseg()
+function endseg(   bg)
 {
+	bg = ENDBG
+	ENDBG = 0
 	endword()
+	if (NW[D] == 1 && W[D, 1] == "}" && PUSHANY) PIPEPUSH[D] = 1 # `{ git push; } | cat &`
+	SEGBG = bg # 1 when a lone & ends this segment (see on_amp)
 	evalseg(D)
+	SEGBG = 0
+	if (bg && PIPEPUSH[D]) ROUTEPUSH = 1 # a lone & backgrounds the whole and-or list
+	# A redirect to a real file after a cd into owner-orders.
+	if (SEGRED && CDORD) hard(FORGE, 0)
+	SEGRED = 0
 	NW[D] = 0
+	RDT[D] = 0
 }
 
 # Enter a nested command context. A substitution leaves a marker in the outer
@@ -145,81 +184,19 @@ function push(kind, marker)
 	init_level(kind)
 }
 
-function pop()
+function pop(   gs)
 {
 	endseg()
-	if (D > 1) D--
-}
-
-# Consume heredoc bodies registered on the line that just ended.
-function skip_heredocs(   k, line, ch)
-{
-	for (k = 1; k <= npend; k++) {
-		while (I <= N) {
-			line = ""
-			while (I <= N && C[I] != "\n") {
-				line = line C[I]
-				I++
-			}
-			I++ # the newline (or one past the end)
-			if (PS[k]) sub(/^\t+/, "", line)
-			if (line == PD[k]) break
-		}
+	if (D > 1) {
+		LASTG = GPUSH[D] # did the group that just closed hold a push?
+		gs = GITSUBL[D]; GITSUBL[D] = 0
+		D--
+		if (LASTG) PIPEPUSH[D] = 1
+		if (gs) add("\004") # `$(git rev-parse --git-dir)`: the word names the git dir
 	}
-	npend = 0
 }
 
-# Read the heredoc delimiter word at I, dropping quotes and backslashes.
-function read_delim(   ch, out)
-{
-	while (I <= N && (C[I] == " " || C[I] == "\t")) I++
-	out = ""
-	while (I <= N) {
-		ch = C[I]
-		if (ch == " " || ch == "\t" || ch == "\n" || ch == ";" || ch == "|" || ch == "&" || ch == "(" || ch == ")" || ch == "<" || ch == ">") break
-		if (ch == "'") {
-			I++
-			while (I <= N && C[I] != "'") out = out C[I++]
-			I++
-		} else if (ch == "\"") {
-			I++
-			while (I <= N && C[I] != "\"") out = out C[I++]
-			I++
-		} else if (ch == "\\") {
-			I++
-			if (I <= N) out = out C[I++]
-		} else {
-			out = out ch
-			I++
-		}
-	}
-	return out
-}
-
-# Skip a $(( ... )) arithmetic expansion; return the index after it.
-function skip_arith(start,   depth, j)
-{
-	depth = 0
-	for (j = start; j <= N; j++) {
-		if (C[j] == "(") depth++
-		else if (C[j] == ")") {
-			depth--
-			if (depth == 0) return j + 1
-		}
-	}
-	return N + 1
-}
-
-# True when bash reads the `((` at start as an arithmetic command: the inner
-# `(` must close right before the outer one. `((grep x f) | rg y)`, `((a) )`
-# and `((echo a) | (grep b))` are nested subshells.
-function is_arith_cmd(start,   e)
-{
-	e = skip_arith(start)
-	return e - 2 > start && skip_arith(start + 1) == e - 1
-}
-
-function scan(s,   c, nx, d)
+function scan(s,   c, nx, d, held)
 {
 	N = split(s, C, "")
 	D = 1
@@ -258,7 +235,9 @@ function scan(s,   c, nx, d)
 			endword()
 			I++
 		} else if (c == "\n") {
+			held = LASTPIPE[D] && NW[D] == 0 && !INW[D] # `a |` or `a &&` at a line end: one list
 			endseg()
+			if (!held) PIPEPUSH[D] = 0
 			I++
 			if (npend) skip_heredocs()
 		} else if (c == "\\") {
@@ -336,12 +315,22 @@ function scan(s,   c, nx, d)
 			if (nx == ";" && I <= N && C[I] == "&") I++
 		} else if (c == "|" || c == ";") {
 			endseg()
+			# `|`, `||` and `|&` keep the push flag of the list; `;` ends it.
+			if (c == "|") LASTPIPE[D] = 1
+			else PIPEPUSH[D] = 0
 			I++
 		} else if (c == "&") {
 			if (nx == ">" || (I > 1 && (C[I - 1] == ">" || C[I - 1] == "<"))) {
 				endword()
 			} else {
-				endseg()
+				if (nx != "&" && (I == 1 || (C[I - 1] != "&" && C[I - 1] != "|"))) {
+					on_amp()
+					endseg()
+					PIPEPUSH[D] = 0 # a lone & backgrounds the whole and-or list, then ends it
+				} else {
+					endseg()
+					LASTPIPE[D] = 1 # `&&` and `|&` keep the push flag
+				}
 			}
 			I++
 		} else if (c == "<" && nx == "<" && I + 2 <= N && C[I + 2] == "<") {
@@ -356,6 +345,7 @@ function scan(s,   c, nx, d)
 			PD[++npend] = read_delim()
 		} else if (c == "<" || c == ">") {
 			endword()
+			if (c == ">") RDT[D] = 1 # the next word is a redirect target
 			I++
 		} else {
 			add(c)
@@ -382,11 +372,14 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 		}
 	}
 	ALLOWSEG = 0
+	DETACH = 0
+	LASTG = 0
 	k = 1
 	while (k <= n) {
 		w = W[d, k]
 		if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
 			if (w == "CLAUDE_HOOK_ALLOW=1") ALLOWSEG = 1
+			guard_assign(w)
 			k++
 			continue
 		}
@@ -402,15 +395,18 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 				k++
 				# `command -v grep` only looks the name up; it runs nothing.
 				if (b == "command" && f ~ /^-[a-zA-Z]*[vV]/) return
+				if (b == "env") envflag(f, (k <= n) ? W[d, k] : "")
 				if ((b ":" f) in WVAL) k++
 			}
 			if (b == "timeout") k++ # the duration word
+			if (b == "nohup" || b == "setsid") DETACH = 1
 			continue
 		}
 		break
 	}
 	if (k > n) return
 	base = basename(W[d, k])
+	guardrules(d, k, n, base)
 	if (base == "grep" || base == "egrep" || base == "fgrep") {
 		hit("grep is blocked here; use rg (ripgrep) for content search.")
 	} else if (base == "find") {
