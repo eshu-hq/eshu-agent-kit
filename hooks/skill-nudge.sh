@@ -62,6 +62,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 # the helper, which decodes the JSON.
 nudge_bash_screen() {
 	local rest piece trail cmd="" noise
+	local cont='\\\n'
 	[[ "$1" == *'\u'* ]] && return 0
 	[[ "$1" =~ \"command\"[[:space:]]*:[[:space:]]*\" ]] || return 1
 	rest="${1#*"${BASH_REMATCH[0]}"}"
@@ -82,7 +83,10 @@ nudge_bash_screen() {
 	done
 	# Shell quote removal joins t'e'e, s\ed and "m"v into one word, and the helper
 	# reads the joined word, so match on a copy with every quote and backslash
-	# gone. Dropping them can only add hits.
+	# gone. Dropping them can only add hits. A backslash-newline continuation
+	# joins a word too; in the raw JSON it reads as an escaped backslash and the
+	# \n escape, so the screen also reads a copy with those four characters gone.
+	cmd="${cmd} ${cmd//"$cont"/}"
 	cmd="${cmd//[\'\"\\]/}"
 	[[ "$cmd" == *">"* || "$cmd" == *tee* || "$cmd" == *sed* ||
 		"$cmd" == *perl* || "$cmd" == *cp* || "$cmd" == *mv* || "$cmd" == *open* ||

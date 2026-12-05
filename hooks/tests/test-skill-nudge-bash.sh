@@ -63,6 +63,7 @@ PY
 }
 
 LAST_ERR=""
+NL="$(printf '\nx')"; NL="${NL%x}"
 run_hook() { # <stdin-text> -> sets LAST_RC, LAST_ERR
 	LAST_RC=0
 	LAST_ERR="$(printf '%s' "$1" | "${HOOK}" 2>&1 >/dev/null)" || LAST_RC=$?
@@ -220,6 +221,13 @@ expect 2 "RED quote-split perl -pi" "${REPO}" "p'erl' -pi -e s/a/b/ pkg/x.go"
 expect 2 "RED empty-quote-split cp" "${REPO}" "c''p a.txt pkg/x.go"
 expect 2 "RED double-quote-split mv" "${REPO}" 'm"v" a.txt pkg/x.go'
 expect 0 "GREEN quote-split read-only command" "${REPO}" "c'a't pkg/x.go"
+
+# A backslash-newline continuation joins the two halves of a word, and the
+# helper reads the joined word, so the screen must too.
+expect 2 "RED continuation-split tee" "${REPO}" "echo x | te\\${NL}e pkg/x.go"
+expect 2 "RED continuation-split sed -i" "${REPO}" "s\\${NL}ed -i s/a/b/ pkg/x.go"
+expect 2 "RED continuation-split cp" "${REPO}" "c\\${NL}p a.txt pkg/x.go"
+expect 0 "GREEN continuation-split read-only command" "${REPO}" "ca\\${NL}t pkg/x.go"
 
 # --- helper contract: what is, and is not, read as a write ---
 # The hook-level GREEN cases above would pass even if /dev/null or an fd dup
