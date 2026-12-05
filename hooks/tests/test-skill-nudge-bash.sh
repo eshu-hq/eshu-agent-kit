@@ -404,6 +404,28 @@ n="$(python_starts "$(mk_described "echo hi > ${REPO}/notes.txt" "write a note")
 n="$(python_starts "$(SID_ARG=s FP_ARG="${GO}" python3 -c 'import json,os; print(json.dumps({"session_id":os.environ["SID_ARG"],"tool_name":"Edit","tool_input":{"file_path":os.environ["FP_ARG"]}}))')")"
 [ "${n}" = 1 ] && ok "an Edit costs exactly one python start" || no "an Edit costs exactly one python start (${n})"
 
+# The screen promises a superset of the writes the helper reads. For one command
+# per write form, check that the helper reports a target and that the hook then
+# started it; a read-only command gets neither. This goes red if a write form is
+# added to the helper but not to the screen.
+superset_row() { # <command>
+	local out label="${1//${NL}/<newline>}"
+	out="$(targets_of "$1")"
+	n="$(python_starts "$(mk_payload "${REPO}" "$1")")"
+	if [ -n "${out}" ] && [ "${n}" -ge 1 ]; then ok "screen covers helper write: ${label}"; else no "screen covers helper write: ${label} (targets=${out:-none}, starts=${n})"; fi
+}
+cleanup_markers
+for c in "echo x > pkg/x.go" "echo x >> pkg/x.go" "echo x | tee pkg/x.go" "sed -i s/a/b/ pkg/x.go" \
+	"perl -pi -e s/a/b/ pkg/x.go" "cp a.txt pkg/x.go" "mv a.txt pkg/x.go" \
+	"python3 -c 'open(\"pkg/x.go\", \"w\")'" "echo x | t'e'e pkg/x.go" "s\\${NL}ed -i s/a/b/ pkg/x.go"; do
+	superset_row "${c}"
+done
+cleanup_markers
+out="$(targets_of "cat pkg/x.go")"
+n="$(python_starts "$(mk_payload "${REPO}" "cat pkg/x.go")")"
+[ -z "${out}" ] && [ "${n}" = 0 ] && ok "read-only command: no helper target, no python start" ||
+	no "read-only command: no helper target, no python start (targets=${out:-none}, starts=${n})"
+
 # --- helper failure fails open, but leaves a telemetry event ---
 XDG="${WORK}/xdg"
 helper_error_events() { rg -c 'nudge-helper-error' "${XDG}/eshu-agent-kit/skills-usage.jsonl" 2>/dev/null || echo 0; }
