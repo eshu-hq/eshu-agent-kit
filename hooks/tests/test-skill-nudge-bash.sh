@@ -63,7 +63,8 @@ PY
 }
 
 LAST_ERR=""
-NL="$(printf '\nx')"; NL="${NL%x}"
+NL="$(printf '\nx')"
+NL="${NL%x}"
 run_hook() { # <stdin-text> -> sets LAST_RC, LAST_ERR
 	LAST_RC=0
 	LAST_ERR="$(printf '%s' "$1" | "${HOOK}" 2>&1 >/dev/null)" || LAST_RC=$?
