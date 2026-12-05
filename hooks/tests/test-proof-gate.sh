@@ -440,7 +440,8 @@ else
 fi
 
 # Timing check: full hook execution on gh pr create with body must be < 1000ms.
-elapsed_ms="$(HOOK_PATH="${HOOK}" PAYLOAD="$(mk_payload "${R_PR}" "gh pr create --title t --body-file ${WORK}/pr-good.md")" python3 - <<'PY'
+elapsed_ms="$(
+	HOOK_PATH="${HOOK}" PAYLOAD="$(mk_payload "${R_PR}" "gh pr create --title t --body-file ${WORK}/pr-good.md")" python3 - <<'PY'
 import os, subprocess, time
 t0 = time.monotonic()
 res = subprocess.run(["bash", os.environ["HOOK_PATH"]], input=os.environ["PAYLOAD"], text=True, capture_output=True)
