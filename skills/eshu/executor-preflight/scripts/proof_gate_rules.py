@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
+#
+# proof_gate_rules.py - reviewd PR #32 proofreq classification, PR ## Proof
+# verification, untested-source check, and failure report formatting.
+
+import os
+import re
+
+PROOF_CATALOG = [
+    "focused-tests",
+    "race",
+    "live-postgres",
+    "contention",
+    "producer-consumer",
+    "scaled-perf",
+    "contract-golden",
+    "ui-runtime",
+    "flow-diagram",
+]
+
+SOURCE_EXTS = {
+    ".go", ".py", ".js", ".ts", ".tsx", ".jsx",
+    ".rs", ".java", ".c", ".cc", ".cpp", ".h",
+    ".sh", ".sql", ".rb", ".php", ".kt", ".swift",
+}
+UNTESTED_SOURCE_EXTS = {".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".sh", ".rs"}
+JS_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+UI_EXTS = {".tsx", ".jsx", ".vue", ".svelte", ".astro", ".css", ".scss", ".sass", ".less"}
+UI_DIR_EXTS = {".ts", ".js", ".mjs", ".html"}
+UI_DIRS = {"components", "pages", "views", "screens", "layouts", "widgets"}
+
+RE_TEST_CMD = re.compile(
+    r"(?i)(?:\b(?:go\s+test|pytest|npm\s+test|pnpm\s+test|yarn\s+test|vitest|jest|playwright|cypress|cargo\s+test|make\s+(?:test|pre-push|pre-pr)|run-tests\.sh)\b"
+    r"|bash\s+[^\n]*test[^\s]*\.sh)"
+)
+RE_FOCUSED_EVIDENCE = re.compile(
+    r"(?:\bTest[A-Z][A-Za-z0-9_]*\b|\bPASS\b|\bpassed\b|\bok\s+\S+|\bfocused-tests\b)"
+)
+RE_PERF_NUM = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:ms|us|µs|ns|s|KiB|MiB|GiB|KB|MB|GB|%|x|ops(?:/s)?|rows(?:/s)?|qps|rps|allocs(?:/op)?|B/op)\b",
+    re.IGNORECASE,
+)
+RE_PERF_COMPARE = re.compile(r"(?i)\b(?:benchstat|before|after|baseline|delta|budget)\b|->|→")
+RE_NOT_APPLICABLE = re.compile(r"(?i)\bnot[_ ]applicable\b|\bN/A\b")
+
+PROOF_REREAD = {
+    "focused-tests": [".agents/skills/code-review/references/proof-matrix.md"],
+    "race": [".agents/skills/concurrency-deadlock-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+    "live-postgres": [".agents/skills/postgres-rigor/SKILL.md", "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"],
+    "contention": [".agents/skills/concurrency-deadlock-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+    "producer-consumer": [".agents/skills/correlation-truth/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+    "scaled-perf": [".agents/skills/performance-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+    "contract-golden": [".agents/skills/contract-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+    "ui-runtime": [".agents/skills/code-review/references/proof-matrix.md"],
+    "flow-diagram": [".agents/skills/code-review/references/proof-matrix.md"],
+}
+
+REQ_EVIDENCE_RES = {
+    "live-postgres": re.compile(r"(?i)\b(?:live-postgres|ESHU_POSTGRES_(?:TEST_)?DSN|postgres-scheduled|live[- ]postgres|real\s+postgres)\b"),
+    "contention": re.compile(r"(?i)\b(?:contention|concurrent\s+workers?|lease\s+contention|backlog\s+contention)\b"),
+    "producer-consumer": re.compile(r"(?i)\b(?:producer-consumer|producer[- ]to[- ]consumer|re-ingest(?:ion|ed)?|quiesce[sd]?|golden[- ]corpus|replay\s+proof)\b"),
+    "contract-golden": re.compile(r"(?i)\b(?:contract-golden|openapi|factschema|golden|snapshot|contract|skill-lint|parity)\b"),
+    "flow-diagram": re.compile(r"(?i)\b(?:flow-diagram|flow\s+diagram|topology\s+(?:unchanged|updated|not\s+changed)|no\s+topology\s+change|architecture\s+record|\.mmd|mermaid)\b"),
+    "ui-runtime": re.compile(r"(?i)\b(?:ui-runtime|playwright|cypress|a11y|accessibility|screenshot|real\s+browser|browser\s+e2e)\b"),
+}
+
+
+def has_any(text, *subs):
+    return any(sub in text for sub in subs)
+
+
+def is_doc(lower):
+    _, ext = os.path.splitext(lower)
+    return ext in (".md", ".markdown", ".rst", ".txt", ".adoc")
+
+
+def is_behavior_doc(lower):
+    return has_any(lower, "prompt", "template", "skill", "agent") or "/modules/" in lower
+
+
+def is_test(lower, allow_dash_prefix=False):
+    base = os.path.basename(lower)
+    _, ext = os.path.splitext(base)
+    return (
+        lower.endswith("_test.go")
+        or "/tests/" in lower
+        or lower.startswith("tests/")
+        or "testdata" in lower
+        or "__tests__/" in lower
+        or "_test." in base
+        or base.startswith("test_")
+        or (allow_dash_prefix and base.startswith("test-"))
+        or ".test." in base
+        or (".spec." in base and ext in JS_EXTS)
+    )
+
+
+def is_source(lower):
+    _, ext = os.path.splitext(lower)
+    return ext in SOURCE_EXTS and not is_test(lower)
+
+
+def is_ui_surface(lower):
+    if is_test(lower) or is_doc(lower):
+        return False
+    _, ext = os.path.splitext(lower)
+    if ext in UI_EXTS:
+        return True
+    if ext not in UI_DIR_EXTS:
+        return False
+    dir_part = os.path.dirname(lower)
+    return bool(dir_part) and any(seg in UI_DIRS for seg in dir_part.split("/"))
+
+
+def is_api_surface(lower):
+    if (
+        "mcp" in lower
+        or "httpapi" in lower
+        or "/api/" in lower
+        or lower.startswith("api/")
+        or "/routes/" in lower
+        or has_any(lower, "_router", "router_", "routes.go", "routes.ts", "routes.py")
+    ):
+        return True
+    return "handler" in lower and has_any(lower, "query", "api", "http")
+
+
+def compute_proof_requirements(changed):
+    triggers = {}
+
+    def add(req_id, path):
+        triggers.setdefault(req_id, []).append(path)
+
+    for f in changed:
+        lower = f.lower()
+        if is_doc(lower):
+            if is_behavior_doc(lower):
+                add("focused-tests", f)
+                add("contract-golden", f)
+            continue
+        if is_source(lower) or is_test(lower):
+            add("focused-tests", f)
+        postgres = has_any(lower, "postgres", "migration") or lower.endswith(".sql")
+        queueish = has_any(lower, "queue", "claim", "lease", "reducer", "projector")
+        racey = queueish or has_any(lower, "poller", "worker", "concurr")
+        hot = has_any(lower, "reducer", "projector", "materializ", "cypher", "queryplan", "storage/", "ingester")
+        flow = has_any(lower, "queue", "reducer", "projector", "ingester", "pipeline", ".github/workflows/")
+        if postgres:
+            add("live-postgres", f)
+        if racey:
+            add("race", f)
+        if queueish:
+            add("contention", f)
+        if has_any(lower, "enqueue", "reducer", "projector", "ingester", "projection"):
+            add("producer-consumer", f)
+        if hot:
+            add("scaled-perf", f)
+        if has_any(lower, "openapi", "schema", "golden", "snapshot", "serial") or is_api_surface(lower):
+            add("contract-golden", f)
+        if flow:
+            add("flow-diagram", f)
+        if is_ui_surface(lower):
+            add("ui-runtime", f)
+
+    ordered = [req_id for req_id in PROOF_CATALOG if req_id in triggers]
+    return ordered, {req_id: sorted(set(triggers[req_id])) for req_id in ordered}
+
+
+def check_untested_source(changed_files, mode, proof_text):
+    source_files, test_files = [], []
+    for f in changed_files:
+        lower = f.lower()
+        if is_test(lower, allow_dash_prefix=True):
+            test_files.append(f)
+            continue
+        _, ext = os.path.splitext(lower)
+        if ext in UNTESTED_SOURCE_EXTS:
+            source_files.append(f)
+
+    if not source_files or test_files:
+        return {"name": "untested-source-diff", "status": "PASS", "detail": f"{len(source_files)} source, {len(test_files)} test file(s)"}
+    if os.environ.get("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF") == "1":
+        return {"name": "untested-source-diff", "status": "PASS", "detail": "waived via ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1"}
+    if mode == "pr" and proof_text and RE_TEST_CMD.search(proof_text):
+        return {"name": "untested-source-diff", "status": "PASS", "detail": "executed test command cited in ## Proof"}
+
+    reread = [".agents/skills/code-review/references/proof-matrix.md"]
+    if any(f.lower().endswith(".go") for f in source_files):
+        reread.append(".agents/skills/golang-engineering/SKILL.md")
+    hint = (
+        "add/update a test file (or set ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1 if genuinely untestable)"
+        if mode == "push"
+        else "add/update a test file or cite an executed test command in ## Proof"
+    )
+    return {
+        "name": "untested-source-diff",
+        "status": "FAIL",
+        "detail": f"{len(source_files)} source file(s) changed with zero test files in diff; {hint}",
+        "files": sorted(source_files),
+        "reread": reread,
+    }
+
+
+def extract_proof_section(body_text):
+    lines = body_text.splitlines()
+    start, level = None, 2
+    for idx, line in enumerate(lines):
+        m = re.match(r"^\s*(#{2,3})\s+(?:Proof|Verification|Testing|Test\s+plan)\b", line, re.IGNORECASE)
+        if m:
+            start, level = idx + 1, len(m.group(1))
+            break
+    if start is not None:
+        out = []
+        hdr_re = re.compile(rf"^\s*#{{1,{level}}}\s+")
+        for line in lines[start:]:
+            if hdr_re.match(line):
+                break
+            out.append(line)
+        return "\n".join(out)
+    return "\n".join(line for line in lines if re.match(r"^\s*\|\s*Proof\s*\|", line, re.IGNORECASE))
+
+
+def requirement_satisfied(req_id, proof_text):
+    if not proof_text.strip():
+        return False, "missing ## Proof section"
+    if req_id == "focused-tests":
+        if RE_TEST_CMD.search(proof_text) or RE_FOCUSED_EVIDENCE.search(proof_text):
+            return True, ""
+        return False, "cite an executed test command, test name, or result in ## Proof"
+    if req_id == "race":
+        if "-race" in proof_text:
+            return True, ""
+        if re.search(r"(?i)\brace\b[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*\brace\b", proof_text):
+            return True, ""
+        return False, "cite `-race` test run or explicit `race: not_applicable (<reason>)` in ## Proof"
+    if req_id == "scaled-perf":
+        nums = RE_PERF_NUM.findall(proof_text)
+        if len(nums) >= 2 or (len(nums) >= 1 and RE_PERF_COMPARE.search(proof_text)):
+            return True, ""
+        if re.search(r"(?i)(?:scaled-perf|perf|scale)[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*(?:scaled-perf|perf|scale)", proof_text):
+            return True, ""
+        return False, "cite numeric before/after measurements with units (or `scaled-perf: not_applicable (<reason>)`) in ## Proof"
+    pat = REQ_EVIDENCE_RES.get(req_id)
+    if pat and pat.search(proof_text):
+        return True, ""
+    if re.search(rf"(?i)\b{re.escape(req_id)}\b", proof_text) and RE_NOT_APPLICABLE.search(proof_text):
+        return True, ""
+    return False, f"account for `{req_id}` with proof evidence or `not_applicable` reason in ## Proof"
+
+
+def check_proof_rows(req_ids, req_triggers, proof_text):
+    if not req_ids:
+        return {"name": "proof-rows", "status": "PASS", "detail": "no proof requirements triggered"}
+    missing, bad_files, reread = [], set(), []
+    for req_id in req_ids:
+        ok, why = requirement_satisfied(req_id, proof_text)
+        if not ok:
+            trig = req_triggers.get(req_id, [])
+            trig_s = ", ".join(trig[:3]) + (f" (+{len(trig) - 3})" if len(trig) > 3 else "")
+            missing.append(f"`{req_id}` (triggered by {trig_s}): {why}")
+            bad_files.update(trig)
+            for p in PROOF_REREAD.get(req_id, []):
+                if p not in reread:
+                    reread.append(p)
+    if missing:
+        return {
+            "name": "proof-rows",
+            "status": "FAIL",
+            "detail": "; ".join(missing),
+            "files": sorted(bad_files),
+            "reread": reread or [".agents/skills/code-review/references/proof-matrix.md"],
+        }
+    return {"name": "proof-rows", "status": "PASS", "detail": f"all {len(req_ids)} proof requirement(s) accounted for in ## Proof"}
+
+
+def format_failure_report(mode, req_ids, failures):
+    lines = [f"proof-gate ({mode}): BLOCKED — {len(failures)} static check(s) failed"]
+    if req_ids:
+        lines.append("Triggered proofreq IDs: " + ", ".join(req_ids))
+    reread = []
+    for f in failures:
+        lines.append(f"  - [{f['name']}] {f['detail']}")
+        if f.get("files"):
+            shown = ", ".join(f["files"][:5])
+            extra = f" (+{len(f['files']) - 5} more)" if len(f["files"]) > 5 else ""
+            lines.append(f"      triggered by: {shown}{extra}")
+        for p in f.get("reread") or []:
+            if p not in reread:
+                reread.append(p)
+    if reread:
+        lines.append("Re-read before retrying:")
+        for p in reread:
+            lines.append(f"  - {p}")
+    return "\n".join(lines)

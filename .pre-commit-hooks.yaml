@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
+- id: proof-gate
+  name: Eshu static proof gate
+  description: Sub-second static proof-gate checks on pre-push (reviewd proofreq parity, live-Postgres enrollment, removed SQL CTE refs, untested source diffs, added Go escape hatches)
+  entry: skills/eshu/executor-preflight/scripts/proof_gate.py --mode push
+  language: script
+  always_run: true
+  pass_filenames: false
+  stages: [pre-push]
+  verbose: true

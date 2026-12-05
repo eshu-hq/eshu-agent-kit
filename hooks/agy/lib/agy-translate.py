@@ -13,8 +13,8 @@ on stdout, so each adapter translates in and out:
       sibling result -> the agy verdict JSON object on stdout.
 
 kind: skill-loaded | skill-nudge | guard-live-gate | pr-watch-guard |
-pr-watch-nudge | issue-shape-guard | command-deny | worktree-edit-guard |
-goal-continue. Never
+pr-watch-nudge | issue-shape-guard | command-deny | proof-gate |
+worktree-edit-guard | goal-continue. Never
 raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
 empty output). "allow" is never produced
 (agy defines it as an automatic approval).
@@ -106,7 +106,7 @@ def build_in(kind, d):
             return None
         path = path if path.startswith("/") or not cwd else cwd.rstrip("/") + "/" + path
         base.update(hook_event_name="PreToolUse", tool_name="Edit", tool_input={"file_path": path})
-    elif kind in ("guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny"):
+    elif kind in ("guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate"):
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd:
             return None
@@ -145,7 +145,7 @@ def build_in(kind, d):
 
 
 def build_out(kind, rc, out_path, err_path):
-    if kind in ("skill-nudge", "worktree-edit-guard", "guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny"):
+    if kind in ("skill-nudge", "worktree-edit-guard", "guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate"):
         if rc != 2:
             return {}
         reason = read(err_path).strip()[:3500] or "blocked by an eshu-agent-kit hook"
