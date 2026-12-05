@@ -3,7 +3,8 @@
 Process docs the kit skills link to: session mechanics, review policy,
 verification gates, telemetry, and the writing standard, so skill links resolve
 inside the kit. Rows marked kit-owned have no eshu source any more and are
-edited here; the other rows still mirror eshu, as the Status column says.
+edited here; two are kit-authored or extracts; the rest still mirror eshu, as
+the Status column says.
 
 | File | Eshu source | Lines | Status |
 |---|---|---|---:|
@@ -14,7 +15,7 @@ edited here; the other rows still mirror eshu, as the Status column says.
 | agent-orchestration-contracts.md | companion to `docs/internal/agent-orchestration.md` | 187 | kit-authored companion contract doc |
 | writing-for-agents.md | `docs/internal/writing-for-agents.md` (deleted upstream) | 163 | kit-owned; was byte-identical |
 | agent-verification-details.md | `docs/internal/agent-verification-details.md` (deleted upstream) | 126 | kit-owned; was byte-identical |
-| agent-guide.md | `docs/internal/agent-guide.md` (deleted upstream) | 502 | kit-owned; was byte-identical, at the file cap |
+| agent-guide.md | `docs/internal/agent-guide.md` (deleted upstream) | 502 | kit-owned; was byte-identical; 2 lines over the 500-line rule, not yet split |
 | agent-hooks.md | `docs/internal/agent-hooks.md` (deleted upstream) | 499 | kit-owned; was byte-identical, near the file cap |
 | orchestration-pr-ci-discipline.md | `AGENTS.md` § Orchestration, PR, And CI Discipline | 41 | extract, skill names updated to kit renames |
 | telemetry-discipline-precedent.md | `docs/internal/telemetry-discipline-precedent.md` | 261 | byte-identical except the Cross-References link to the kit mirror `agent-guide.md` |

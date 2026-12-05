@@ -22,7 +22,7 @@ instead of copy-pasted per repo. New here? Start with
 
 | Doc | What's in it |
 | --- | --- |
-| [Vendored process docs](eshu/README.md) | The process docs the skills link to: some kit-owned, the rest mirrored from Eshu, with their sync rule |
+| [Vendored process docs](eshu/README.md) | The process docs the skills link to: some kit-owned, some kit-authored or extracts, the rest mirrored from Eshu, with their sync rule |
 | [Hooks](../hooks/README.md) | Every hook, its trigger, and the manual wiring blocks |
 | [Rules](../rules/README.md) | The path-scoped rules contract and its lint |
 | [Skill registry](../skills/registry.md) | The rename and layer map, plus the portability tests for `skills/core/` |

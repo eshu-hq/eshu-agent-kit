@@ -227,7 +227,7 @@ branch, so ten small commits cannot stack an unreviewed large change:
    `AGENTS.md` (root and scoped), `.agents/skills/**`, `.claude/rules/**`,
    `.claude/settings.json`, `.muse/hooks.json`, `.codex/**`, `.claude/skills/**`,
    `.cursor/**`, `.opencode/**`, `.muse/**`, `docs/internal/agent-*.md`,
-   `docs/internal/writing-for-agents.md`, `docs/public/reference/local-testing.md`,
+   `docs/public/reference/local-testing.md`,
    `docs/public/reference/local-testing/**`, `CONTRIBUTING.md`, and
    `DEVELOPING.md`. A rule edit there takes row 3's scoped review.
 5. A change to a test or check only adds files or cases, or regenerates a file

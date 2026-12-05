@@ -79,7 +79,7 @@ for, and [Reference](docs/reference/README.md) counts what you get.
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a plain-text version |
 | [Hooks](hooks/README.md) | Every hook, its trigger, and the manual wiring blocks |
 | [Rules](rules/README.md) | The path-scoped rules contract and its lint |
-| [Vendored process docs](docs/eshu/README.md) | The process docs the skills link to: some kit-owned, the rest mirrored from Eshu, with their sync rule |
+| [Vendored process docs](docs/eshu/README.md) | The process docs the skills link to: some kit-owned, some kit-authored or extracts, the rest mirrored from Eshu, with their sync rule |
 | [Skill registry](skills/registry.md) | The rename and layer map, plus the portability tests a skill passes before it can move to `skills/core/` |
 | [Repo overlay template](templates/repo-overlay/README.md) | The pin and pointer files a product repo copies in |
 | [Contributing](CONTRIBUTING.md) | CI lanes and what proof a change needs |
@@ -89,7 +89,8 @@ for, and [Reference](docs/reference/README.md) counts what you get.
 Product repos under `eshu-hq` use this kit through their overlay pin.
 [Eshu core](https://github.com/eshu-hq/eshu) is where most
 `skills/eshu/` procedures apply, and it's still the source for the
-vendored docs under `docs/eshu/`. See the 31-repo
+`docs/eshu/` rows that mirror it (the kit owns the rest; see
+[docs/eshu/README.md](docs/eshu/README.md)). See the 31-repo
 [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md) for every repo in the org.
 
 ## Development
