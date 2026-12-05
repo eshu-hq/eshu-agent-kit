@@ -114,17 +114,19 @@ it defines one; (2) otherwise the kit mirror in the Read from column, which
 is a file in this repo an agent can open directly. The Eshu source column
 holds full upstream URLs in the `eshu-hq/eshu` repo that each mirror syncs
 from (see `docs/eshu/README.md`). Only the Read from column holds kit-local
-paths. A non-Eshu consumer replaces a row with its own equivalent only
+paths. `eshu-hq/eshu#12066` deleted several of these upstream docs; their
+URLs are pinned to commit `98decc0`, the last revision that has them, and the
+kit mirror is now the only live copy. A non-Eshu consumer replaces a row with its own equivalent only
 where its process differs; the skill text never names Eshu paths directly.
 
 | Placeholder key | Eshu source (upstream URL, not a kit path) | Read from (kit mirror) |
 |---|---|---|
-| `fill-in: merge rule` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-git-hygiene.md § When a PR may merge | `docs/eshu/agent-git-hygiene.md` |
-| `fill-in: model bindings` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-orchestration.md § default model bindings by tier | `docs/eshu/agent-orchestration.md` |
-| `fill-in: orchestration model` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-orchestration.md (Agent Orchestration Model) | `docs/eshu/agent-orchestration.md` |
+| `fill-in: merge rule` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-git-hygiene.md § When a PR may merge | `docs/eshu/agent-git-hygiene.md` |
+| `fill-in: model bindings` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md § default model bindings by tier | `docs/eshu/agent-orchestration.md` |
+| `fill-in: orchestration model` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md (Agent Orchestration Model) | `docs/eshu/agent-orchestration.md` |
 | `fill-in: orchestration, PR, and CI discipline` | https://github.com/eshu-hq/eshu/blob/main/AGENTS.md § Orchestration, PR, And CI Discipline | `docs/eshu/orchestration-pr-ci-discipline.md` |
-| `fill-in: undecided-design escalation` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-guide.md § Delegate An Undecided Design | `docs/eshu/agent-guide.md` |
-| `fill-in: verification details` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-verification-details.md § the custom lint plugins | `docs/eshu/agent-verification-details.md` |
+| `fill-in: undecided-design escalation` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-guide.md § Delegate An Undecided Design | `docs/eshu/agent-guide.md` |
+| `fill-in: verification details` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-verification-details.md § the custom lint plugins | `docs/eshu/agent-verification-details.md` |
 | `fill-in: timing proof rules` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/timing-proof-rules.md | `docs/eshu/timing-proof-rules.md` |
 | `fill-in: naming standard` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/naming.md | `docs/eshu/naming.md` |
 | `fill-in: restack rule` | `docs/internal/design/reducer-target-tree.md` (Restack rule, the dirgate ledger trap; purged upstream in `eshu-hq/eshu#11688`, kept in kit mirror) | `docs/eshu/design/reducer-target-tree.md` |
@@ -132,8 +134,8 @@ where its process differs; the skill text never names Eshu paths directly.
 | `fill-in: telemetry precedent` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/telemetry-discipline-precedent.md | `docs/eshu/telemetry-discipline-precedent.md` |
 | `fill-in: query engineering` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/query-engineering.md | `docs/eshu/query-engineering.md` |
 | `fill-in: release process` | https://github.com/eshu-hq/eshu/blob/main/RELEASING.md (repo root) | `docs/eshu/RELEASING.md` |
-| `fill-in: communication standard` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/writing-for-agents.md | `docs/eshu/writing-for-agents.md` |
-| `fill-in: issue capture hooks` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-hooks-issues.md | `docs/eshu/agent-hooks-issues.md` |
+| `fill-in: communication standard` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/writing-for-agents.md | `docs/eshu/writing-for-agents.md` |
+| `fill-in: issue capture hooks` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-issues.md | `docs/eshu/agent-hooks-issues.md` |
 
 ## `babysit-prs` — Eshu watcher values
 
@@ -165,7 +167,7 @@ these. The event contract is
   `go-race-complete`) plus `reviewd` (`state == SUCCESS`, clean verdict).
   Mergeability itself follows the
   [merge bar](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/code-review/references/merge-bar.md)
-  and [When a PR may merge](https://github.com/eshu-hq/eshu/blob/main/docs/internal/agent-git-hygiene.md#when-a-pr-may-merge).
+  and [When a PR may merge](https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-git-hygiene.md#when-a-pr-may-merge).
 
 - Recipe-list pointer: conflict labels follow
   [conflict-recipes.md](https://github.com/eshu-hq/eshu-agent-kit/blob/main/skills/eshu/code-review/references/conflict-recipes.md)
