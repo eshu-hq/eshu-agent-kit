@@ -58,7 +58,9 @@ The guards that enforce the last row:
   harness (`owner-order-mint: no token minted, nested harness`): an agent that
   launched a harness is not the owner.
 - `command-deny.sh` refuses an agent push of a tag, in Eshu-family repos only and
-  with no waiver: `--tags`, `--follow-tags`, `--mirror`, `-c push.followTags`, a
+  with no waiver: `--tags`, `--follow-tags`, `--mirror`, `-c push.followTags` (any value but false/no/off/0), `remote.*.mirror`,
+  `remote.*.push` naming `refs/tags`, `--config-env` of those, `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_KEY_n`, `GIT_CONFIG_PARAMETERS`, a
   ref under `refs/tags/` or `sdk/go/` (Go module tags such as
   `sdk/go/factschema/v0.3.0`; also as `HEAD:refs/tags/x` or `:refs/tags/x`),
   `git push <remote> tag <name>`, a ref whose last path component is
@@ -67,7 +69,7 @@ The guards that enforce the last row:
   (`--delete`, `:name`), and a name that the same command created with `git tag`.
   Releases are tagged by a maintainer from their own terminal, per the release
   skill. Eshu's pre-push hook refuses these pushes too; this is the second layer.
-  A branch named like a version (`git push origin 1.2`, `release/1.2.3`) is refused as well. A `push.followTags` set in a git config file is not covered (it cannot be seen from the command line); the Eshu hook still refuses the tag. A tag
+  A branch named like a version (`git push origin 1.2`, `release/1.2.3`) is refused as well. A `push.followTags` set in a git config file, or exported earlier in the session, is not covered (it cannot be seen from the command line); the Eshu hook still refuses the tag. A tag
   with an arbitrary name that an earlier command made is not known here, so the
   Eshu hook is the one that stops it.
 - `command-deny.sh` also refuses a `git push` in the same command as an
@@ -79,7 +81,9 @@ The guards that enforce the last row:
   segment that holds the push. `&` binds looser than `&&`, `||`, and `|`, so a
   trailing `&` backgrounds the whole list: `git push 2>&1 | tee log &`,
   `git push | cat &`, `git push && make test &`, and `git push || true &` are
-  refused. The flag ends at `;`, a newline, or the `&` itself. To start a watcher
+  refused, and so are `if ...; fi &`, `while|until|for ...; done &`, `{ ...; } &`,
+  and `case ... esac &` around a push, and `coproc`. The flag ends at `;`, `;;`,
+  a newline, or the `&` itself. To start a watcher
   after a push, put it after a `;`: `git push origin x; nohup watcher &`. Eshu-family repos only. The markers are `CLAUDECODE`,
   `CLAUDE_CODE_*`, `AI_AGENT`, `MUSE_SESSION_ID`, `CODEX_THREAD_ID`,
   `ANTIGRAVITY_CONVERSATION_ID`, `GEMINI_CLI`, `OPENCODE`.
@@ -94,14 +98,14 @@ that is the owner's switch, and the guards do not try to defend against it.
 
 These are guardrails for an honest agent on one shared account, not a sandbox.
 An agent that deliberately goes around them looks the same as a human push:
-deliberate indirection (a variable that holds the path or the git dir, as in
+deliberate indirection (a function called with `&`, `eval`, a script file, a variable that holds the path or the git dir, as in
 `d=$(git rev-parse --git-dir); ln -s "$d" /tmp/g`; a copied or generated
 script, `xargs`, a file list, a keystroke tool that is not on the list, text a
 file already holds and a pane pastes) is not followed, and the guards cannot see
 inside a program the agent writes and runs. The pre-push log records every push
 with its ancestry, so such a push is visible afterwards, and CI stays the gate
 nobody skips. Codex, Cursor, and OpenCode have no `command-deny.sh` wiring, so
-the Bash guards do not reach them; only the edit and shell-write checks do.
+the Bash guards do not reach them; only the edit and shell-write checks do. A partial install that lacks a `hooks/lib/command-deny-*.awk` file fails open: `command-deny.sh` exits 0 and, in an Eshu-family repo, prints `command-deny: lib <file> missing; hard rules off` once; the edit guards still refuse owner-orders writes.
 
 ## The phrase
 

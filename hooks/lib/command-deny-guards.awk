@@ -66,12 +66,12 @@ BEGIN {
 	n = split("ln mv cp rsync tar", T, " ")
 	for (i = 1; i <= n; i++) GITSRC[T[i]] = 1
 	GITDIR = "an agent may not link, move, copy, or archive the git directory (.git, or a $(git rev-parse --git-dir) path): a second path to it hides writes under eshu-review/owner-orders from this guard; the owner can do it from their own terminal."
-	TAGMSG = "an agent may not push a tag (--tags, --follow-tags, --mirror, a refs/tags/ ref, a release tag name, or a tag delete): releases are tagged by a maintainer from their own terminal, per the kit's release skill."
+	TAGMSG = "an agent may not push a tag (--tags, --follow-tags, --mirror, -c push.followTags or a config that sends tags, a refs/tags/ or sdk/go/ ref, a release tag name, or a tag delete): releases are tagged by a maintainer from their own terminal, per the kit's release skill. A branch named like a version is pushed as HEAD:refs/heads/<name>."
 	ATTEST = "an agent may not run `review-attest owner-order` (it is the owner's terminal mint for a push order); ask the owner to run it, or to push from their own terminal."
 	MINT = "an agent may not run the owner-order mint hook (it mints a push order only from the owner's own prompt); ask the owner to type `push it`, or to push from their own terminal."
 	TYPED = "an agent may not type its own push order: a `push it` line sent to a pane (tmux, screen), a keystroke tool, or a harness it launches would mint a token as if the owner wrote it; the owner types the order in the session, or pushes from their own terminal."
 	STRIP = "a git push combined with env -u/-i, unset, or an empty assignment of a harness marker is refused: the pre-push hook identifies an agent push by its process ancestry, so stripping markers only hides it; the owner pushes from their own terminal."
-	ROUTE = "a git push routed outside this session (tmux, launchctl, at, batch, crontab, nohup, setsid, a trailing &, disown, screen -d, daemonize, systemd-run) is refused: it would run outside this process tree to dodge the pre-push receipt check; the owner pushes from their own terminal."
+	ROUTE = "a git push routed outside this session (tmux, launchctl, at, batch, crontab, nohup, setsid, a trailing & on a list or a block, coproc, disown, screen -d, daemonize, systemd-run) is refused: it would run outside this process tree to dodge the pre-push receipt check; the owner pushes from their own terminal."
 }
 
 # Does the glob (or literal) component c match the literal name nm? c is lower case.
@@ -282,13 +282,19 @@ function first_operand(d, k, n, valflags,   j, w)
 	return ""
 }
 
+# A word that closes a compound command: `}`, `fi`, `done`, `esac`.
+function isclose(w)
+{
+	return w == "}" || w == "fi" || w == "done" || w == "esac"
+}
+
 # Called for a lone `&` that ends the current segment, before endseg(). Marks the
-# segment as backgrounded; a `( ... )` or `{ ... }` group that held a push and is
-# backgrounded as a whole counts too.
+# segment as backgrounded; a `( ... )`, `{ ... }`, `if ... fi`, `while ... done`
+# or `case ... esac` group that held a push and is backgrounded as a whole counts too.
 function on_amp()
 {
 	if (NW[D] == 0 && !INW[D] && LASTG) ROUTEPUSH = 1
-	if (NW[D] == 1 && !INW[D] && W[D, 1] == "}" && PUSHANY) ROUTEPUSH = 1
+	if (NW[D] == 1 && !INW[D] && isclose(W[D, 1]) && PUSHANY) ROUTEPUSH = 1
 	ENDBG = 1
 }
 
@@ -426,7 +432,7 @@ function guardrules(d, k, n, base,   j, m, w, b2, bn, segm, isw, isi, isrv, join
 		sub1 = 0
 		for (j = k + 1; j <= n; j++) if (W[d, j] == "-l") sub1 = 1
 		if (!sub1) ROUTEANY = 1
-	} else if (base == "disown" || base == "daemonize" || base == "systemd-run") {
+	} else if (base == "disown" || base == "daemonize" || base == "systemd-run" || base == "coproc") {
 		ROUTEANY = 1
 	} else if (base == "screen") {
 		for (j = k + 1; j <= n; j++) if (W[d, j] ~ /^-[a-zA-Z]*[dD]/) ROUTEANY = 1

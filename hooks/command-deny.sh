@@ -24,7 +24,9 @@
 # checkout, or an eshu-hq origin remote), keyed off payload `cwd`. Everywhere
 # else the hook is silent: the rules are Eshu's, not every kit user's.
 #
-# Fail-open contract: exits 0 outside scope, on missing python3/awk, on
+# Fail-open contract: exits 0 outside scope, on missing python3/awk, on a missing
+# lib/*.awk file (in scope it prints `command-deny: lib <file> missing; hard rules
+# off` once on stderr, so a partial install is not silent), on
 # unparseable stdin, on an empty command, and when KIT_COMMAND_DENY_OFF=1 or
 # CLAUDE_HOOK_ALLOW=1 is set in the environment. As an assignment in front of
 # a command (`CLAUDE_HOOK_ALLOW=1 git stash pop`) it waives that command only,
@@ -100,7 +102,15 @@ AWK_LEX="${AWK_DIR}/command-deny-lex.awk"
 AWK_RULES="${AWK_DIR}/command-deny-rules.awk"
 AWK_GUARDS="${AWK_DIR}/command-deny-guards.awk"
 AWK_TAGS="${AWK_DIR}/command-deny-tags.awk"
-[ -f "${AWK_SCRIPT}" ] && [ -f "${AWK_LEX}" ] && [ -f "${AWK_RULES}" ] && [ -f "${AWK_GUARDS}" ] && [ -f "${AWK_TAGS}" ] || exit 0
+# A missing lib file (a partial install) turns the scanner off: the hook fails open,
+# and in scope it says so once on stderr (see below) so the gap is not silent.
+missing=""
+for f in "${AWK_SCRIPT}" "${AWK_LEX}" "${AWK_RULES}" "${AWK_GUARDS}" "${AWK_TAGS}"; do
+	[ -f "${f}" ] || {
+		missing="${f##*/}"
+		break
+	}
+done
 
 # Line 1: 1 when the call comes from a subagent (agent_id present), else 0.
 # Line 2: cwd. Remaining lines: the command.
@@ -148,6 +158,10 @@ in_scope() {
 # still run: they name one path and three commands that mean nothing elsewhere.
 scope=1
 in_scope "${cwd}" || scope=0
+if [ -n "${missing}" ]; then
+	[ "${scope}" = 1 ] && printf 'command-deny: lib %s missing; hard rules off\n' "${missing}" >&2
+	exit 0
+fi
 
 hint="$(printf '%s' "${cmd}" | awk -v is_subagent="${is_subagent}" -v in_scope="${scope}" -f "${AWK_SCRIPT}" -f "${AWK_LEX}" -f "${AWK_RULES}" -f "${AWK_GUARDS}" -f "${AWK_TAGS}" 2>/dev/null)" || exit 0
 [ -n "${hint}" ] || exit 0

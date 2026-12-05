@@ -118,6 +118,31 @@ many="$(python3 -c 'print("echo \"x\" " * 250 + "; git push origin feat/x &")')"
 scanned "${many}" "${PLAIN_CWD}" "250 quoted words then a push (lifter gives up)" 2
 cheap "$(python3 -c 'print("echo \"x\" " * 250 + "; ls")')" "${PLAIN_CWD}" "250 quoted words then ls"
 
+# --- fail-open: a missing lib file turns the scanner off, says so in scope, and still exits 0 -----
+# (a partial install must not block every Bash call; the one stderr line is the only signal)
+COPY="${WORK}/hookcopy"
+cp -R "${KIT}/hooks" "${COPY}"
+for lib in command-deny.awk command-deny-lex.awk command-deny-rules.awk command-deny-guards.awk command-deny-tags.awk; do
+	mv "${COPY}/lib/${lib}" "${COPY}/lib/${lib}.off"
+	for pair in "${ESHU_CWD}|in" "${PLAIN_CWD}|in" "${WORK}|out"; do
+		cwd="${pair%|*}"
+		err="$(payload 'git push origin feat/x &' "${cwd}" | bash "${COPY}/command-deny.sh" 2>&1 >/dev/null)"
+		rc=$?
+		if [ "${cwd}" = "${WORK}" ]; then
+			# outside every Eshu-family scope: silent
+			[ "${rc}" -eq 0 ] && [ -z "${err}" ] && ok "fail-open: ${lib} missing, out of scope: exit 0, silent" || no "fail-open: ${lib} missing, out of scope (rc=${rc}, err=${err})"
+		else
+			[ "${rc}" -eq 0 ] && [ "${err}" = "command-deny: lib ${lib} missing; hard rules off" ] && ok "fail-open: ${lib} missing, in scope: exit 0, one stderr line" || no "fail-open: ${lib} missing, in scope (rc=${rc}, err=${err})"
+		fi
+	done
+	err="$(payload 'ls -la' "${ESHU_CWD}" | bash "${COPY}/command-deny.sh" 2>&1 >/dev/null)"
+	[ -z "${err}" ] && ok "fail-open: ${lib} missing: a plain ls stays silent (prefilter exits first)" || no "fail-open: ${lib} missing, plain ls (err=${err})"
+	mv "${COPY}/lib/${lib}.off" "${COPY}/lib/${lib}"
+done
+# nothing missing: the same push is refused, so the loop above really switched the rules off
+payload 'git push origin feat/x &' "${ESHU_CWD}" | bash "${COPY}/command-deny.sh" >/dev/null 2>&1
+[ $? -eq 2 ] && ok "control: with every lib file present the backgrounded push is refused" || no "control: the copy does not refuse a backgrounded push"
+
 # --- timing: an eshu-named cwd must not cost a multiple of a plain one -------------------------
 N=20
 time_calls() { # CWD -> total ms for N plain ls calls

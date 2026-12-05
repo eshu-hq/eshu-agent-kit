@@ -163,7 +163,7 @@ function endseg(   bg)
 	bg = ENDBG
 	ENDBG = 0
 	endword()
-	if (NW[D] == 1 && W[D, 1] == "}" && PUSHANY) PIPEPUSH[D] = 1 # `{ git push; } | cat &`
+	if (NW[D] == 1 && isclose(W[D, 1]) && PUSHANY) PIPEPUSH[D] = 1 # `{ git push; } | cat &`, `fi | cat &`
 	SEGBG = bg # 1 when a lone & ends this segment (see on_amp)
 	evalseg(D)
 	SEGBG = 0
@@ -310,6 +310,7 @@ function scan(s,   c, nx, d, held)
 		} else if (c == ";" && (nx == ";" || nx == "&")) {
 			# `;;`, `;;&`, `;&` end a case arm: the next words are patterns.
 			endseg()
+			PIPEPUSH[D] = 0 # an arm ends the list
 			if (CD[D] > 0 && CST[D, CD[D]] == "B") CST[D, CD[D]] = "P"
 			I += 2
 			if (nx == ";" && I <= N && C[I] == "&") I++

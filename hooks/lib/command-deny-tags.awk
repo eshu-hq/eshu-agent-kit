@@ -31,13 +31,29 @@ function tagref(r,   n, P, i, m, C2, last)
 	return 0
 }
 
+# A `-c name=value` (or `--config-env name=ENVVAR`, whose value is hidden) that sends
+# tags with a push: push.followTags with any value but false/no/off/0 (git reads any
+# other integer as true), remote.<x>.push naming refs/tags, remote.<x>.mirror.
+# Environment config (GIT_CONFIG_COUNT/KEY_n/PARAMETERS) is refused by the caller.
+function tagconf(kv, hidden,   name, val, eq)
+{
+	eq = index(kv, "=")
+	name = eq ? substr(kv, 1, eq - 1) : kv
+	val = eq ? substr(kv, eq + 1) : "true"
+	if (val ~ /^(false|no|off|0)$/ && !hidden) return 0
+	if (name == "push.followtags") return 1
+	if (name ~ /^remote\..+\.mirror$/) return 1
+	return name ~ /^remote\..+\.push$/ && (hidden || index(val, "refs/tags"))
+}
+
 # `git tag NAME` remembers the names; `git push` with a tag flag or a tag ref is refused
 # on the spot, and the other pushed refs are matched against the names in tagfinal().
 function tagrules(d, k, n,   j, m, w, lw, sc, skipv, ftags)
 {
+	for (j = 1; j < k; j++) if (W[d, j] ~ /^GIT_CONFIG_(COUNT|KEY_[0-9]+|PARAMETERS)=/) ftags = 1
 	for (j = k + 1; j <= n && substr(W[d, j], 1, 1) == "-"; j++) {
-		# `-c push.followTags[=true]` sends tags with every push (the name is case-insensitive).
-		if (W[d, j] == "-c" && j < n && tolower(W[d, j + 1]) ~ /^push\.followtags(=(true|1|yes|on))?$/) ftags = 1
+		if (j < n && (W[d, j] == "-c" || W[d, j] == "--config-env") && tagconf(tolower(W[d, j + 1]), W[d, j] == "--config-env")) ftags = 1
+		if (W[d, j] ~ /^--config-env=/ && tagconf(tolower(substr(W[d, j], 14)), 1)) ftags = 1
 		if (W[d, j] in GITVAL) j++
 	}
 	sc = (j <= n) ? W[d, j] : ""
