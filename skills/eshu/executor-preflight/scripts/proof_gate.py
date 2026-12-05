@@ -186,7 +186,12 @@ def check_live_enrollment(repo_dir, am_files):
             "status": "FAIL",
             "detail": "; ".join(violations),
             "files": sorted(bad_files),
-            "reread": [parity.PR_WORKFLOW_SPEC, ".agents/skills/postgres-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
+            "reread": [
+                parity.PR_WORKFLOW_SPEC,
+                ".agents/skills/postgres-rigor/SKILL.md",
+                ".agents/skills/code-review/references/proof-matrix.md",
+                "docs/public/reference/local-testing.md",
+            ],
         }
     return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled"}
 
@@ -398,6 +403,15 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
         checks.append(rules.check_proof_rows(req_ids, req_triggers, proof_text))
 
+    for chk in checks:
+        if chk["status"] == "FAIL":
+            existing, has_skill = rules.resolve_reread_paths(repo_dir, chk.get("reread") or [])
+            chk["reread"] = existing
+            if not has_skill:
+                rem = chk.get("remediation") or rules.CHECK_REMEDIATION.get(chk["name"], "")
+                if rem:
+                    chk["remediation"] = rem
+
     failures = [c for c in checks if c["status"] == "FAIL"]
     ok = len(failures) == 0
     doc = {
@@ -405,7 +419,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         "merge_base": merge_base, "head": head_sha, "changed_files": changed_files,
         "proof_requirements": req_ids, "checks": checks, "failures": failures,
     }
-    err = "" if ok else rules.format_failure_report(mode, req_ids, failures)
+    err = "" if ok else rules.format_failure_report(mode, req_ids, failures, repo_dir=repo_dir)
     return (0 if ok else 1), doc, err
 
 

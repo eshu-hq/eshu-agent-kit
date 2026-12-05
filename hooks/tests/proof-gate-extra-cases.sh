@@ -189,3 +189,110 @@ if command -v pre-commit >/dev/null 2>&1; then
 		no "pre-commit try-repo GREEN on doc-only diff"
 	fi
 fi
+
+# ============================================================================
+# 9. Re-read pointers: only print paths that exist in repo_dir + remediation
+# ============================================================================
+
+# 9a. Bare collector repo (no .agents/, no AGENTS.md/CONTRIBUTING.md)
+R_BARE_COLL="${WORK}/bare-collector"
+init_repo "${R_BARE_COLL}" "git@github.com:eshu-hq/eshu-collector-terraform-state.git" 0
+git -C "${R_BARE_COLL}" checkout -q -b feat/bare
+mkdir -p "${R_BARE_COLL}/internal/state"
+printf 'package state\nfunc Parse() int { return 1 }\n' >"${R_BARE_COLL}/internal/state/parse.go"
+git -C "${R_BARE_COLL}" add -A && git -C "${R_BARE_COLL}" commit -q -m "untested collector source"
+
+run_hook "${HOOK}" "$(mk_payload "${R_BARE_COLL}" "git push origin feat/bare")"
+if [ "${OUT_RC}" -eq 2 ] &&
+	! printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "Remediation:" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "Add focused unit tests"; then
+	ok "collector repo without .agents/: omits dead .agents/skills/ paths and prints remediation"
+else
+	no "collector repo without .agents/: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
+
+json_out="$("${PROOF_PY}" --repo "${R_BARE_COLL}" --mode push --json 2>/dev/null || true)"
+if JSON_OUT="${json_out}" python3 - <<'PY'; then
+import json, os
+doc = json.loads(os.environ["JSON_OUT"])
+assert doc["ok"] is False
+fail = doc["failures"][0]
+assert fail["reread"] == [], fail["reread"]
+assert "Add focused unit tests" in fail.get("remediation", ""), fail
+PY
+	ok "proof_gate.py --json: empty reread and populated remediation when no docs exist"
+else
+	no "proof_gate.py --json: unexpected reread/remediation (${json_out})"
+fi
+
+# 9b. Collector repo with AGENTS.md + CONTRIBUTING.md (still no .agents/)
+R_DOC_COLL="${WORK}/doc-collector"
+init_repo "${R_DOC_COLL}" "git@github.com:eshu-hq/eshu-collector-terraform-state.git" 0
+printf '# Agents\n' >"${R_DOC_COLL}/AGENTS.md"
+printf '# Contributing\n' >"${R_DOC_COLL}/CONTRIBUTING.md"
+git -C "${R_DOC_COLL}" add -A && git -C "${R_DOC_COLL}" commit -q -m "add repo docs"
+git -C "${R_DOC_COLL}" checkout -q -b feat/doc-coll
+mkdir -p "${R_DOC_COLL}/internal/state"
+cat >"${R_DOC_COLL}/internal/state/parse.go" <<'EOF'
+package state
+import "time"
+func Parse() { time.Sleep(time.Millisecond) }
+EOF
+printf 'package state\nimport "testing"\nfunc TestParse(t *testing.T) { Parse() }\n' >"${R_DOC_COLL}/internal/state/parse_test.go"
+git -C "${R_DOC_COLL}" add -A && git -C "${R_DOC_COLL}" commit -q -m "add escape hatch"
+
+run_hook "${HOOK}" "$(mk_payload "${R_DOC_COLL}" "git push origin feat/doc-coll")"
+if [ "${OUT_RC}" -eq 2 ] &&
+	! printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "Remediation:" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "escape hatches" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "AGENTS.md" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "CONTRIBUTING.md"; then
+	ok "collector repo with AGENTS.md/CONTRIBUTING.md: prints remediation and existing repo docs, no .agents/skills/"
+else
+	no "collector repo with AGENTS.md/CONTRIBUTING.md: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
+
+run_hook "${HOOK}" "$(mk_payload "${R_DOC_COLL}" "gh pr create --title 't' --body-file ${WORK}/pr-bad-shape.md")"
+if [ "${OUT_RC}" -eq 2 ] &&
+	! printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "Remediation:" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "AGENTS.md"; then
+	ok "collector repo pr-shape failure: omits dead .agents/skills/publish/ path and prints remediation + existing docs"
+else
+	no "collector repo pr-shape failure: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
+
+# 9c. Repo where .agents/skills/code-review/references/proof-matrix.md DOES exist on disk
+R_SKILL="${WORK}/with-skill-doc"
+init_repo "${R_SKILL}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_SKILL}/.agents/skills/code-review/references" \
+	"${R_SKILL}/.agents/skills/publish/references" \
+	"${R_SKILL}/docs/public/reference"
+printf '# Proof matrix\n' >"${R_SKILL}/.agents/skills/code-review/references/proof-matrix.md"
+printf '# PR templates\n' >"${R_SKILL}/.agents/skills/publish/references/pr-templates.md"
+printf '# Local testing\n' >"${R_SKILL}/docs/public/reference/local-testing.md"
+git -C "${R_SKILL}" add -A && git -C "${R_SKILL}" commit -q -m "seed existing skill and local-testing docs"
+git -C "${R_SKILL}" checkout -q -b feat/skill-doc
+mkdir -p "${R_SKILL}/pkg/svc"
+printf 'package svc\nfunc Run() int { return 1 }\n' >"${R_SKILL}/pkg/svc/run.go"
+git -C "${R_SKILL}" add -A && git -C "${R_SKILL}" commit -q -m "add untested go"
+
+run_hook "${HOOK}" "$(mk_payload "${R_SKILL}" "git push origin feat/skill-doc")"
+if [ "${OUT_RC}" -eq 2 ] &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/code-review/references/proof-matrix.md" &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F "docs/public/reference/local-testing.md" &&
+	! printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/golang-engineering/SKILL.md"; then
+	ok "repo with proof-matrix.md on disk: prints existing skill + local-testing paths and omits missing golang-engineering path"
+else
+	no "repo with proof-matrix.md on disk: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
+
+run_hook "${HOOK}" "$(mk_payload "${R_SKILL}" "gh pr create --title 't' --body-file ${WORK}/pr-bad-shape.md")"
+if [ "${OUT_RC}" -eq 2 ] &&
+	printf '%s' "${OUT_STDERR}" | rg -q -F ".agents/skills/publish/references/pr-templates.md"; then
+	ok "repo with pr-templates.md on disk: prints existing pr-templates.md path"
+else
+	no "repo with pr-templates.md on disk: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
