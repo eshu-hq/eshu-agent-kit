@@ -232,6 +232,26 @@ expect_no_targets "echo of a write that nothing executes" "echo \"open('x.go','w
 expect 2 "RED uv run python -c write is refused" "${REPO}" "uv run python -c \"open('${GO}','w')\""
 expect 2 "RED echo piped into python3 is refused" "${REPO}" "echo \"open('${GO}','w').write('x')\" | python3"
 
+# Stdin is code only for a bare interpreter (`python3`, `python3 -`, `perl`):
+# with -m, -c or a script operand the piped or heredoc text is data.
+expect_no_targets "echo into python3 -m json.tool is data, not code" "echo \"open('x.go','w')\" | python3 -m json.tool"
+expect_no_targets "echo into python3 -c reading stdin is data, not code" "echo \"open('x.go','w')\" | python3 -c 'import sys; print(sys.stdin.read())'"
+expect_no_targets "echo into python3 script.py is data, not code" "echo \"open('x.go','w')\" | python3 scripts/count.py"
+expect_no_targets "heredoc into python3 -m json.tool is data, not code" "python3 -m json.tool <<EOF
+open('x.go','w')
+EOF"
+expect_no_targets "echo into perl script.pl is data, not code" "echo \"open(F, '>x.go')\" | perl scripts/count.pl"
+[ "$(targets_of "python3 -u - <<EOF
+open('${GO}','w')
+EOF")" = "${GO}" ] && ok "helper: heredoc into python3 -u - is scanned" || no "helper: heredoc into python3 -u - is scanned"
+[ "$(targets_of "echo \"open(F, '>${GO}')\" | perl")" = "${GO}" ] &&
+	ok "helper: echo piped into bare perl is scanned" || no "helper: echo piped into bare perl is scanned"
+expect 2 "RED echo piped into python3 on the next line is refused" "${REPO}" "echo \"open('${GO}','w').write('x')\" |
+python3"
+expect 2 "RED uvx python -c write is refused" "${REPO}" "uvx python -c \"open('${GO}','w')\""
+expect 2 "RED uv tool run python -c write is refused" "${REPO}" "uv tool run python -c \"open('${GO}','w')\""
+expect 2 "RED uvx --from pkg python -c write is refused" "${REPO}" "uvx --from requests python -c \"open('${GO}','w')\""
+
 # Pathological inputs must finish fast: a backtracking pattern once let
 # `open(f, '>` plus a long run of spaces stall every Bash call (N=2000 took 7 s).
 python3 - "${HELPER}" <<'PY' && ok "helper: pathological long inputs finish in under 1 s each" || no "helper: pathological long inputs finish in under 1 s each"

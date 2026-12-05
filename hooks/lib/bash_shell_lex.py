@@ -225,7 +225,10 @@ def split_commands(toks):
         if kind == "sep":
             if argv or redirs:
                 cmds.append((argv, redirs, [], cur_up))
-            cur_up = argv if argv and text in ("|", "|&") else None
+            if argv and text in ("|", "|&"):
+                cur_up = argv
+            elif not (text == "\n" and not argv and not redirs):
+                cur_up = None  # a newline right after a pipe keeps its upstream
             argv, redirs = [], []
             if text == "\n":
                 for idx in range(line_start, len(cmds)):

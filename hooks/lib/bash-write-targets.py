@@ -16,7 +16,8 @@ Recognized writes:
   * `sed -i` (GNU `-i`, `-i.bak`, `--in-place`, and BSD `-i ''`/`-i .bak`) and
     `perl -i`/`-pi`;
   * `cp`/`mv` destinations, including `-t DIR` and an existing directory;
-  * (only in a python/perl `-c`/`-e` argument or heredoc body) a literal path
+  * (only in a python/perl `-c`/`-e` argument, or in a heredoc body or literal
+    `echo`/`printf` pipe when stdin is the program) a literal path
     in Python `open(p, 'w'|'a'|'x'|'r+'...)`,
     `Path(p).write_text(`/`write_bytes(`/`.open('w')` (also through a simple
     `name = 'lit'` or `name = Path('lit')` binding), and Perl `open(FH, '>',
@@ -55,6 +56,8 @@ RUN_VAL_FLAGS = {
     "poetry": {"-C", "--directory", "--project"},
     "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
 }
+# `uvx PROG` is `uv tool run PROG`: no `run` word follows, the program does.
+RUN_VAL_FLAGS["uvx"] = RUN_VAL_FLAGS["uv"] | {"--from"}
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -96,11 +99,12 @@ class Collector(object):
 
 
 def strip_run_wrapper(argv):
-    """Return argv after `uv run [opts]` (also poetry/pipx), or None when it is
-    not that form (`uv pip install ...`)."""
-    values = RUN_VAL_FLAGS[os.path.basename(argv[0][0])]
+    """Return argv after `uv run [opts]` (also `uv tool run`, `uvx`, poetry and
+    pipx), or None when it is not that form (`uv pip install ...`)."""
+    runner = os.path.basename(argv[0][0])
+    values = RUN_VAL_FLAGS[runner]
     rest = argv[1:]
-    seen_run = False
+    seen_run = runner == "uvx"
     k = 0
     while k < len(rest):
         word = rest[k][0]
@@ -113,6 +117,9 @@ def strip_run_wrapper(argv):
         elif word == "run":
             seen_run = True
             k += 1
+        elif word == "tool" and runner == "uv" and k + 1 < len(rest) and rest[k + 1][0] == "run":
+            k += 2
+            seen_run = True
         else:
             return None
     return rest[k:] if seen_run else None
@@ -256,6 +263,37 @@ def script_arg(args, letters):
     return None
 
 
+def stdin_is_code(name, args):
+    """True when piped or heredoc stdin is the program the interpreter runs.
+
+    That is a bare `python3`/`perl`, or `python3 -` / `perl -`. Inline code
+    (`-c`, `-e`), a module (`-m`) or a script operand means stdin is only data.
+    """
+    perl = name == "perl"
+    k = 0
+    while k < len(args):
+        word = args[k][0]
+        k += 1
+        if word == "-":
+            return True
+        if word == "--":
+            return k >= len(args)
+        if word.startswith("--"):
+            continue
+        if word.startswith("-") and len(word) > 1:
+            body = word[1:]
+            if perl:
+                if any(ch in body for ch in "eE"):
+                    return False
+            elif any(ch in body for ch in "cm"):
+                return False
+            elif body in ("W", "X"):
+                k += 1  # python's -W/-X take a separate value operand
+            continue
+        return False
+    return True
+
+
 def analyze(col, text, cwd, depth):
     for argv, redirs, bodies, upstream in split_commands(tokenize(text)):
         for op, word, dyn in redirs:
@@ -294,12 +332,14 @@ def analyze(col, text, cwd, depth):
             # Literal writes count only where code actually runs: the -c/-e
             # argument and heredoc bodies, never an rg pattern or a gh comment
             # that merely quotes `open('x.go', 'w')`.
-            code = [script_arg(args, "c" if name != "perl" else "eE")] + bodies
-            # `echo '<code>' | python3` runs the echoed text; only a literal
-            # echo/printf upstream is read, never an arbitrary producer.
-            up = strip_wrappers(upstream) if upstream else []
-            if up and os.path.basename(up[0][0]) in ("echo", "printf"):
-                code += [w for w, _ in up[1:]]
+            code = [script_arg(args, "c" if name != "perl" else "eE")]
+            if stdin_is_code(name, args):
+                # `echo '<code>' | python3` runs the echoed text; only a literal
+                # echo/printf upstream is read, never an arbitrary producer.
+                code += bodies
+                up = strip_wrappers(upstream) if upstream else []
+                if up and os.path.basename(up[0][0]) in ("echo", "printf"):
+                    code += [w for w, _ in up[1:]]
             for snippet in code:
                 for lit in literal_writes(snippet or ""):
                     col.add(lit, False, cwd)

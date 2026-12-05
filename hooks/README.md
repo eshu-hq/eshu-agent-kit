@@ -52,8 +52,11 @@ file when it uses:
 - a Python `open(path, 'w'|'a'|'x'|'r+')`, `Path(path).write_text(` / `write_bytes(`,
   or Perl `open(FH, '>', path)`, with a literal path (also through a plain
   `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument,
-  a heredoc attached to a `python` / `perl` command, or a literal `echo` / `printf`
-  piped into one (`echo "open('x.go','w')" | python3`). `uv run`, `poetry run` and
+  or, when stdin is the program (a bare `python3` / `perl`, or `python3 -` /
+  `perl -`), from a heredoc or a literal `echo` / `printf` piped in
+  (`echo "open('x.go','w')" | python3`, also with the command on the next line).
+  Piped or heredoc text given to `python3 -m MOD`, `python3 -c` or a script operand is
+  data, not code, and is not read. `uv run`, `uv tool run`, `uvx`, `poetry run` and
   `pipx run` are looked through to the interpreter. An `rg` pattern or a `gh`
   comment that quotes `open('x.go', 'w')` is text, not a write.
 
@@ -79,7 +82,10 @@ Roots are compared by canonical path, so a symlinked project directory, a traili
 slash, or a `..` hop does not change which root is trusted. A linked git worktree of
 the trusted root is trusted too, and its own table runs: its `.git` file must name an
 entry under `<trusted>/.git/worktrees/` whose `gitdir` back-link names that worktree,
-so a foreign clone cannot claim the relationship by writing a pointer file. A path
+so a foreign clone cannot claim the relationship by writing a pointer file. The
+relationship runs one way. A session rooted in a linked worktree trusts only that
+worktree's table: the main checkout and sibling worktrees fall back to the builtin
+table and log `nudge-table-untrusted`. A path
 under any other kit root is checked against the builtin table alone, and that root's
 table never runs; when such a table exists and is skipped, the hook appends a
 `nudge-table-untrusted` telemetry event instead of failing silently. Global installs

@@ -248,14 +248,14 @@ nudge_root_trusted() {
 	canon="$(nudge_canon_dir "$root")" || return 1
 	[ "$canon" = "$TRUSTED_CANON" ] && return 0
 	[ -f "$canon/.git" ] || return 1
-	IFS= read -r line <"$canon/.git" || [ -n "$line" ]
+	IFS= read -r line 2>/dev/null <"$canon/.git" || [ -n "$line" ]
 	[[ "$line" == "gitdir: "* ]] || return 1
 	gd="${line#gitdir: }"
 	[[ "$gd" == /* ]] || gd="$canon/$gd"
 	gd="$(nudge_canon_dir "$gd")" || return 1
 	[[ "$gd" == "$TRUSTED_CANON/.git/worktrees/"* ]] || return 1
 	[ -f "$gd/gitdir" ] || return 1
-	IFS= read -r back <"$gd/gitdir" || [ -n "$back" ]
+	IFS= read -r back 2>/dev/null <"$gd/gitdir" || [ -n "$back" ]
 	[[ "$back" == */.git ]] || return 1
 	back="$(nudge_canon_dir "${back%/.git}")" || return 1
 	[ "$back" = "$canon" ]
