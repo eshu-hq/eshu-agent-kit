@@ -12,7 +12,7 @@ index files.
 | Eshu skills | 21 | `skills/eshu/` | Claude Code plugin, or `install.sh` on any harness |
 | Core skills | 8 | `skills/core/` | Claude Code plugin, or `install.sh` on any harness |
 | Subagent roles | 10 | `agents/` (source: `agents/roles.json`) | `install.sh --agents` |
-| Hooks | 11 | `hooks/` | Plugin via `hooks/hooks.json`, or `install.sh --hooks` plus manual wiring |
+| Hooks | 13 | `hooks/` | Plugin via `hooks/hooks.json`, or `install.sh --hooks` plus manual wiring |
 | Path-scoped rules | 12 | `rules/` | `install.sh --rules` (Claude Code) |
 | Process docs | 16 | `docs/eshu/` | Linked from the skills that cite them |
 
@@ -31,7 +31,7 @@ No name means all of them.
 
 | Harness | Skills | Roles | Hooks | Rules |
 | --- | --- | --- | --- | --- |
-| Claude Code | plugin or installer | installer | plugin registers all 11 | yes (`--rules`) |
+| Claude Code | plugin or installer | installer | plugin registers all 13 | yes (`--rules`) |
 | Codex, OpenCode, Muse, Cursor | installer | installer | separate install + explicit registration | no |
 | Antigravity (`agy`) | installer (`~/.gemini/config/skills`, repo `.agents/skills`) | installer (`~/.gemini/config/agents`, repo `.agy/agents`) + `agy-exec` | separate install (`--hooks --repo`, or `--hooks --global agy`) | no |
 

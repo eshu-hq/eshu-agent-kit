@@ -222,7 +222,7 @@ rm -f "${goalf}"
 
 # 6. Failure safety: every path exits 0 and prints no verdict (never a deny).
 fresh
-for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard goal-continue; do
+for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny worktree-edit-guard goal-continue; do
 	for junk in 'garbage' '' '[]' '{"toolCall":"x"}' 'null'; do
 		run "${w}" "${junk}"
 		check "${w}: payload '${junk}' -> neutral (empty)" is_neutral
@@ -243,7 +243,7 @@ pl agy-pretool-edit.json >"${work}/missing-wrapper.json"
 out="$(cd "${repo2}/.agents" && sh -c "$(hook_cmd "${repo2}" skill-nudge)" <"${work}/missing-wrapper.json" 2>/dev/null)"
 rc=$?
 check "a missing wrapper prints nothing from the hooks.json command itself" is_neutral
-for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard goal-continue; do
+for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny worktree-edit-guard goal-continue; do
 	rm -rf "${work}/nolib" && mkdir -p "${work}/nolib/lib" && cp "${repo}/.agy/hooks/${w}.sh" "${work}/nolib/${w}.sh"
 	# A file, not a pipe: the wrapper exits without reading stdin, and a pipe
 	# writer would die of SIGPIPE under pipefail.
