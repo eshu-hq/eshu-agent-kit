@@ -384,10 +384,23 @@ def main():
                     combined = (sh.stdout + "\n" + sh.stderr).strip()
                     fail_lines = [ln for ln in combined.splitlines() if ln.startswith("FAIL ")]
                     detail = "\n".join(fail_lines) if fail_lines else combined
-                    blocks.append(
-                        f"proof-gate (pr-shape): {m['kind']} failed check-shape.sh --pr:\n{detail}\n"
-                        "Re-read: .agents/skills/publish/references/pr-templates.md"
+                    repo_root = target_dir
+                    if os.path.isdir(target_dir):
+                        top = pg_mod.run_git(target_dir, "rev-parse", "--show-toplevel")
+                        if top.returncode == 0 and top.stdout.strip():
+                            repo_root = top.stdout.strip()
+                    reread, has_skill = pg_mod.rules.resolve_reread_paths(
+                        repo_root, [".agents/skills/publish/references/pr-templates.md"]
                     )
+                    msg = f"proof-gate (pr-shape): {m['kind']} failed check-shape.sh --pr:\n{detail}"
+                    if not has_skill:
+                        msg += (
+                            "\nRemediation: Start the PR body with a Refs/Closes line, a bold one-sentence summary, "
+                            "an At a glance table, and a ## Proof section."
+                        )
+                    if reread:
+                        msg += "\nRe-read: " + ", ".join(reread)
+                    blocks.append(msg)
 
             if os.path.isdir(target_dir):
                 rc, _, err = _with_seg_env(env, lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file))

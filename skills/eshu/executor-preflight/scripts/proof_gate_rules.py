@@ -46,15 +46,54 @@ RE_PERF_COMPARE = re.compile(r"(?i)\b(?:benchstat|before|after|baseline|delta|bu
 RE_NOT_APPLICABLE = re.compile(r"(?i)\bnot[_ ]applicable\b|\bN/A\b")
 
 PROOF_REREAD = {
-    "focused-tests": [".agents/skills/code-review/references/proof-matrix.md"],
+    "focused-tests": [
+        ".agents/skills/code-review/references/proof-matrix.md",
+        "docs/public/reference/local-testing.md",
+    ],
     "race": [".agents/skills/concurrency-deadlock-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
-    "live-postgres": [".agents/skills/postgres-rigor/SKILL.md", "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"],
+    "live-postgres": [
+        ".agents/skills/postgres-rigor/SKILL.md",
+        "specs/ci-pr-workflows.d/postgres-scheduled-live.yml",
+        "docs/public/reference/local-testing.md",
+    ],
     "contention": [".agents/skills/concurrency-deadlock-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
     "producer-consumer": [".agents/skills/correlation-truth/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
     "scaled-perf": [".agents/skills/performance-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
     "contract-golden": [".agents/skills/contract-rigor/SKILL.md", ".agents/skills/code-review/references/proof-matrix.md"],
     "ui-runtime": [".agents/skills/code-review/references/proof-matrix.md"],
     "flow-diagram": [".agents/skills/code-review/references/proof-matrix.md"],
+}
+
+FALLBACK_REREAD_DOCS = (
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "docs/public/reference/local-testing.md",
+)
+
+CHECK_REMEDIATION = {
+    "pr-live-enrollment": (
+        "Enroll DSN/live-gated *_test.go files in scripts/lib/postgres_scheduled_inventory.d/*.json "
+        "and specs/ci-pr-workflows.d/postgres-scheduled-live.yml "
+        "(avoid reading ESHU_POSTGRES_DISPOSABLE directly in readiness.json tests)."
+    ),
+    "removed-sql-refs": (
+        "Update or remove stale references to removed SQL CTEs in untouched *_test.go files."
+    ),
+    "untested-source-diff": (
+        "Add focused unit tests covering the changed package before pushing "
+        "(or cite an executed test command in ## Proof for PRs)."
+    ),
+    "added-escape-hatches": (
+        "Remove or justify added Go escape hatches (t.Skip, time.Sleep, //nolint, #nosec) "
+        "and fix the underlying test or lint issue."
+    ),
+    "cited-shas": (
+        "Re-run verification at HEAD and update stale or pre-rebase commit SHAs in the PR body."
+    ),
+    "proof-rows": (
+        "Account for every triggered proof requirement in ## Proof with executed command/result, "
+        "numeric before/after metrics, or an explicit not_applicable reason."
+    ),
 }
 
 REQ_EVIDENCE_RES = {
@@ -246,6 +285,7 @@ def check_untested_source(changed_files, mode, proof_text):
     reread = [".agents/skills/code-review/references/proof-matrix.md"]
     if any(f.lower().endswith(".go") for f in uncovered):
         reread.append(".agents/skills/golang-engineering/SKILL.md")
+    reread.append("docs/public/reference/local-testing.md")
     hint = (
         "add/update a matching test file in the same package/directory (or set ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF=1 if genuinely untestable)"
         if mode == "push"
@@ -332,11 +372,27 @@ def check_proof_rows(req_ids, req_triggers, proof_text):
     return {"name": "proof-rows", "status": "PASS", "detail": f"all {len(req_ids)} proof requirement(s) accounted for in ## Proof"}
 
 
-def format_failure_report(mode, req_ids, failures):
+def resolve_reread_paths(repo_dir, candidates):
+    """Return (existing_paths, has_skill_doc) filtered to paths present in repo_dir."""
+    if not repo_dir:
+        return [], False
+    existing = []
+    for rel in candidates:
+        if rel and rel not in existing and os.path.exists(os.path.join(repo_dir, rel)):
+            existing.append(rel)
+    has_skill = any(p.startswith(".agents/skills/") for p in existing)
+    if not has_skill:
+        for rel in FALLBACK_REREAD_DOCS:
+            if rel not in existing and os.path.exists(os.path.join(repo_dir, rel)):
+                existing.append(rel)
+    return existing, has_skill
+
+
+def format_failure_report(mode, req_ids, failures, repo_dir=""):
     lines = [f"proof-gate ({mode}): BLOCKED — {len(failures)} static check(s) failed"]
     if req_ids:
         lines.append("Triggered proofreq IDs: " + ", ".join(req_ids))
-    reread = []
+    raw_reread, remediations = [], []
     for f in failures:
         lines.append(f"  - [{f['name']}] {f['detail']}")
         if f.get("files"):
@@ -344,8 +400,25 @@ def format_failure_report(mode, req_ids, failures):
             extra = f" (+{len(f['files']) - 5} more)" if len(f["files"]) > 5 else ""
             lines.append(f"      triggered by: {shown}{extra}")
         for p in f.get("reread") or []:
-            if p not in reread:
-                reread.append(p)
+            if p not in raw_reread:
+                raw_reread.append(p)
+        rem = f.get("remediation")
+        if rem and rem not in remediations:
+            remediations.append(rem)
+    if repo_dir:
+        reread, has_skill = resolve_reread_paths(repo_dir, raw_reread)
+    else:
+        reread = raw_reread
+        has_skill = any(p.startswith(".agents/skills/") for p in reread)
+    if not has_skill:
+        for f in failures:
+            rem = f.get("remediation") or CHECK_REMEDIATION.get(f["name"], "")
+            if rem and rem not in remediations:
+                remediations.append(rem)
+    if remediations:
+        lines.append("Remediation:")
+        for rem in remediations:
+            lines.append(f"  - {rem}")
     if reread:
         lines.append("Re-read before retrying:")
         for p in reread:
