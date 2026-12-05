@@ -188,6 +188,28 @@ run_hook '{"session_id":"x","tool_name":"Bash","tool_input":{"command":["echo","
 run_hook '{"session_id":"x","tool_name":"Bash","tool_input":{}}'
 [ "${LAST_RC}" -eq 0 ] && ok "GREEN Bash payload with no command fails open" || no "GREEN Bash payload with no command fails open (rc=${LAST_RC})"
 
+# JSON may spell any character of the command as \uXXXX, with hex digits in
+# either case. The pure-bash screen reads the raw payload, so an escaped write
+# must still reach the helper, which decodes the JSON. The paths are relative:
+# the absolute temp path could itself contain a screen token.
+escaped_payload() { # <command as raw JSON string text>
+	printf '{"session_id":"%s","tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "${SID}" "${REPO}" "$1"
+}
+cleanup_markers
+for row in 'uppercase-hex redirect|echo x \u003E pkg/x.go' \
+	'lowercase-hex redirect|echo x \u003e pkg/x.go' \
+	'escaped tee|echo x | \u0074ee pkg/x.go' \
+	'escaped sed -i|s\u0065d -i s/a/b/ pkg/x.go'; do
+	run_hook "$(escaped_payload "${row#*|}")"
+	[ "${LAST_RC}" -eq 2 ] && ok "RED JSON-escaped command: ${row%%|*}" ||
+		no "RED JSON-escaped command: ${row%%|*} (rc=${LAST_RC})"
+done
+run_hook "$(printf '{"session_id":"%s","tool_name":"Bash","cwd":"%s","tool_input":{"\\u0063ommand":"echo x > pkg/x.go"}}' "${SID}" "${REPO}")"
+[ "${LAST_RC}" -eq 2 ] && ok "RED JSON-escaped command key" || no "RED JSON-escaped command key (rc=${LAST_RC})"
+run_hook "$(escaped_payload 'cat \u0022pkg/x.go\u0022')"
+[ "${LAST_RC}" -eq 0 ] && ok "GREEN JSON-escaped read-only command" ||
+	no "GREEN JSON-escaped read-only command (rc=${LAST_RC})"
+
 # --- helper contract: what is, and is not, read as a write ---
 # The hook-level GREEN cases above would pass even if /dev/null or an fd dup
 # resolved to a path, because neither is a governed surface. Pin the helper's

@@ -55,9 +55,12 @@ command -v python3 >/dev/null 2>&1 || exit 0
 # never write a file, and then looks for any substring a recognized write form
 # needs. The screen is a superset of bash-write-targets.py, so a miss here is a
 # command that cannot write a recognized file; a false hit only costs a Python
-# start.
+# start. JSON may spell any character, in a key or a value, as \uXXXX (hex in
+# either case), which no substring test can see through, so a payload holding
+# any \u escape goes to the helper, which decodes the JSON.
 nudge_bash_screen() {
 	local rest piece trail cmd="" noise
+	[[ "$1" == *'\u'* ]] && return 0
 	[[ "$1" =~ \"command\"[[:space:]]*:[[:space:]]*\" ]] || return 1
 	rest="${1#*"${BASH_REMATCH[0]}"}"
 	while :; do
@@ -75,7 +78,7 @@ nudge_bash_screen() {
 	for noise in '2>&1 ' '>&2 ' '2>/dev/null ' '&>/dev/null ' '>/dev/null ' '> /dev/null '; do
 		cmd="${cmd//"$noise"/ }"
 	done
-	[[ "$cmd" == *">"* || "$cmd" == *u003e* || "$cmd" == *tee* || "$cmd" == *sed* ||
+	[[ "$cmd" == *">"* || "$cmd" == *tee* || "$cmd" == *sed* ||
 		"$cmd" == *perl* || "$cmd" == *cp* || "$cmd" == *mv* || "$cmd" == *open* ||
 		"$cmd" == *write_* ]]
 }
