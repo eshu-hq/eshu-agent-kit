@@ -7,7 +7,8 @@
 #   - `grep` (use rg), `find` (use rg --files), `git stash` (all worktrees
 #     share one stash stack), and `--no-verify` on git (fix the failing hook);
 #   - Copilot review requests: `gh pr edit --add-reviewer`, `gh pr create
-#     --reviewer`, and `gh api` calls to requested_reviewers naming copilot;
+#     --reviewer`, and `gh api` writes to pulls/<n>/requested_reviewers whose
+#     reviewers[] or team_reviewers[] value names copilot;
 #   - `make pre-push` / `make pre-pr` / `make pre-pr-full` from a subagent
 #     session (PreToolUse input carries `agent_id` only inside a subagent).
 #

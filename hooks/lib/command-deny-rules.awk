@@ -57,7 +57,7 @@ function gitrules(d, k, n,   j, sc, m, w, skip, len, q, ch)
 	}
 }
 
-function ghrules(d, k, n,   j, w, lw, p1, p2, val, rr, method, write, input, cop)
+function ghrules(d, k, n,   j, w, lw, p1, p2, val, rr, method, write, input, cop, ep)
 {
 	p1 = ""
 	p2 = ""
@@ -93,14 +93,32 @@ function ghrules(d, k, n,   j, w, lw, p1, p2, val, rr, method, write, input, cop
 		write = 0
 		input = 0
 		cop = 0
+		ep = 0
 		for (j = k + 1; j <= n; j++) {
 			lw = tolower(W[d, j])
-			if (index(lw, "requested_reviewers")) rr = 1
-			if (index(lw, "copilot")) cop = 1
+			# The endpoint word itself must be the reviewers path; a body or a
+			# repository name that only mentions it does not count.
+			if (lw ~ /^(https?:\/\/[^\/]+\/)?\/?repos\/[^\/=]+\/[^\/=]+\/pulls\/[^\/=]+\/requested_reviewers\/?$/) {
+				rr = 1
+				ep = gsub(/copilot/, "&", lw)
+			}
+			val = ""
 			if ((lw == "-x" || lw == "--method") && j < n) method = toupper(W[d, j + 1])
 			else if (lw ~ /^--method=/) method = toupper(substr(lw, 10))
 			else if (lw ~ /^-x[a-z]+$/) method = toupper(substr(lw, 3))
-			if (lw == "-f" || lw == "--field" || lw == "--raw-field" || lw ~ /^--(raw-)?field=/ || lw ~ /^-f./) write = 1
+			if (lw == "-f" || lw == "--field" || lw == "--raw-field") {
+				write = 1
+				if (j < n) val = tolower(W[d, j + 1])
+			} else if (lw ~ /^--(raw-)?field=/) {
+				write = 1
+				val = substr(lw, index(lw, "=") + 1)
+			} else if (lw ~ /^-f./) {
+				write = 1
+				val = substr(lw, 3)
+			}
+			# Copilot counts only as a reviewer value: reviewers[]=... or
+			# team_reviewers[]=...
+			if (val ~ /^(team_)?reviewers(\[\])?=/ && index(substr(val, index(val, "=") + 1), "copilot")) cop = 1
 			if (lw == "--input" || lw ~ /^--input=/) {
 				write = 1
 				input = 1
@@ -108,9 +126,9 @@ function ghrules(d, k, n,   j, w, lw, p1, p2, val, rr, method, write, input, cop
 		}
 		# gh sends GET unless a body flag is present; an explicit -X wins.
 		if (method == "") method = write ? "POST" : "GET"
-		# Copilot must appear in this gh command's own words; the payload of
-		# `--input` is invisible here, so only then is the whole command read.
-		if (input && index(LOWALL, "copilot")) cop = 1
+		# The payload of `--input` is invisible here, so then the whole command
+		# is read, less any copilot the endpoint word itself supplies.
+		if (input && gsub(/copilot/, "&", LOWALL) > ep) cop = 1
 		if (rr && cop && method != "GET" && method != "DELETE") {
 			hit("Copilot review requests are blocked here (requested_reviewers API); request human or named reviewers only.")
 		}

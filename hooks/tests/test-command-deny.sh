@@ -145,6 +145,9 @@ deny 'gh pr create --title t --body b --reviewer copilot'
 deny 'gh pr create --reviewer @Copilot'
 deny 'gh api repos/o/r/pulls/12/requested_reviewers -X POST -f "reviewers[]=copilot"'
 deny 'gh api repos/o/r/pulls/12/requested_reviewers -f "reviewers[]=Copilot"'
+deny 'gh api -X POST /repos/{owner}/{repo}/pulls/12/requested_reviewers -F "team_reviewers[]=copilot-team"'
+deny 'gh api repos/o/r/pulls/12/requested_reviewers --field=reviewers[]=copilot'
+deny 'gh api repos/o/copilot-tools/pulls/12/requested_reviewers -f "reviewers[]=copilot"'
 deny 'gh api repos/o/r/pulls/12/requested_reviewers --method POST --input - <<EOF
 {"reviewers":["copilot"]}
 EOF'
@@ -210,6 +213,10 @@ allow 'gh api repos/o/r/pulls/1/requested_reviewers --jq ".users[].login" | rg -
 allow 'gh api repos/o/r/pulls/1/requested_reviewers -f "reviewers[]=alice" | rg copilot'
 allow 'gh api repos/o/r/pulls/1/requested_reviewers -q ".users[] | select(.login==\"Copilot\")"'
 allow 'gh api repos/o/r/pulls/12/requested_reviewers -X POST -f "reviewers[]=alice"'
+allow 'gh api repos/o/r/issues/1/comments -f "body=the requested_reviewers rule blocks copilot"'
+allow 'gh api repos/o/copilot-tools/pulls/1/requested_reviewers -X POST -f "reviewers[]=alice"'
+allow 'gh api repos/o/r/pulls/1/requested_reviewers -X POST -f "body=copilot" -f "reviewers[]=alice"'
+allow 'gh api repos/o/copilot-tools/pulls/1/requested_reviewers --input r.json'
 allow 'gh pr view 12'
 allow 'git commit -m "$(cat <<'"'"'EOF'"'"'
 fix: stop using grep and find
@@ -375,9 +382,14 @@ if os.environ["CD_F"]:
     ti["file_path"] = os.environ["CD_F"]
 print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "write_file", "cwd": os.environ["CD_CWD"], "tool_input": ti}))'
 }
-err="$(muse_edit "a.txt" "${WORK}/loose.txt" | bash "${MREPO}/.muse/hooks/worktree-edit-guard.sh" 2>&1 >/dev/null)"
+# Both files are outside the repo, so each alone passes: only the mismatch
+# check can refuse this payload.
+err="$(muse_edit "${WORK}/loose.txt" "${WORK}/other.txt" | bash "${MREPO}/.muse/hooks/worktree-edit-guard.sh" 2>&1 >/dev/null)"
 rc=$?
-[ "${rc}" -eq 2 ] && [ -n "${err}" ] && ok "RED muse edit wrapper denies path and file_path that differ" || no "RED muse edit wrapper denies path and file_path that differ (rc=${rc}, err=${err})"
+case "${rc}:${err}" in
+2:*'two different files'*) ok "RED muse edit wrapper denies path and file_path that differ" ;;
+*) no "RED muse edit wrapper denies path and file_path that differ (rc=${rc}, err=${err})" ;;
+esac
 err="$(muse_edit "${WORK}/loose.txt" "a.txt" | bash "${MREPO}/.muse/hooks/worktree-edit-guard.sh" 2>&1 >/dev/null)"
 rc=$?
 [ "${rc}" -eq 2 ] && [ -n "${err}" ] && ok "RED muse edit wrapper denies differing fields when the safe one is path" || no "RED muse edit wrapper denies differing fields when the safe one is path (rc=${rc}, err=${err})"

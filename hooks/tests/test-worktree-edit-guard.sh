@@ -205,6 +205,13 @@ edit_deny "file_path with a newline that would fold into .." "${MAIN}/x/."$'\n'"
 edit_deny "file_path with a newline under an exempt prefix" "${MAIN}/scratch/."$'\n'"./../../src/a.txt" "${MAIN}" A=1
 edit_deny "cwd with a newline" "a.txt" "${MAIN}/x/."$'\n'"./../../src" A=1
 edit_deny "file_path with a tab under an exempt prefix" "${MAIN}/scratch/a"$'\t'".txt" "${MAIN}" A=1
+edit_deny "tab file_path in an unmarked repo with KIT_REQUIRE_WORKTREE=1" "${PLAIN}/a"$'\t'".txt" "${PLAIN}" KIT_REQUIRE_WORKTREE=1
+# Out of scope the refusal does not apply: the guard is opt-in.
+mkdir -p "${WORK}/loose"
+edit_allow "tab file_path in a repo that never opted in" "${PLAIN}/a"$'\t'".txt" "${PLAIN}" A=1
+edit_allow "tab file_path outside any git repo" "${WORK}/loose/a"$'\t'".txt" "${WORK}/loose" A=1
+edit_allow "newline cwd outside any git repo" "a.txt" "${WORK}/loose/x"$'\n'"y" A=1
+edit_allow "tab file_path in a linked worktree of a marked repo" "${WORK}/wt/src/a"$'\t'".txt" "${WORK}/wt" A=1
 out="$(bash "${EDIT_HOOK}" 2>&1 <<<'{"cwd":"/tmp/a\nb","tool_input":{}}')"
 [ $? -eq 0 ] && [ -z "${out}" ] && ok "GREEN control character in cwd with no file_path passes" || no "GREEN control character in cwd with no file_path passes"
 for junk in '' 'not json' '[]' '{"tool_input":{}}'; do

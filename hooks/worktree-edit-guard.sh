@@ -50,20 +50,57 @@ payload="$(cat)"
 # Line 1: cwd. Line 2: the edited file path. A control character in either
 # is refused, never stripped: stripping the newline in ".\n." turns it into
 # "..", and the guard would judge a shallower path than the editor writes.
+# The refusal applies only in scope. Python holds the raw strings, so it walks
+# up from the nearest existing directory of both readings of the path (kernel
+# and lexical) looking for the opt-in marker. It passes the edit when no marker
+# is found and KIT_REQUIRE_WORKTREE is unset, or when each opted-in view sits
+# in a linked worktree or outside a git repo.
 parsed="$(printf '%s' "${payload}" | python3 -c '
-import json, sys
+import json, os, subprocess, sys
 d = json.load(sys.stdin)
 ti = d.get("tool_input")
 fp = ti.get("file_path", "") if isinstance(ti, dict) else ""
 cwd = d.get("cwd", "")
 fp = fp if isinstance(fp, str) else ""
 cwd = cwd if isinstance(cwd, str) else ""
+
+def nearest_dir(p):
+    p = os.path.dirname(p)
+    while p and p != "/" and not os.path.isdir(p):
+        p = os.path.dirname(p)
+    return os.path.realpath(p) if os.path.isdir(p) else ""
+
+def opted_in(w):
+    while True:
+        if os.path.isfile(os.path.join(w, ".agents", "require-worktree")):
+            return True
+        if w == "/":
+            return os.environ.get("KIT_REQUIRE_WORKTREE", "0") == "1"
+        w = os.path.dirname(w)
+
+def git_dir(w, flag):
+    r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                        "-C", w, "rev-parse", "--path-format=absolute", flag],
+                       capture_output=True, text=True)
+    return os.path.realpath(r.stdout.rstrip("\n")) if r.returncode == 0 else ""
+
+def in_scope(target):
+    for view in (target, os.path.normpath(target)):
+        w = nearest_dir(view)
+        if w and opted_in(w):
+            gd = git_dir(w, "--git-dir")
+            if gd and gd == git_dir(w, "--git-common-dir"):
+                return True
+    return False
+
 if fp and any(ord(c) < 32 or ord(c) == 127 for c in fp + cwd):
-    print("\x01CTRL")
+    target = fp if fp.startswith("/") else os.path.join(cwd, fp)
+    print("\x01CTRL" if target.startswith("/") and in_scope(target) else "\x01PASS")
 else:
     print(cwd)
     print(fp)
 ' 2>/dev/null)" || exit 0
+[ "${parsed}" = $'\x01PASS' ] && exit 0
 # The sentinel starts with a control character, which real output never
 # contains, so it cannot collide with a cwd.
 if [ "${parsed}" = $'\x01CTRL' ]; then

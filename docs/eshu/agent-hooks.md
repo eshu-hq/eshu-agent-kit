@@ -24,7 +24,7 @@ ignoring the payload and rebuilding the whole snapshot, which only works for a h
 | `skill-nudge.sh` | Claude | PreToolUse on edits | **blocking** | Refuses an edit until the governing skill is loaded |
 | `skill-loaded.sh` | Claude | PostToolUse on `Skill` | side effect | Records which skills were loaded this session |
 | `guard-live-gate.sh` | Claude | PreToolUse on Bash | **blocking** | Blocks a second live gate on the default ports |
-| `command-deny.sh` | Claude, Muse, agy | PreToolUse on Bash | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr` from a subagent session (Eshu-family repos only) |
+| `command-deny.sh` | Claude, Muse, agy | PreToolUse on Bash | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr`/`pre-pr-full` from a subagent session (Eshu-family repos only) |
 | `worktree-edit-guard.sh` | Claude, Muse, agy | PreToolUse on edits | **blocking** | Refuses an edit in the main checkout of a repo that opted in with `.agents/require-worktree` |
 | `on-compact.sh` | Claude | SessionStart, compact or resume | advisory | Points a re-grounded session at `session-lifecycle` |
 | `goal-continue.sh` | Claude, Codex | Stop | **blocking** | Refuses to end the turn while this session's goal file (`.claude/active-goal.<session_id>`, else the shared `.claude/active-goal`) names unfinished work, and hands the goal back. On Codex the same rule applies; it includes only an allowlisted capacity, policy, or error category. |
