@@ -55,11 +55,11 @@ command -v python3 >/dev/null 2>&1 || exit 0
 # never write a file, and then looks for any substring a recognized write form
 # needs. The screen is a superset of the shell-level write forms
 # bash-write-targets.py reads, so a miss here is a command that cannot write a
-# recognized file, and a false hit only costs a Python start. (A write spelled
-# inside Python or Perl code, such as op''en, is outside both.) JSON may spell
-# any character, in a key or a value, as \uXXXX (hex in either case), which no
-# substring test can see through, so a payload holding any \u escape goes to
-# the helper, which decodes the JSON.
+# recognized file, and a false hit only costs a Python start. (A write through
+# a call the helper does not list, such as Python's shutil.copyfile, is outside
+# both.) JSON may spell any character, in a key or a value, as \uXXXX (hex in
+# either case), which no substring test can see through, so a payload holding
+# any \u escape goes to the helper, which decodes the JSON.
 nudge_bash_screen() {
 	local rest piece trail cmd="" noise
 	local cont='\\\n'
