@@ -28,7 +28,7 @@ for rel in "docs/public/guides/example.md" "docs/internal/guide.md"; do
 		exit 1
 	fi
 	# The note must not send agents to docs eshu-hq/eshu#12066 deleted.
-	if printf '%s' "${err}" | rg -q 'writing-for-agents'; then
+	if printf '%s' "${err}" | rg -q 'writing-for-agents|agent-(git-hygiene|guide|orchestration|verification-details|goal-conditions|hooks(-[a-z-]+)?)\.md'; then
 		printf 'FAIL: block message for %s names a deleted doc: %s\n' "${rel}" "${err}" >&2
 		exit 1
 	fi

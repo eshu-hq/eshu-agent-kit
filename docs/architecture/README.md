@@ -19,7 +19,8 @@ the version your repo pins. The overview diagram is in
 - **`rules/`** — 12 path-scoped rules (Claude Code), with their own lint.
 - **`docs/eshu/`** — process docs the skills link to, so skill links
   resolve inside the kit. Some are kit-owned (their eshu source is deleted)
-  and edited here; the rest mirror eshu. Which is which, and the sync rule,
+  and edited here, two are kit-authored or extracts, and the rest mirror
+  eshu. Which is which, and the sync rule,
   live in [docs/eshu/README.md](../eshu/README.md).
 - **`templates/repo-overlay/`** — the pin + pointer files a product
   repo copies in. Product repos own their overlay; this repo owns the
