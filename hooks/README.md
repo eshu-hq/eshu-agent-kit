@@ -53,23 +53,32 @@ file when it uses:
   or Perl `open(FH, '>', path)`, with a literal path (also through a plain
   `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument,
   or, when stdin is the program (a bare `python3` / `perl`, or `python3 -` /
-  `perl -`), from a heredoc or a literal `echo` / `printf` piped in
-  (`echo "open('x.go','w')" | python3`, also with the command on the next line).
-  Piped or heredoc text is read as data only when the command positively shows it:
-  `-c`/`-m` (python), `-e`/`-E` (perl) or a script operand other than `-`,
-  `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0`. Option values (`-Wonce`,
-  `-MFile::Temp`, `-Ilib/Perl`) are not read as switches, and an option the hook does
-  not recognize leaves stdin scanned. `uv run`, `poetry run` and `pipx run` are looked
-  through to the interpreter; `uvx` and `uv tool run` skip to the first `python` /
-  `perl` word, whatever options come first. An `rg` pattern or a `gh`
-  comment that quotes `open('x.go', 'w')` is text, not a write.
+  `perl -`), from a heredoc, a here-string (`<<< "code"`) or a literal `echo` /
+  `printf` piped in (`echo "open('x.go','w')" | python3`, also with the command on
+  the next line). Piped or heredoc text is read as data only when the command
+  positively shows it: `-c`/`-m` (python), `-e`/`-E` (perl) or a script operand other
+  than `-`, `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` (any slash or dot spelling,
+  such as `//dev/stdin` or `/dev/./stdin`, counts as the same operand). `python -i`
+  keeps reading stdin after its own program, so it is always scanned. Option values
+  (`-Wonce`, `-MFile::Temp`, `-Ilib/Perl`) are not read as switches, and an option the
+  hook does not recognize leaves stdin scanned. `python3.N`, `pypy3` and `perl5.N` are
+  interpreters too. `uv run`, `poetry run`, `pipx run`, `timeout [OPTS] DURATION` and
+  `sudo` / `env` / `nice` and similar are looked through to the program; `uvx` and
+  `uv tool run` skip to the first `python` / `perl` word (an absolute path such as
+  `/usr/bin/python3` counts, a relative tool argument such as `src/python` does not), whatever
+  options come first, but never read the value of `--python` / `-p` as that word. An
+  `rg` pattern or a `gh` comment that quotes `open('x.go', 'w')` is text, not a write.
+  The parsing lives in `lib/bash_interp.py`, the shell lexer in `lib/bash_shell_lex.py`.
 
 Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), following
 `cd DIR` / `pushd DIR` inside the command and `bash -c '...'` wrappers. Heredoc
 bodies and `#` comments are skipped for the shell scan, so `if a > b` in a Go
 snippet is not a redirect. The hook fails open (exit 0) when no target resolves, and
 these forms are not seen at all: a path built from `$VAR`, `$(...)` or a glob; a file
-list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a command that writes through a script it runs (`make gen`);
+list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a
+program run through a wrapper the hook does not know (`ionice`, `stdbuf`, `setsid`,
+`taskset`, `xargs`), an interpreter of another language (`ruby`, `node`), or stdin
+named through a path the hook cannot resolve (`/proc/$$/fd/0`, `../../dev/stdin`); a command that writes through a script it runs (`make gen`);
 and tools that write a governed file without a redirect or a recognized command, such
 as `git apply`, `patch`, `gofmt -w` / `goimports -w`, `git checkout -- FILE`,
 `install`, `dd of=`, and `truncate`. A `[[ a > b ]]` test is read as a redirect. The

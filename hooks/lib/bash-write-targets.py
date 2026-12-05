@@ -38,27 +38,11 @@ import sys
 
 sys.dont_write_bytecode = True  # never drop __pycache__ into a consumer repo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import PYTHON_RE, is_perl, stdin_is_code, strip_wrappers  # noqa: E402
 from bash_shell_lex import split_commands, tokenize  # noqa: E402
 
 MAX_DEPTH = 3
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
-WRAPPERS = {"sudo", "env", "time", "nohup", "command", "exec", "builtin", "nice"}
-WRAPPER_VAL_FLAGS = {
-    "sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t"},
-    "env": {"-u", "-C"},
-    "nice": {"-n"},
-}
-# Runners whose `run` subcommand launches the program that follows it, and the
-# options of each that take a separate value operand.
-RUN_VAL_FLAGS = {
-    "uv": {"--with", "--with-editable", "--with-requirements", "--python", "-p", "--project",
-           "--directory", "--extra", "--group", "--env-file", "--package"},
-    "poetry": {"-C", "--directory", "--project"},
-    "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
-}
-# `uvx PROG` is `uv tool run PROG`: no `run` word follows, the program does.
-RUN_VAL_FLAGS["uvx"] = RUN_VAL_FLAGS["uv"] | {"--from"}
-ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 class Collector(object):
@@ -96,79 +80,6 @@ class Collector(object):
                     self.add(os.path.join(path, os.path.basename(word.rstrip("/"))), False, cwd)
         else:
             self.add(path, False, cwd)
-
-
-INTERPRETER_RE = re.compile(r"^(python[0-9.]*(@.*)?|perl)$")
-
-
-def find_interpreter(words):
-    """Return `words` from the first python/perl word on, or None.
-
-    `uvx` and `uv tool run` take many options (`-w X`, `--index URL`,
-    `--constraints F`, `--from pkg`), so listing the value-taking ones is a
-    losing race. Looking for the interpreter by name needs no such table. A
-    `python@3.12` version request is read as `python`.
-    """
-    for k, (word, dyn) in enumerate(words):
-        if INTERPRETER_RE.match(os.path.basename(word)):
-            return [(word.split("@", 1)[0], dyn)] + list(words[k + 1:])
-    return None
-
-
-def strip_run_wrapper(argv):
-    """Return argv after `uv run [opts]` (also `uv tool run`, `uvx`, poetry and
-    pipx), or None when it is not that form (`uv pip install ...`)."""
-    runner = os.path.basename(argv[0][0])
-    values = RUN_VAL_FLAGS[runner]
-    rest = argv[1:]
-    seen_run = runner == "uvx"
-    if seen_run:
-        found = find_interpreter(rest)
-        if found is not None:
-            return found
-    k = 0
-    while k < len(rest):
-        word = rest[k][0]
-        if word == "--":
-            return rest[k + 1:] if seen_run else None
-        if word.startswith("-") and len(word) > 1:
-            k += 2 if word in values else 1
-        elif seen_run:
-            break
-        elif word == "run":
-            seen_run = True
-            k += 1
-        elif word == "tool" and runner == "uv" and k + 1 < len(rest) and rest[k + 1][0] == "run":
-            k += 2
-            seen_run = True
-            found = find_interpreter(rest[k:])
-            if found is not None:
-                return found
-        else:
-            return None
-    return rest[k:] if seen_run else None
-
-
-def strip_wrappers(argv):
-    argv = list(argv)
-    while argv and ASSIGN_RE.match(argv[0][0]):
-        argv.pop(0)
-    while argv:
-        name = os.path.basename(argv[0][0])
-        if name in RUN_VAL_FLAGS:
-            rest = strip_run_wrapper(argv)
-            if rest is None:
-                break
-            argv = rest
-        elif name in WRAPPERS:
-            argv.pop(0)
-            while argv and (argv[0][0].startswith("-") or ASSIGN_RE.match(argv[0][0])):
-                flag = argv.pop(0)[0]
-                if flag in WRAPPER_VAL_FLAGS.get(name, ()) and argv:
-                    argv.pop(0)
-        else:
-            break
-    return argv
 
 
 def analyze_sed(col, args, cwd):
@@ -273,8 +184,6 @@ def analyze_cp_mv(col, args, cwd):
         col.add_into(operands[-1], operands[:-1], cwd)
 
 
-PYTHON_RE = re.compile(r"^python[0-9.]*$")
-
 
 def script_arg(args, letters):
     """Return the inline-code argument of `python -c` / `perl -e`, or None."""
@@ -285,63 +194,6 @@ def script_arg(args, letters):
         if word == "--":
             break
     return None
-
-
-STDIN_OPERANDS = frozenset(("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"))
-# Short switches that take no value, and that consume the rest of their cluster
-# as a value, per interpreter. A letter in neither set is unknown: fail closed.
-PY_PLAIN = frozenset("bBdEhiIOPqsSuvVxR")
-PY_VALUE = frozenset("WX")  # rest of the cluster, or the next word when none
-PERL_PLAIN = frozenset("acfnpsStTuUwWX")
-PERL_REST = frozenset("mMxlC0dDFiV")  # the rest of the cluster is the value
-PY_LONG_VALUE = frozenset(("--check-hash-based-pycs",))  # takes the next word
-
-
-def stdin_is_code(name, args):
-    """True unless a left-to-right parse proves stdin is only data.
-
-    Fails closed: stdin is scanned unless the parse positively finds inline
-    code (`-c`, `-e`/`-E`), a module (`-m`) or a script operand that does not
-    name stdin. Each short-option cluster is read one letter at a time, so an
-    option value such as `-MFile::Temp`, `-Wonce` or `-Ilib/Perl` is never read
-    as another switch. An operand of `-`, `/dev/stdin`, `/dev/fd/0` or
-    `/proc/self/fd/0` (also after `--`) is the program on stdin. An unknown
-    short or long option is not understood well enough to rule stdin out.
-    """
-    perl = name == "perl"
-    k = 0
-    while k < len(args):
-        word = args[k][0]
-        k += 1
-        if word == "--":
-            return k >= len(args) or args[k][0] in STDIN_OPERANDS
-        if word in STDIN_OPERANDS or not word.startswith("-"):
-            return word in STDIN_OPERANDS
-        if word.startswith("--"):
-            if not perl and word in PY_LONG_VALUE:
-                k += 1
-                continue
-            return True
-        for idx, ch in enumerate(word[1:], 1):
-            if perl:
-                if ch in "eE":
-                    return False
-                if ch == "I":  # perl accepts `-Idir` and `-I dir`
-                    k += 1 if idx == len(word) - 1 else 0
-                    break
-                if ch in PERL_REST:
-                    break
-                if ch not in PERL_PLAIN:
-                    return True
-            else:
-                if ch in "cm":
-                    return False
-                if ch in PY_VALUE:
-                    k += 1 if idx == len(word) - 1 else 0
-                    break
-                if ch not in PY_PLAIN:
-                    return True
-    return True
 
 
 def analyze(col, text, cwd, depth):
@@ -374,15 +226,15 @@ def analyze(col, text, cwd, depth):
                     col.add(word, dyn, cwd)
         elif name == "sed":
             analyze_sed(col, args, cwd)
-        elif name == "perl":
+        elif is_perl(name):
             analyze_perl(col, args, cwd)
         elif name in ("cp", "mv"):
             analyze_cp_mv(col, args, cwd)
-        if PYTHON_RE.match(name) or name == "perl":
+        if PYTHON_RE.match(name) or is_perl(name):
             # Literal writes count only where code actually runs: the -c/-e
             # argument and heredoc bodies, never an rg pattern or a gh comment
             # that merely quotes `open('x.go', 'w')`.
-            code = [script_arg(args, "c" if name != "perl" else "eE")]
+            code = [script_arg(args, "eE" if is_perl(name) else "c")]
             if stdin_is_code(name, args):
                 # `echo '<code>' | python3` runs the echoed text; only a literal
                 # echo/printf upstream is read, never an arbitrary producer.

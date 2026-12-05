@@ -207,11 +207,13 @@ def split_commands(toks):
     A heredoc body belongs to every command on the line that opened it, since
     `cat <<EOF | python3 -` feeds the body to a later command in the pipeline.
     `upstream` is the argv of the command piped into this one (`a | b`), else
-    None.
+    None. A here-string (`<<< word`) is that command's own stdin, so its word
+    joins the bodies of the command it belongs to.
     """
     cmds = []
     cur_up = None
     argv, redirs = [], []
+    here = []
     line_start = 0
     bodies = []
     k = 0
@@ -224,15 +226,15 @@ def split_commands(toks):
             continue
         if kind == "sep":
             if argv or redirs:
-                cmds.append((argv, redirs, [], cur_up))
+                cmds.append((argv, redirs, here, cur_up))
             if argv and text in ("|", "|&"):
                 cur_up = argv
             elif not (text == "\n" and not argv and not redirs):
                 cur_up = None  # a newline right after a pipe keeps its upstream
-            argv, redirs = [], []
+            argv, redirs, here = [], [], []
             if text == "\n":
                 for idx in range(line_start, len(cmds)):
-                    cmds[idx] = (cmds[idx][0], cmds[idx][1], bodies, cmds[idx][3])
+                    cmds[idx] = (cmds[idx][0], cmds[idx][1], cmds[idx][2] + bodies, cmds[idx][3])
                 bodies = []
                 line_start = len(cmds)
             k += 1
@@ -240,7 +242,9 @@ def split_commands(toks):
         if kind == "op":
             nxt = toks[k + 1] if k + 1 < len(toks) else None
             if nxt is not None and nxt[0] == "w":
-                if text in WRITE_OPS:
+                if text == "<<<":
+                    here.append(nxt[1])
+                elif text in WRITE_OPS:
                     redirs.append((text, nxt[1], nxt[2]))
                 k += 2
                 continue
