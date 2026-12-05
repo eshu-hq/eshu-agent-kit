@@ -210,6 +210,17 @@ run_hook "$(escaped_payload 'cat \u0022pkg/x.go\u0022')"
 [ "${LAST_RC}" -eq 0 ] && ok "GREEN JSON-escaped read-only command" ||
 	no "GREEN JSON-escaped read-only command (rc=${LAST_RC})"
 
+# Shell quote removal joins a word split by quotes or a backslash, and the
+# helper reads the joined word, so the screen must see it too.
+cleanup_markers
+expect 2 "RED quote-split tee" "${REPO}" "echo x | t'e'e pkg/x.go"
+expect 2 "RED quote-split sed -i" "${REPO}" "s'e'd -i s/a/b/ pkg/x.go"
+expect 2 "RED backslash-split sed -i" "${REPO}" 's\ed -i s/a/b/ pkg/x.go'
+expect 2 "RED quote-split perl -pi" "${REPO}" "p'erl' -pi -e s/a/b/ pkg/x.go"
+expect 2 "RED empty-quote-split cp" "${REPO}" "c''p a.txt pkg/x.go"
+expect 2 "RED double-quote-split mv" "${REPO}" 'm"v" a.txt pkg/x.go'
+expect 0 "GREEN quote-split read-only command" "${REPO}" "c'a't pkg/x.go"
+
 # --- helper contract: what is, and is not, read as a write ---
 # The hook-level GREEN cases above would pass even if /dev/null or an fd dup
 # resolved to a path, because neither is a governed surface. Pin the helper's
