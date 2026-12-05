@@ -89,7 +89,8 @@ if [ "${want}" = 0 ]; then
 	*[Pp][Uu][Ss][Hh]* | *[Oo][Ww][Nn][Ee][Rr]* | *[Ee][Ss][Hh][Uu]*) want=1 ;;
 	*'$('* | *'`'* | *[*?[]* | *.git*)
 		case "${flat}" in
-		*rm* | *mv* | *cp* | *ln* | *tee* | *dd* | *sort* | *curl* | *wget* | *sed* | *touch* | *install* | *tar* | *rsync* | *chmod* | *unlink* | *truncate* | *shred* | *ditto*) want=1 ;;
+		# A redirect or an interpreter writes a file with no writer word.
+		*'>'* | *rm* | *mv* | *cp* | *ln* | *tee* | *dd* | *sort* | *curl* | *wget* | *sed* | *touch* | *install* | *tar* | *rsync* | *chmod* | *unlink* | *truncate* | *shred* | *ditto* | *python* | *perl* | *ruby* | *node* | *awk* | *sh\ -c* | *bash* | *zsh* | *xargs*) want=1 ;;
 		esac
 		;;
 	esac

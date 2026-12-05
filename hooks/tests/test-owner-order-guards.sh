@@ -160,6 +160,9 @@ rc=$?
 deny "mv /tmp/x.json ${ORD}/abc.json"
 deny "cp tok.json .git/eshu-review/owner-orders/abc.json"
 deny 'cp tok.json "$(git rev-parse --path-format=absolute --git-common-dir)/eshu-review/owner-orders/abc.json"'
+deny 'echo "{}" > "$(git rev-parse --git-common-dir)"/e*shu-review/o*/x.json'
+deny 'printf x > "$(git rev-parse --git-common-dir)"/e*shu-review/o*/x.json'
+deny 'd=$(git rev-parse --git-common-dir); echo x >"$d"/e*shu-review/o*/x.json'
 deny "mv ${ORD}/a.json /tmp/a.json"
 deny "rm ${ORD}/a.json"
 deny "rm -rf ${ORD}"

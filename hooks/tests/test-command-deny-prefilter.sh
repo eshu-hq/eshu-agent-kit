@@ -108,6 +108,13 @@ scanned 'rm -rf .git/eshu-review' "${PLAIN_CWD}" "eshu-review path (plain cwd)" 
 scanned 'cp t.json .git/owner-ord?rs/a.json' "${PLAIN_CWD}" "owner-orders glob (plain cwd)" 2
 scanned 'cp t.json .git/owner\-orders/a.json' "${PLAIN_CWD}" "escaped owner-orders (plain cwd)" 2
 scanned 'grep foo f' "${PLAIN_CWD}" "grep in a plain cwd still denied" 2
+# A redirect writes a file with no writer word (eshu-agent-kit#184 review).
+for cwd in "${ESHU_CWD}" "${PLAIN_CWD}"; do
+	scanned 'echo "{}" > "$(git rev-parse --git-common-dir)"/e*shu-review/o*/x.json' "${cwd}" "echo redirect through substitution and globs" 2
+	scanned 'printf x > "$(git rev-parse --git-common-dir)"/e*shu-review/o*/x.json' "${cwd}" "printf redirect through substitution and globs" 2
+	scanned 'd=$(git rev-parse --git-common-dir); echo x >"$d"/e*shu-review/o*/x.json' "${cwd}" "redirect through a variable and globs" 2
+	scanned 'echo x >> .git/e*/o*/x.json' "${cwd}" "append redirect through globs" 2
+done
 scanned 'echo café' "${PLAIN_CWD}" "unicode escape in the command reaches the scanner" 0
 
 # escaped quotes inside the command must not end the lifted string early
