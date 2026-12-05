@@ -124,7 +124,7 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 		;;
 	*/docs/internal/*.md)
 		IDS="eshu-publish"
-		NOTE="apply publish wording rules and docs/internal/writing-for-agents.md; durable handbooks and active designs only (never commit ephemeral PR proof or arbiter rulings)"
+		NOTE="apply publish wording rules; durable handbooks and active designs only (never commit ephemeral PR proof or arbiter rulings)"
 		;;
 	*.go) IDS="golang-engineering" ;;
 	esac
