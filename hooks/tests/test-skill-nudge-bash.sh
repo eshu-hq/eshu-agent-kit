@@ -127,6 +127,13 @@ case "${LAST_ERR}" in
 *) no "block message names the path and the skill: ${LAST_ERR}" ;;
 esac
 
+run_hook "$(mk_payload "${REPO}" "echo hi > ${REPO}/pkg/doc.go")"
+case "${LAST_ERR}" in
+*"follow publish wording rules and never append PR evidence markers"*) [[ "${LAST_ERR}" != *writing-for-agents* ]] &&
+	ok "doc.go note points at the publish wording rules, not the deleted handbook" ||
+	no "doc.go note still names writing-for-agents.md: ${LAST_ERR}" ;;
+*) no "doc.go note text: ${LAST_ERR}" ;;
+esac
 run_hook "$(mk_payload "${REPO}" "echo hi > ${REPO}/docs/internal/h.md")"
 case "${LAST_ERR}" in
 *"apply publish wording rules; durable handbooks"*) [[ "${LAST_ERR}" != *writing-for-agents* ]] &&

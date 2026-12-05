@@ -78,7 +78,8 @@ these forms are not seen at all: a path built from `$VAR`, `$(...)` or a glob; a
 list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a
 program run through a wrapper the hook does not know (`ionice`, `stdbuf`, `setsid`,
 `taskset`, `xargs`), an interpreter of another language (`ruby`, `node`), or stdin
-named through a path the hook cannot resolve (`/proc/$$/fd/0`, `../../dev/stdin`); a command that writes through a script it runs (`make gen`);
+named through a path the hook cannot resolve (`/proc/$$/fd/0`, `../../dev/stdin`); a shell that reads its script from stdin (`bash <<EOF`, `bash -s <<< ...`,
+`echo '...' | bash`), whose body is not scanned; a command that writes through a script it runs (`make gen`);
 and tools that write a governed file without a redirect or a recognized command, such
 as `git apply`, `patch`, `gofmt -w` / `goimports -w`, `git checkout -- FILE`,
 `install`, `dd of=`, and `truncate`. A `[[ a > b ]]` test is read as a redirect. The

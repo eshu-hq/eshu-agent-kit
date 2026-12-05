@@ -220,6 +220,23 @@ expect_no_targets "stdin is data for timeout 5 python3 -m json.tool" "echo \"${P
 expect_no_targets "stdin is data for timeout 5 cat" "echo \"${PYW}\" | timeout 5 cat"
 expect_no_targets "timeout with no command is not a write" "timeout 5"
 
+# --- round 6 advisories ---
+# `uv tool run` takes the same value flags as uvx, `--from` included.
+for inv in "uv tool run --from python3 python -" "uv tool run --from python3 python" "uv tool run -w python3 --from python3 python -"; do
+	expect 2 "RED echo | ${inv} is refused" "${REPO}" "echo \"${PYW}\" | ${inv}"
+done
+expect 2 "RED uv tool run --from python3 python heredoc is refused" "${REPO}" "uv tool run --from python3 python <<EOF
+${PYW}
+EOF"
+# An absolute interpreter path after an option the table does not list is still found.
+scan_row "uvx --unlisted X /usr/bin/python3 -" "${PYW}"
+# Free-threaded builds carry a `t` suffix.
+for inv in "python3.13t" "python3.13t -u -" "uvx python3.13t" "uvx --unlisted X python3.13t -" "/usr/bin/python3.13t -" "timeout 5 python3.13t"; do
+	scan_row "${inv}" "${PYW}"
+done
+[ "$(targets_of "python3.13t -c \"${PYW}\"")" = "${GO}" ] && ok "helper: python3.13t -c write is seen" || no "helper: python3.13t -c write is seen"
+expect_no_targets "stdin is data for python3.13t -m json.tool" "echo \"${PYW}\" | python3.13t -m json.tool"
+
 # --- pypy and versioned perl (advisory 3) ---
 # uvx and uv tool run find the interpreter by name, so these need their own rows.
 for inv in "uvx pypy3" "uvx pypy3.10 -u -" "uv tool run pypy3" "uvx --python python3.12 pypy3 -" "uvx --unlisted-flag X pypy3 -"; do

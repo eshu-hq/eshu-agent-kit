@@ -198,7 +198,7 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 		;;
 	*/doc.go | */AGENTS.md | */README.md)
 		IDS="eshu-folder-doc-keeper eshu-publish"
-		NOTE="durable package contract/architecture only; follow writing-for-agents.md and never append PR evidence markers"
+		NOTE="durable package contract/architecture only; follow publish wording rules and never append PR evidence markers"
 		;;
 	*/docs/public/*.md)
 		IDS="eshu-publish"

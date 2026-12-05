@@ -38,9 +38,10 @@ RUN_VAL_FLAGS["uvx"] = RUN_VAL_FLAGS["uv"] | {"--from"}
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-PYTHON_RE = re.compile(r"^(python|pypy)[0-9.]*$")
+# `python3.13t` is the free-threaded build, hence the optional trailing `t`.
+PYTHON_RE = re.compile(r"^(python|pypy)[0-9.]*t?$")
 PERL_RE = re.compile(r"^perl[0-9.]*$")
-INTERPRETER_RE = re.compile(r"^((python|pypy)[0-9.]*(@.*)?|perl[0-9.]*)$")
+INTERPRETER_RE = re.compile(r"^((python|pypy)[0-9.]*t?(@.*)?|perl[0-9.]*)$")
 
 
 def is_perl(name):
@@ -98,6 +99,7 @@ def strip_run_wrapper(argv):
         elif word == "tool" and runner == "uv" and k + 1 < len(rest) and rest[k + 1][0] == "run":
             k += 2
             seen_run = True
+            values = RUN_VAL_FLAGS["uvx"]  # `uv tool run` is uvx: --from takes a value
             found = find_interpreter(rest[k:], values)
             if found is not None:
                 return found
