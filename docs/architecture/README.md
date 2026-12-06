@@ -2,29 +2,27 @@
 
 This repo is the single source of shared agent material. The installer
 (or the Claude Code plugin) links it into whichever harness you run, at
-the version your repo pins. The overview diagram is in
-[Diagrams: Where the kit sits](../diagrams/README.md#where-the-kit-sits).
+the version your repo pins.
 
 ## The pieces
 
-- **`skills/`** — written procedures. `skills/eshu/` holds all 21 today;
-  `skills/core/` is empty until a skill passes the portability tests in
-  [skills/registry.md](../../skills/registry.md). One meaning lives in
-  one place: the registry is the rename and migration map.
-- **`agents/`** — 10 subagent roles. `agents/roles.json` is the source;
-  `agents/agent-roles.py` renders per-harness mirrors and fails on drift.
-- **`hooks/`** — 8 scripts the harness runs at set moments. They fail
-  open outside their scope. Wiring lives in
+- **`skills/`** — written procedures split into `skills/core/` (portable) and
+  `skills/eshu/` (Eshu-coupled). [skills/registry.md](../../skills/registry.md)
+  is the single source of truth for the layer map, rename table, and
+  portability tests.
+- **`agents/`** — subagent role definitions. `agents/roles.json` is the source
+  of truth; `agents/agent-roles.py` renders per-harness mirrors and fails on
+  drift.
+- **`hooks/`** — lifecycle scripts the harness runs at set moments. Every hook
+  fails open outside its scope. Inventory, adapters, and wiring live in
   [hooks/README.md](../../hooks/README.md).
-- **`rules/`** — 12 path-scoped rules (Claude Code), with their own lint.
-- **`docs/eshu/`** — process docs the skills link to, so skill links
-  resolve inside the kit. Some are kit-owned (their eshu source is deleted)
-  and edited here, two are kit-authored or extracts, and the rest mirror
-  eshu. Which is which, and the sync rule,
-  live in [docs/eshu/README.md](../eshu/README.md).
-- **`templates/repo-overlay/`** — the pin + pointer files a product
-  repo copies in. Product repos own their overlay; this repo owns the
-  shared material ([AGENTS.md](../../AGENTS.md)).
+- **`rules/`** — path-scoped rules for Claude Code, validated by
+  `scripts/claude-rules-lint.sh`. See [rules/README.md](../../rules/README.md).
+- **`docs/eshu/`** — process docs linked by Eshu skills so links resolve inside
+  the kit. Ownership and sync rules live in [docs/eshu/README.md](../eshu/README.md).
+- **`templates/repo-overlay/`** — pin and pointer files a product repo copies
+  in. Product repos own their overlay; this repo owns the shared material
+  ([AGENTS.md](../../AGENTS.md)).
 
 ## Boundaries
 

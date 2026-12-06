@@ -38,7 +38,7 @@
 # session. It counts stops that made NO PROGRESS -- real tool calls between
 # stops reset it, so a working agent is never released by exhaustion. Nothing
 # bounds a session that keeps calling tools; that is deliberate and the
-# consequence is stated in ../../docs/eshu/agent-hooks.md.
+# consequence is stated in hooks/README.md.
 
 set -uo pipefail
 

@@ -78,7 +78,7 @@ before capture:
 git add deploy/helm/eshu/Chart.yaml
 git commit -m "chore(release): prepare vX.Y.Z"
 git push origin chore/release-vX.Y.Z
-gh pr create --title "chore(release): prepare vX.Y.Z" --body release-body.md
+gh pr create --title "chore(release): prepare vX.Y.Z" --body-file release-body.md
 ```
 
 After merge, a maintainer — or a session with explicit Lane 3 release

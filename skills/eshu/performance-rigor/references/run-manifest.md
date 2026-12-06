@@ -1,13 +1,6 @@
 # Performance Run Manifest
 
-Use one JSON object per run. Store machine-specific paths and connection data
-outside the repository. A public issue or PR may cite only `run_id`, commits,
-immutable image identifiers, non-sensitive profile fields, counts, timings, and
-the run directory basename.
-
-This is the operator-local detailed manifest. Do not commit it. A committed
-public aggregate must conform to `specs/scale-benchmark-artifact.v1.yaml` and
-pass `scripts/verify-scale-benchmark-artifact.sh`.
+Use one operator-local JSON manifest per scaled or remote run; never commit it. A committed public aggregate must conform to `specs/scale-benchmark-artifact.v1.yaml` and pass `scripts/verify-scale-benchmark-artifact.sh`. Public issues/PRs may cite only `run_id`, commits, immutable image IDs, non-sensitive profile fields, counts, timings, and the run directory basename.
 
 ## Required Shape
 
@@ -168,88 +161,10 @@ pass `scripts/verify-scale-benchmark-artifact.sh`.
 }
 ```
 
-Use `null` plus a caveat for a value that was not captured. Do not write `0`
-for an unknown count or timestamp; zero is an observed result.
+## Field Rules
 
-A real evidence manifest must record observed positive CPU and memory values or
-use `null` with a caveat. For configured limits, `null` means a verified absence
-of an explicit Compose limit; an unknown limit also uses `null` but must carry a
-caveat stating that comparability is incomplete.
-
-Resource sampling must span the measured run and tag samples with the current
-pipeline phase. `compose_service_limits` is an input to comparability;
-`service_usage_summary` is measured output. Report before/after resource deltas
-per service rather than requiring observed consumption to be identical.
-
-`eshu_commit` is the commit that produced the evidence. Set `accepted_commit`
-only when a later merged or rebased commit is proven equivalent through the
-stable patch-ID carry-forward contract.
-
-## Target Contribution
-
-The target budget belongs in the manifest before the expensive run. Calculate:
-
-- `required_saving_seconds = max(current_total_seconds - target_seconds, 0)`;
-- `maximum_recoverable_seconds` from the measured candidate stage;
-- `expected_saving_seconds` from the theory shim or bounded replay; and
-- `expected_margin_seconds = expected_saving_seconds - required_saving_seconds`.
-
-Do not escalate a candidate whose stage is too small to recover the target gap
-unless it serves a separately named SLO or resource objective.
-
-Milestones are elapsed from the declared start event. Phase durations are the
-measured work inside a phase. Keep both when they differ; a phase duration must
-not be substituted for launch-to-milestone elapsed time.
-
-## Duration Rendering
-
-Keep seconds numeric in the manifest. Render reports with both exact seconds
-and a human value:
-
-- `94.700s (1m34.700s)`
-- `1205.924s (20m05.924s)`
-- `1869s (31m09s)`
-
-## Comparison Checklist
-
-Before computing a delta, compare the two manifests' start event, terminal
-event, corpus, repository count, backend image, platform, profile, services,
-clean-volume state, effective knobs, measured resource envelope, absolute-target
-applicability, and terminal truth. If a required field differs, list it and
-mark the end-to-end comparison non-comparable.
-
-Compare configured Compose replicas, CPU limits, and memory limits/reservations
-as inputs. Separately compare per-service peaks and host pressure as outcomes;
-differences there may explain the speedup or reveal a capacity regression.
-
-Use `machine_profile.display_name` in human reports. Examples include
-`AWS EC2 <instance type>, 128 GiB`, `MacBook Pro, 16 GiB`,
-`MacBook Pro, 32 GiB`, and `MacBook Pro, 128 GiB`. Compare the structured
-profile and measured resource envelope, not the display string alone.
-
-An absolute target such as a full-corpus wall-clock threshold applies only when
-`reference_profile` names the accepted profile,
-`absolute_target_applicable` is true, and the measured resource envelope is
-comparable. A smaller contributor machine can still supply valid correctness
-and same-machine relative before/after proof; it must not be classified as a
-product regression merely because it misses the reference machine's absolute
-duration.
-
-Matching sub-phases may still be compared when their boundaries and inputs are
-identical. State explicitly that the narrower comparison does not prove the
-overall target.
-
-## Promotion And Retention
-
-Promote a manifest to the operator-local accepted baseline registry only after
-the worktree/commit, queue, readiness, API, MCP, and representative readback are
-clean. A target-missed run can still be the truthful current baseline.
-
-Use one of these retention values:
-
-- `stop-and-preserve` while expensive data may be needed for review;
-- `keep-live` only with explicit user intent; or
-- `destroy` after merge or final disposition.
-
-The Compose project must be unique to the issue/run. Cleanup acts only on that
-label and records the resulting container, volume, and controller state.
+- **Unknown vs zero:** Use `null` plus a `caveats` entry for any uncaptured value; `0` means an observed zero. For configured Compose limits, `null` means verified-absent (an unknown limit also uses `null` with a caveat).
+- **Commits:** `eshu_commit` produced the evidence; populate `accepted_commit` and `stable_patch_id` only under the rebase carry-forward rule in [scaled-runs.md](scaled-runs.md#evidence-carry-forward-after-rebase).
+- **Milestones vs phases:** `milestones_seconds` are elapsed from `start_event`; `phase_durations_seconds` are work inside each phase. Never substitute one for the other.
+- **Duration rendering:** Store numeric seconds in JSON; render human reports with both exact seconds and human duration (e.g. `1205.924s (20m05.924s)`).
+- **Target contribution, comparability, promotion, and retention:** Follow [SKILL.md](../SKILL.md) (Target Contribution Budget) and [scaled-runs.md](scaled-runs.md) (Resource-Qualified Claims, Comparability Gate, Baseline Promotion, Retention Modes).

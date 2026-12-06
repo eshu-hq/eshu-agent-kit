@@ -1,32 +1,29 @@
 # eshu-agent-kit docs
 
-Welcome. This kit is one shared set of skills, subagent roles, hooks,
-and rules for every coding agent in eshu-hq repos, installed by version
-instead of copy-pasted per repo. New here? Start with
-[Getting started](getting-started/README.md).
+Shared skills, subagent roles, hooks, and rules for coding agents in eshu-hq
+repos, installed by version instead of copy-pasted per repo.
 
-## Start here
-
-| Section | What you'll find |
-| --- | --- |
-| [Getting started](getting-started/README.md) | Install the plugin or run `install.sh`, and make a first skill load |
-| [Guides](guides/README.md) | Install per harness, pin a repo, choose models, upgrade |
-| [Concepts](concepts/README.md) | The task-to-merged-PR loop, what you get, and the boundaries |
-| [Reference](reference/README.md) | Counts, harness support, installer modes, and pin files |
-| [Architecture](architecture/README.md) | How skills, roles, hooks, and rules fit together |
-| [Diagrams](diagrams/README.md) | Every diagram in one place, each with a plain-text version |
-| [Decisions](decisions/README.md) | Architecture decision records and how to add one |
-| [Contributing](contributing/README.md) | CI lanes locally, and what proof a change needs |
-
-## Existing docs (kept where they are)
+## Guides and reference
 
 | Doc | What's in it |
 | --- | --- |
-| [Vendored process docs](eshu/README.md) | The process docs the skills link to: some kit-owned, some kit-authored or extracts, the rest mirrored from Eshu, with their sync rule |
-| [Hooks](../hooks/README.md) | Every hook, its trigger, and the manual wiring blocks |
-| [Rules](../rules/README.md) | The path-scoped rules contract and its lint |
-| [Skill registry](../skills/registry.md) | The rename and layer map, plus the portability tests for `skills/core/` |
-| [Repo overlay template](../templates/repo-overlay/README.md) | The pin and pointer files a product repo copies in |
-| [Contributing](../CONTRIBUTING.md) | CI lanes and what proof a change needs (canonical) |
+| [Install and configure](guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
+| [Pin a product repo](guides/pin-a-product-repo.md) | Pin a kit version and upgrade a repo overlay |
+| [Replay evals](guides/replay-evals.md) | Measure whether a loaded skill changes agent outcomes |
+| [Trigger evals](guides/trigger-evals.md) | Measure whether a skill description triggers routing |
+| [Reference](reference/README.md) | Components, harness support, generated files, runtime needs |
+| [Architecture](architecture/README.md) | How skills, roles, hooks, and rules fit together |
+| [ADR-0001: Pin and link, never copy](decisions/ADR-0001-pin-and-link-never-copy.md) | Why product repos pin a kit version instead of vendoring |
+| [Contributing](../CONTRIBUTING.md) | CI lanes locally and what proof a change needs |
+
+## Component docs
+
+| Doc | What's in it |
+| --- | --- |
+| [Vendored process docs](eshu/README.md) | Process docs referenced by Eshu skills and the adapter |
+| [Hooks](../hooks/README.md) | Every hook, its trigger, and wiring per harness |
+| [Rules](../rules/README.md) | Path-scoped rules contract and lint |
+| [Skill registry](../skills/registry.md) | Rename/layer map and `skills/core/` portability tests |
+| [Repo overlay template](../templates/repo-overlay/README.md) | Pin and pointer files a product repo copies in |
 
 Back to the [repo README](../README.md).

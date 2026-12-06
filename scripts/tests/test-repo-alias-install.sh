@@ -28,6 +28,16 @@ no() {
 renamed="$(awk -F'\t' 'NF == 2 && $1 !~ /^#/ && $1 != $2 {print $2}' "${manifest}")"
 identical="$(awk -F'\t' 'NF == 2 && $1 !~ /^#/ && $1 == $2 {print $1}' "${manifest}")"
 aliases="$(awk -F'\t' 'NF == 2 && $1 !~ /^#/ {print $1}' "${manifest}")"
+sources="$(awk -F'\t' 'NF == 2 && $1 !~ /^#/ {print $2}' "${manifest}")"
+
+# 0. Every source skill column in the manifest exists under skills/eshu/ or skills/core/.
+for src in ${sources}; do
+	if [ -f "${kit}/skills/eshu/${src}/SKILL.md" ] || [ -f "${kit}/skills/core/${src}/SKILL.md" ]; then
+		ok "manifest source skill exists: ${src}"
+	else
+		no "manifest source skill exists: ${src}"
+	fi
+done
 
 # 1. Alias install populates both harness skill trees.
 repo="${work}/repo"

@@ -5,7 +5,7 @@ You own the exit condition. Define done, then drive to it without stopping.
 Triggers: "run until done", "going to bed", "keep going", "don't stop", a
 `/loop`, or any goal handed over without a checkpoint schedule.
 
-The other four playbooks in this skill are about stopping well. This one is
+The other five playbooks in this skill are about stopping well. This one is
 about not stopping. It does not loosen a single gate: everything in
 Prove-The-Theory-First, the evidence rules, and the promotion ladder still
 applies at full strength. Autonomy is about who answers the question, not

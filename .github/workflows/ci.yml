@@ -183,6 +183,16 @@ jobs:
         run: bash scripts/layer-lint.sh
       - name: Skill content lint (Tier 1 blocks, Tier 2 advises)
         run: bash scripts/skill-lint.sh
+      - name: Agent role bindings check
+        run: python3 agents/agent-roles.py check
+      - name: Rules lint
+        run: bash scripts/rules-lint.sh
+      - name: 500-line cap (*.sh, *.py, *.md)
+        run: bash scripts/tests/test-file-line-cap.sh
+      - name: Skill registry sync
+        run: bash scripts/tests/test-registry-sync.sh
+      - name: No AI attribution check
+        run: bash scripts/tests/test-shell-hygiene.sh --attribution-only
       # lycheeverse/lychee-action v2.
       - name: External link check
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8

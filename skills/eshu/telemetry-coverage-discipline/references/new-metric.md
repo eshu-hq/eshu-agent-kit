@@ -1,41 +1,11 @@
-# Adding a metric or stage
+# Adding A Metric Or Stage
 
-Paths in backticks are repository-relative.
+Follow the contract, registration, and verification workflow in [SKILL.md](../SKILL.md) (paths are repository-relative). For incident history and X2 gate blind spots, read the repo's telemetry precedent doc linked from `SKILL.md` (`Limitations Of The X2 Gate`).
 
-## Workflow When Adding A New Metric
+## Checklist beyond `SKILL.md`
 
-1. **Decide the contract first.** Name, instrument type, labels (closed
-   set, bounded cardinality), unit suffix, category. All before writing
-   Go code.
-2. **Register in `go/internal/telemetry/instruments.go`.** Add a typed
-   field on the `Instruments` struct and a registration call inside
-   `NewInstruments` using the appropriate `meter.<Type>(...)`
-   constructor.
-3. **Emit from the dispatcher.** Pick the chokepoint (the function or
-   goroutine that owns the seam), not the leaves.
-4. **Add a row to `docs/public/observability/telemetry-coverage.md`.** The
-   `file:line` column points at the dispatcher; the
-   `required metric name(s)` column lists the new metric.
-5. **If existing signals cover the path, use the marker** in step 4
-   instead of inventing a new metric. Name the existing signals.
-6. **Run the verifier locally.**
-
-   ```bash
-   ESHU_TELEMETRY_COVERAGE_BASE=origin/main bash scripts/verify-telemetry-coverage.sh
-   ```
-
-   Use the reviewed base if it differs from `origin/main`. Run
-   `bash scripts/test-verify-telemetry-coverage.sh` when verifier logic or
-   fixtures change; required CI checks still apply.
-
-7. **If the metric should appear on the operator dashboard**, add it to
-   `scripts/lib/operator-dashboard-metrics.sh` (registering the metric
-   variable and, if it is a template token, adding its name to the
-   `OPERATOR_DASHBOARD_METRIC_VARS` allowlist), update the panel body in
-   `scripts/lib/operator-dashboard-panels-*.json.tmpl` (glob for the current
-   names) as needed, and
-   re-run `scripts/generate-operator-dashboard.sh` to update the
-   committed artifact.
-
-Complete dashboard updates and local checks before publication. When the task
-includes a PR, the required telemetry CI gate must pass before merge.
+1. **Contract first:** lock name, instrument type, closed bounded labels, and unit suffix before writing Go code.
+2. **Register and emit at the dispatcher:** add a typed field and `meter.<Type>(...)` call in `go/internal/telemetry/instruments.go` (labels/spans in `contract*.go`), and emit from the owning chokepoint rather than leaf helpers.
+3. **Coverage row:** point the `file:line` column in `docs/public/observability/telemetry-coverage.md` at the dispatcher and list the metric (or `No-Observability-Change: <existing eshu_dp_* signals>`).
+4. **Operator dashboard wiring (when operator-facing):** register the metric variable in `scripts/lib/operator-dashboard-metrics.sh`, allowlist any template token in `OPERATOR_DASHBOARD_METRIC_VARS`, update the panel template in `scripts/lib/operator-dashboard-panels-*.json.tmpl`, and run `scripts/generate-operator-dashboard.sh` + `scripts/test-generate-operator-dashboard.sh`.
+5. **Verify:** run `ESHU_TELEMETRY_COVERAGE_BASE=origin/main bash scripts/verify-telemetry-coverage.sh` (plus `scripts/test-verify-telemetry-coverage.sh` if verifier code or fixtures changed).

@@ -2,8 +2,6 @@
 
 Single source of truth for the skill move out of the `eshu` monorepo. Source today: `eshu/.agents/skills/` (mirrored by symlinks into `.claude/skills/` and `.codex/skills/`).
 
-Status `next` moves first.
-
 ## Layer rule (arbiter verdict RE:kit-layer-arbiter)
 
 A section belongs in `core/` only if it passes all three tests. Layer is judged per section (`##` heading); placement per whole skill. Name reflects intended consumer vocabulary; directory reflects this rule.
