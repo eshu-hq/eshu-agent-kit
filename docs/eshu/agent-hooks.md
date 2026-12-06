@@ -1,7 +1,6 @@
 # Agent Hooks
 
-Harness hooks that reach the failures CI structurally cannot. Detail for the
-hook files under `.claude/hooks/`, `.codex/hooks/`, `.muse/hooks/`, `.agy/hooks/`.
+Harness hooks that reach the failures CI structurally cannot. Detail for the hook files under `.claude/hooks/`, `.codex/hooks/`, `.muse/hooks/`, `.agy/hooks/`.
 
 Some of them block and the rest only speak. The tier column says which; check
 the exit code before assuming a hook stops anything.
@@ -24,17 +23,18 @@ ignoring the payload and rebuilding the whole snapshot, which only works for a h
 | `skill-nudge.sh` | Claude, Codex | PreToolUse on edits and Bash/shell file writes | **blocking** | Refuses an edit, or a Bash command that writes a governed path, until the governing skill is loaded. The Codex shell payload shape is assumed, not yet pinned from a live call (see `hooks/README.md`) |
 | `skill-loaded.sh` | Claude | PostToolUse on `Skill` | side effect | Records which skills were loaded this session |
 | `guard-live-gate.sh` | Claude | PreToolUse on Bash | **blocking** | Blocks a second live gate on the default ports |
-| `command-deny.sh` | Claude, Muse, agy | PreToolUse on Bash | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr`/`pre-pr-full` from a subagent session (Eshu-family repos only) |
-| `worktree-edit-guard.sh` | Claude, Muse, agy | PreToolUse on edits | **blocking** | Refuses an edit in the main checkout of a repo that opted in with `.agents/require-worktree` |
+| `command-deny.sh` | Claude, Muse, agy, OpenCode | PreToolUse on Bash / `execute.before` | **blocking** | Refuses `grep`, `find`, `git stash`, `--no-verify`, Copilot review requests, and `make pre-push`/`pre-pr`/`pre-pr-full` from a subagent session (Eshu-family repos only). Also, in every repo and with no `CLAUDE_HOOK_ALLOW=1` waiver: a write, move, or removal under `eshu-review/owner-orders/` or of the `eshu-review` directory (path and glob aware), `review-attest owner-order`, and typing the owner's `push it` for it (tmux, osascript, a harness the agent launches); and in Eshu-family repos a `git push` combined with a marker strip, or detached from the session (tmux, launchctl, at, cron, nohup, `&`, disown, screen -d). See [Owner push-order tokens](owner-order-tokens.md). |
+| `worktree-edit-guard.sh` | Claude, Muse, agy, OpenCode | PreToolUse on edits / `execute.before` | **blocking** | Refuses an edit in the main checkout of a repo that opted in with `.agents/require-worktree`, and always refuses an edit under `eshu-review/owner-orders/` |
 | `on-compact.sh` | Claude | SessionStart, compact or resume | advisory | Points a re-grounded session at `session-lifecycle` |
 | `goal-continue.sh` | Claude, Codex | Stop | **blocking** | Refuses to end the turn while this session's goal file (`.claude/active-goal.<session_id>`, else the shared `.claude/active-goal`) names unfinished work, and hands the goal back. On Codex the same rule applies; it includes only an allowlisted capacity, policy, or error category. |
 | `goal-refresh.sh` | Claude | UserPromptSubmit | side effect | Sets a goal from `/goal <text>`, and re-injects the active goal into context on every prompt so it cannot go stale. |
+| `owner-order-mint.sh` | Claude, Muse, agy, OpenCode | UserPromptSubmit / `PreInvocation` / `prompt` | side effect | Mints a one-push owner order token when the owner types a line beginning `push it`; mints nothing when a second harness sits above the session. See [Owner push-order tokens](owner-order-tokens.md). |
+| `scheduled-prompt-guard.sh` | Claude, agy, OpenCode | PreToolUse on scheduling/session tools | **blocking** | Refuses a scheduled or started-session prompt that holds a line the mint grammar accepts (`push it`): the agent wrote that text, not the owner. Eshu-family repos only |
 | `issue-capture.sh` | Claude, Muse | PostToolUse on Bash | side effect | Records an issue filed during a goal in the goal's ledger; `goal-continue.sh` then refuses DONE while one is open. |
 
 Muse Code runs the same files through envelope-translating wrappers in
 `.muse/hooks/` (wired by `.muse/hooks.json`): see [Muse Hooks](https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-muse.md).
-Cursor runs them through `scripts/cursor-hook.py`: see [Cursor Hooks](https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-cursor.md).
-The issue ledger behind `issue-capture.sh`: see [Goal Issue Ledger](agent-hooks-issues.md).
+Cursor runs them through `scripts/cursor-hook.py`: see [Cursor Hooks](https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-cursor.md). The issue ledger behind `issue-capture.sh`: see [Goal Issue Ledger](agent-hooks-issues.md).
 
 ## Why the nudge blocks instead of suggesting
 

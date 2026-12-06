@@ -14,11 +14,13 @@ on stdout, so each adapter translates in and out:
 
 kind: skill-loaded | skill-nudge | guard-live-gate | pr-watch-guard |
 pr-watch-nudge | issue-shape-guard | command-deny | proof-gate |
-worktree-edit-guard | goal-continue. Never
+worktree-edit-guard | scheduled-prompt-guard | owner-order-mint |
+goal-continue. Never
 raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
 empty output). "allow" is never produced
 (agy defines it as an automatic approval).
 """
+import hashlib
 import json
 import os
 import re
@@ -54,6 +56,83 @@ def read(path):
         return ""
 
 
+def _safe_cid(cid):
+    return re.sub(r"[^A-Za-z0-9._-]", "-", cid)[:80]
+
+
+def _atomic_write(path, content):
+    tmp = "%s.%d" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def _cont_path(cid):
+    return os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-cont-" + _safe_cid(cid))
+
+
+def _unquote_tree(node, depth=0):
+    if depth > 16:
+        return node
+    if isinstance(node, str):
+        return unquote(node)
+    if isinstance(node, dict):
+        return {k: _unquote_tree(v, depth + 1) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_unquote_tree(v, depth + 1) for v in node]
+    return node
+
+
+def _should_mint_prompt(cid, prompt, init_steps):
+    """Deduplicate PreInvocation so each user prompt mints at most once.
+
+    PreInvocation fires before every model call in a turn with the same
+    lastUserInput and initialNumSteps, and Stop-hook continuations reuse
+    lastUserInput with a larger initialNumSteps. Track the last processed
+    (prompt_hash, initial_steps) and skip both intra-turn repeats and
+    Stop-forced continuations. Fails closed (returns False) if state cannot be
+    persisted, so a turn can never mint repeatedly.
+    """
+    state_path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-mint-state-" + _safe_cid(cid))
+    cont_path = _cont_path(cid)
+    h = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()
+    prev = {}
+    try:
+        raw = read(state_path)
+        if raw:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                prev = parsed
+    except ValueError:
+        prev = {}
+    step_key = init_steps if isinstance(init_steps, int) and not isinstance(init_steps, bool) else None
+    same_prompt = prev.get("prompt_hash") == h
+    if same_prompt:
+        if step_key is None or prev.get("initial_steps") == step_key:
+            return False
+        if os.path.exists(cont_path):
+            _atomic_write(state_path, json.dumps({"prompt_hash": h, "initial_steps": step_key}))
+            try:
+                os.unlink(cont_path)
+            except OSError:
+                pass
+            return False
+    else:
+        try:
+            os.unlink(cont_path)
+        except OSError:
+            pass
+    return _atomic_write(state_path, json.dumps({"prompt_hash": h, "initial_steps": step_key}))
+
+
 def turn_id(cid, active):
     """agy has no turn id: mint one per conversation turn.
 
@@ -62,18 +141,12 @@ def turn_id(cid, active):
     accumulates. An id that cannot be persisted returns None (neutral): a
     fresh id on every stop would reset the budget and loop.
     """
-    safe = re.sub(r"[^A-Za-z0-9._-]", "-", cid)[:80]
-    path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-turn-" + safe)
+    path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-turn-" + _safe_cid(cid))
     tid = read(path).strip() if active else ""
     if tid:
         return tid
     tid = uuid.uuid4().hex[:16]
-    tmp = "%s.%d" % (path, os.getpid())
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(tid)
-        os.replace(tmp, path)
-    except OSError:
+    if not _atomic_write(path, tid):
         return None
     return tid
 
@@ -111,6 +184,17 @@ def build_in(kind, d):
         if name != "run_command" or not cmd:
             return None
         base.update(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": cmd})
+    elif kind == "scheduled-prompt-guard":
+        if name not in ("schedule", "invoke_subagent") or not args:
+            return None
+        base.update(hook_event_name="PreToolUse", tool_name=name, tool_input=_unquote_tree(args))
+    elif kind == "owner-order-mint":
+        prompt = d.get("lastUserInput")
+        if not isinstance(prompt, str) or not prompt:
+            return None
+        if not _should_mint_prompt(cid, prompt, d.get("initialNumSteps")):
+            return None
+        base.update(hook_event_name="UserPromptSubmit", prompt=prompt)
     elif kind == "pr-watch-nudge":
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd or d.get("error"):
@@ -144,14 +228,44 @@ def build_in(kind, d):
     return base
 
 
+def _mark_continuation(active):
+    in_path = os.environ.get("KIT_AGY_IN") or ""
+    if not in_path:
+        return
+    try:
+        cid = json.loads(read(in_path)).get("session_id")
+    except ValueError:
+        return
+    if not isinstance(cid, str) or not cid:
+        return
+    cp = _cont_path(cid)
+    if active:
+        _atomic_write(cp, "1")
+    else:
+        try:
+            os.unlink(cp)
+        except OSError:
+            pass
+
+
 def build_out(kind, rc, out_path, err_path):
-    if kind in ("skill-nudge", "worktree-edit-guard", "guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate"):
+    if kind in ("skill-nudge", "worktree-edit-guard", "guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate", "scheduled-prompt-guard"):
         if rc != 2:
             return {}
         reason = read(err_path).strip()[:3500] or "blocked by an eshu-agent-kit hook"
         if kind == "skill-nudge":
             reason += "\n" + NUDGE_GUIDE
         return {"decision": "deny", "reason": reason}
+    if kind == "owner-order-mint" and rc == 0:
+        text = read(out_path).strip()
+        try:
+            v = json.loads(text) if text else {}
+            ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or ""
+            if isinstance(ctx, str) and ctx:
+                return {"injectSteps": [{"systemMessage": {"systemMessage": ctx}}]}
+        except ValueError:
+            pass
+        return {}
     if kind == "pr-watch-nudge" and rc == 0:
         text = read(out_path).strip()
         try:
@@ -170,8 +284,10 @@ def build_out(kind, rc, out_path, err_path):
             except ValueError:
                 continue
             if isinstance(v, dict) and v.get("decision") == "block" and isinstance(v.get("reason"), str):
+                _mark_continuation(True)
                 return {"decision": "continue", "reason": v["reason"]}
             break
+        _mark_continuation(False)
     return {}
 
 

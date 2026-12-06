@@ -99,8 +99,9 @@ The verdict is `blocked` when any of these are true:
 
 A rebase that applies with no conflicts, with every commit `=` in
 `git range-diff` and no open finding, carries no new verdict. Write a waiver
-note in its place and pass it as `--verdict` to
-`ci-gates review-attest capture`. The table in "Rebase Waiver" in
+note in its place and save it as `verdict.md` in the review directory
+(SKILL.md, "Promotion And Evidence Reuse"), the file `ci-gates review-attest
+capture` reads by default. The table in "Rebase Waiver" in
 [SKILL.md](../SKILL.md#rebase-waiver) decides when a note applies: row 6 only.
 A row 2 rebase takes the fixed-awaiting-push transfer note only for a
 content-identical push after a clean verdict with no new findings; every other
@@ -154,7 +155,8 @@ A rebase that adds a commit or resolves a non-mechanical conflict (rows 3 and
 a scoped review. A row 4a resolution and a tier S commit have no verdict file. The waiver note cannot carry that review: it has no finding counts and
 MUST NOT claim a review. The scoped rebase verdict is a third shape. It is a
 review verdict for the receipt, and it carries the rebase evidence of the
-waiver note. Pass it as `--verdict` to `ci-gates review-attest capture`.
+waiver note. Save it as `verdict.md`, the default file for
+`ci-gates review-attest capture`.
 
 It claims only the scope the review covered: the conflict resolution hunks or
 the added commit, read against the whole diff. It never claims the old commits.
@@ -180,6 +182,6 @@ on the rebased head. It states these fields, one per line:
   equals the `new head`; or `not run`, with the overlap command and its output
   (or the build and vet exit codes).
 
-`--review-packet`, `--claims-file`, and `--base` are the same as for a
-verdict. Name the packet in the verdict. Any edit to the verdict voids the
+The packet and claims files (`packet.txt`, `claims.md`) and the stored base are
+the same as for a verdict. Name the packet in the verdict. Any edit to the verdict voids the
 receipt.

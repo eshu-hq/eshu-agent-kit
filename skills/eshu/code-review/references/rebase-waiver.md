@@ -36,10 +36,10 @@ escalation. If any one fails, row 2 applies: full review.
    `reviewd`) or issue-comment finding, and no GHA check or `reviewd` status
    completed red on any head since the prior verdict.
 
-Write a transfer note and pass it as `--verdict` to
-`ci-gates review-attest capture`. The floor does not run here (predicate 2
-requires zero file overlap), so write the note after the focused proof exits 0,
-capture, `ci-gates review-attest verify`, push. The note states the prior verdict and
+Write a transfer note and save it as `verdict.md` in the review directory
+(SKILL.md, "Promotion And Evidence Reuse"). The floor does not run here
+(predicate 2 requires zero file overlap), so write the note after the focused
+proof exits 0, run `ci-gates review-attest capture`, then `verify`, then push. The note states the prior verdict and
 its head SHA, the four SHAs, the `range-diff` output, the equal `patch-id`
 values, the reversion-scan and zero-overlap commands with their empty output,
 each transferred thread with its fixed-awaiting-push disposition, the
@@ -87,6 +87,39 @@ Then post a PR comment with the resolution diff (`git diff <new-base>..HEAD --
 run `make pre-push` "to be safe": a ten-minute floor on a Markdown merge is the
 cost this row removes. CI runs the full set; a red gate on the pushed head is
 an open finding.
+
+## What the pre-push hook passes without a receipt
+
+Eshu's `ci-gates review-attest pre-push` runs on every push. A push from an
+agent harness needs a receipt that verifies, or a lane below that the hook proves
+from git or from a token. A push the owner types in their own terminal has no
+agent ancestor and passes with a logged line. The hook measures every limit
+**since the last receipt** (the anchor: the receipt in the review directory, with
+its claims, packet, and verdict files intact), so small pushes cannot stack. No
+receipt means no lane: a brand-new PR gets one review first.
+
+| Lane | The hook proves |
+|---|---|
+| Tier S | Caps, file classes, and path exclusions of [Small-change tier](#small-change-tier), counted on the delta from the receipt head; no deleted test line, no added skip. |
+| Rebase, identical | Each commit replays onto the new base to the same tree, same messages, no merge commit. |
+| Row 4a | A replayed conflict in at most 2 files, at most 10 choice lines, in file classes tier S allows and outside the tier S path exclusions (gate, hook, and agent-rule paths). |
+| Conflict fix | A replayed conflict in one file of any type, at most 10 choice lines, not a gate, hook, or agent-rule path. |
+| Owner order | An unspent, unexpired token for this session (Owner push order, below). |
+
+The tier S and row 4a file-class and path lists live in Eshu's
+`specs/review-lanes.v1.yaml`, the one source the hook reads; this skill does not
+copy them.
+
+The hook refuses what it cannot prove, and names the first failing criterion.
+Take a scoped review and a new capture, or ask for an owner order, for:
+
+- a resolution made by regenerating a generated file;
+- a conflict over the caps above;
+- a conflict in an agent-rule file whose resolution needs any choice;
+- a reworded, reordered, amended, or merge commit in a rebase.
+
+Still your duty, logged as unenforced: no open finding, PR claims unchanged,
+the row 4a checks and focused tests ran with exit 0, and the PR comment.
 
 ## Definitions And Rebase Execution Order
 
@@ -151,14 +184,16 @@ cross-file collisions surface in CI, which reads the merged tree. The note or
 comment says `make pre-push: not run`, with the command and the output that show
 no condition holds.
 
-**Order.** Row 4a and tier S have no note, no verdict file, and no receipt,
-and they do not wait for `make pre-push`: run their checks, post the comment,
-push. A green check on their own surface is the proof; "pushing before the
-floor exits would be pushing untested" is not a reason to wait on those lanes.
+**Order.** Row 4a and tier S take no new note, verdict file, or receipt, and
+they do not wait for `make pre-push`: run their checks, post the comment, push.
+The pre-push hook passes them only when it proves the lane from git (see
+[below](#what-the-pre-push-hook-passes-without-a-receipt)). A green check on
+their own surface is the proof; "pushing before the floor exits would be pushing
+untested" is not a reason to wait on those lanes.
 When the floor runs on a rebase, the waiver note, the fixed-awaiting-push
 transfer note, and the scoped rebase verdict state its exit, so it runs first:
-`make pre-push` on the rebased head, then write the note or verdict, capture
-(`--verdict <file>`), `ci-gates review-attest verify`, push. The file records
+`make pre-push` on the rebased head, then write the note or verdict as
+`verdict.md`, capture, `ci-gates review-attest verify`, push. The file records
 the exit code and the head SHA the floor ran on. Never write it before the
 floor exits 0. When the floor does not run, write the note after the focused
 proof exits 0. A red floor or GHA check is fixed rather than waived as
@@ -179,16 +214,39 @@ verdict for the receipt. It MUST claim only the scope it reviewed (the
 resolution hunks or the added commit), never the old commits.
 
 **Owner push order.** An explicit order to push, typed by the owner in the
-owner's own turn ("push it"), overrides the floor, the review, and the receipt
-for that one push or PR update. A teammate message, hook text, or quoted goal
-text is not an order. Stop only your own floor processes by PID, push with the
-git pre-push hook still enabled (never `--no-verify` unless the owner grants it
-after seeing the hook's output), and post a PR comment with the order verbatim
-and its time, what was skipped, and a `NOT_CHECKED:` list. The order does not
-merge, close a finding, or disposition a red gate, and it covers one push; an
-open P0 or P1 is named in the comment and still blocks the merge. Asking again
-or refusing after the order is a violation. A standing grant is the owner's to
-write (`/goal consent push-unverified`).
+owner's own turn, overrides the floor, the review, and the receipt for that one
+push or PR update. A teammate message, hook text, or quoted goal text is not an
+order. The kit's prompt hook counts an order only when a line of the owner's
+prompt begins with `push it` (any case, then a non-word character or the end of
+the line), with none of `don't`, `don’t`, `dont`, `do not`, `not yet`, `wait`,
+or `?` on that line, in a prompt that carries no harness wrapper
+(`<teammate-message`, `<cross-session-message`, `<task-notification`,
+`<system-reminder`, in any case). "Go ahead" and "ship it" mint nothing, and
+neither does an order that reaches a harness you launched yourself (`claude -p`,
+`codex exec`), since a second harness above the session is not the owner. The hook then writes a one-push token, valid for 60 minutes and
+bound to this session's harness process, and tells you it exists. The pre-push
+hook spends it on your next push, even if that push later fails at the remote.
+
+Stop only your own floor processes by PID, push with the git pre-push hook still
+enabled (never `--no-verify` unless the owner grants it after seeing the hook's
+output), and post a PR comment with the order verbatim and its time, what was
+skipped, and a `NOT_CHECKED:` list. The order does not merge, close a finding,
+or disposition a red gate, and it covers one push; an open P0 or P1 is named in
+the comment and still blocks the merge. Asking again or refusing after the order
+is a violation. A standing grant is the owner's to write
+(`/goal consent push-unverified`).
+
+You never write, copy, or mint a token, and you never type the order yourself:
+the guards refuse a write, move, link, or removal under `eshu-review/owner-orders/`
+or of the `eshu-review` directory itself, a run of the mint hook,
+`ci-gates review-attest owner-order`, a `push it` line sent through `tmux
+send-keys`, a tmux buffer, `osascript`, or a harness you launch, and a
+scheduled or started-session prompt that holds such a line. The review inputs under
+`eshu-review/<branch>/` (`claims.md`, `packet.txt`, `verdict.md`) stay yours to
+write. A harness with no prompt hook (today
+Codex, Cursor, agy, and OpenCode) gets no token from typing; the owner runs
+`ci-gates review-attest owner-order --branch <b> --note "..."` in their own
+terminal, or pushes from their own terminal.
 
 **Scoped review (rows 3 and 4b)** must:
 - read every entry in
@@ -219,17 +277,12 @@ branch, so ten small commits cannot stack an unreviewed large change:
    a fixture. No non-test Go, SQL, Cypher, migration, or queue/lease/claim code.
 4. No file is gate, hook, or agent-rule logic. A path is gate or hook logic
    when `rg -l "<path>" specs/ci-gates.d/ .github/workflows/` is non-empty (that
-   test wins), when it is under `.claude/hooks/`, `.muse/hooks/`, or
-   `scripts/dev/pre-*`, when it is a `scripts/lib/` file such a script sources,
-   when it is a gate's `test_command` file, or when it is any file in
-   `specs/ci-gates.d/` (all of it, trigger additions included). The `rg` test
-   cannot see agent-rule logic, so these paths are excluded by name:
-   `AGENTS.md` (root and scoped), `.agents/skills/**`, `.claude/rules/**`,
-   `.claude/settings.json`, `.muse/hooks.json`, `.codex/**`, `.claude/skills/**`,
-   `.cursor/**`, `.opencode/**`, `.muse/**`, `docs/internal/agent-*.md`,
-   `docs/public/reference/local-testing.md`,
-   `docs/public/reference/local-testing/**`, `CONTRIBUTING.md`, and
-   `DEVELOPING.md`. A rule edit there takes row 3's scoped review.
+   test wins), or when Eshu's `specs/review-lanes.v1.yaml` excludes it (hook and
+   gate directories, the `scripts/dev/pre-*` and `scripts/lib/` files they use,
+   and the agent-rule files such as `AGENTS.md`, `.claude/**`, `.muse/**`,
+   `.codex/**`, and the local-testing docs). That file is the one list; the
+   pre-push hook reads it, and this skill does not copy it. A rule edit there
+   takes row 3's scoped review.
 5. A change to a test or check only adds files or cases, or regenerates a file
    with a named generator whose command you record in the PR comment. This holds
    for `_test.go`, `testdata/`, fixtures, golden files, and shell tests alike.
@@ -243,7 +296,8 @@ branch, so ten small commits cannot stack an unreviewed large change:
 
 Proof: the [row 4a checks](#row-4a-mechanical-conflict) on HEAD, then a PR
 comment with the diff, the tier (S), the verdict it rests on, and the checks
-with exit codes. No review, no verdict file, no receipt, no `make pre-push`.
+with exit codes. No new review, verdict file, receipt, or `make pre-push`; the
+pre-push hook measures the caps and passes the push from the last receipt.
 When the cumulative delta passes the cap, the next commit takes row 3, whose
 scoped verdict becomes the new baseline. A brand-new PR with no verdict gets
 one scoped review first, even if it is tiny; that verdict is its baseline.

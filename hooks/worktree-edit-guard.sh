@@ -30,6 +30,13 @@
 # core.fsmonitor off and hooks disabled, so a hostile .git/config cannot run
 # code from inside this guard.
 #
+# One rule needs no opt-in: an edit under `eshu-review/owner-orders/` is always
+# refused, in any checkout, linked worktree, or repo. That directory holds the
+# owner's one-push order tokens (see docs/eshu/owner-order-tokens.md); only the
+# owner's prompt hook may write there, so an agent edit would be a forged order.
+# It is judged on every view of the path (as written, `..` collapsed, symlinks
+# followed) and case-insensitively, and it is checked before every pass-through.
+#
 # Fail-open contract: exits 0 for repos that did not opt in, outside a git
 # repo, on missing python3/git, on unparseable stdin, on a missing file path,
 # and when KIT_WORKTREE_GUARD_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set. Edit and
@@ -93,14 +100,25 @@ def in_scope(target):
                 return True
     return False
 
+def orders_path(p):
+    return "/eshu-review/owner-orders/" in os.path.normpath(p).lower() + "/"
+
 if fp and any(ord(c) < 32 or ord(c) == 127 for c in fp + cwd):
     target = fp if fp.startswith("/") else os.path.join(cwd, fp)
-    print("\x01CTRL" if target.startswith("/") and in_scope(target) else "\x01PASS")
+    if orders_path(target):
+        print("\x01ORDERS")
+    else:
+        print("\x01CTRL" if target.startswith("/") and in_scope(target) else "\x01PASS")
 else:
     print(cwd)
     print(fp)
 ' 2>/dev/null)" || exit 0
 [ "${parsed}" = $'\x01PASS' ] && exit 0
+orders_msg() {
+	printf 'worktree-edit-guard: %s is under eshu-review/owner-orders/, where the owner'"'"'s push-order tokens live; an agent may not write there (the owner'"'"'s prompt hook mints them). Ask the owner to type `push it`, or to push from their own terminal.\n' "$1" >&2
+	exit 2
+}
+[ "${parsed}" = $'\x01ORDERS' ] && orders_msg "the edited path"
 # The sentinel starts with a control character, which real output never
 # contains, so it cannot collide with a cwd.
 if [ "${parsed}" = $'\x01CTRL' ]; then
@@ -298,15 +316,28 @@ check_view() {
 # allowed.
 orig_target="${target}"
 denied=0
+# is_orders_path PATH: succeeds when PATH sits in or at the owner-orders
+# directory. Lower-cased, because macOS file systems ignore case.
+is_orders_path() {
+	local low
+	low="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+	case "${low}/" in
+	*/eshu-review/owner-orders/*) return 0 ;;
+	esac
+	return 1
+}
+is_orders_path "$(normalize_path "${orig_target}")" && orders_msg "${orig_target}"
 for mode in P L; do
 	target="${orig_target}"
 	[ "${mode}" = "L" ] && target="$(normalize_path "${orig_target}")"
 	resolve_view || continue
+	is_orders_path "${target_real}" && orders_msg "${target_real}"
 	check_view || {
 		denied=1
 		break
 	}
 	if follow_final; then
+		is_orders_path "${target_real}" && orders_msg "${target_real}"
 		check_view || {
 			denied=1
 			break

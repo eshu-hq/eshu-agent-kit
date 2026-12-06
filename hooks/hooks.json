@@ -48,6 +48,12 @@
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/proof-gate.sh\"" }
         ]
+      },
+      {
+        "matcher": "ScheduleWakeup|CronCreate|RemoteTrigger|mcp__scheduled-tasks__.*|mcp__ccd_session__start_session",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/scheduled-prompt-guard.sh\"" }
+        ]
       }
     ],
     "PostToolUse": [
@@ -80,6 +86,11 @@
       {
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/goal-refresh.sh\"" }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/owner-order-mint.sh\"" }
         ]
       }
     ],

@@ -123,6 +123,21 @@ touch "/tmp/claude-skill-loaded-${nsid}-concurrency-deadlock-rigor" "/tmp/claude
 	ok "Codex shell write is allowed once the governing skills are loaded" ||
 	no "Codex shell write is allowed once the governing skills are loaded"
 rm -f /tmp/claude-skill-loaded-cdx170-00001-*
+move_err=""
+move_rc=0
+move_err="$(
+	cd "${repo}"
+	printf '{"session_id":"%s","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\\n*** Update File: pkg/notes.txt\\n*** Move to: .git/eshu-review/owner-orders/m.json\\n*** End Patch"}}' "${nsid}" |
+		bash "${repo}/.codex/hooks/skill-nudge.sh" 2>&1 >/dev/null
+)" || move_rc=$?
+if [ "${move_rc}" -eq 2 ] && [[ "${move_err}" == *"owner-orders"* ]]; then
+	ok "Codex apply_patch Move to under owner-orders is refused"
+else
+	no "Codex apply_patch Move to under owner-orders is refused (rc=${move_rc} err=${move_err})"
+fi
+[ "$(nudge_rc apply_patch '{"input":"*** Begin Patch\n*** Update File: pkg/notes.txt\n*** Move to: pkg/notes2.txt\n*** End Patch"}')" = 0 ] &&
+	ok "Codex apply_patch Move to an ordinary file is allowed" ||
+	no "Codex apply_patch Move to an ordinary file is allowed"
 
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL codex-hooks: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2

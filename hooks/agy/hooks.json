@@ -70,6 +70,23 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "schedule|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=../.agy/hooks/scheduled-prompt-guard.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "h=../.agy/hooks/owner-order-mint.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+        "timeout": 10
       }
     ],
     "PostToolUse": [

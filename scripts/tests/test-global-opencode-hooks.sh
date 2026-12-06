@@ -63,7 +63,7 @@ fi
 # point it at this checkout so the tests drive the real siblings.
 # node --test exits non-zero on any failure; the exit code (not TAP text,
 # whose summary format differs between node versions) is the assertion.
-node_out="$(ESHU_KIT_DIR="${kit}" node --test "${kit}/plugins/opencode/tests/test-bridge.js" 2>&1)"
+node_out="$(ESHU_KIT_DIR="${kit}" node --test "${kit}/plugins/opencode/tests/test-bridge.js" "${kit}/plugins/opencode/tests/test-bridge-guards.js" 2>&1)"
 node_status=$?
 if [ "${node_status}" -eq 0 ]; then
 	ok "bridge unit and sibling tests pass"

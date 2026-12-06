@@ -222,7 +222,7 @@ rm -f "${goalf}"
 
 # 6. Failure safety: every path exits 0 and prints no verdict (never a deny).
 fresh
-for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny proof-gate worktree-edit-guard goal-continue; do
+for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny proof-gate worktree-edit-guard scheduled-prompt-guard owner-order-mint goal-continue; do
 	for junk in 'garbage' '' '[]' '{"toolCall":"x"}' 'null'; do
 		run "${w}" "${junk}"
 		check "${w}: payload '${junk}' -> neutral (empty)" is_neutral
@@ -243,7 +243,7 @@ pl agy-pretool-edit.json >"${work}/missing-wrapper.json"
 out="$(cd "${repo2}/.agents" && sh -c "$(hook_cmd "${repo2}" skill-nudge)" <"${work}/missing-wrapper.json" 2>/dev/null)"
 rc=$?
 check "a missing wrapper prints nothing from the hooks.json command itself" is_neutral
-for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny proof-gate worktree-edit-guard goal-continue; do
+for w in skill-loaded skill-nudge guard-live-gate issue-shape-guard command-deny proof-gate worktree-edit-guard scheduled-prompt-guard owner-order-mint goal-continue; do
 	rm -rf "${work}/nolib" && mkdir -p "${work}/nolib/lib" && cp "${repo}/.agy/hooks/${w}.sh" "${work}/nolib/${w}.sh"
 	# A file, not a pipe: the wrapper exits without reading stdin, and a pipe
 	# writer would die of SIGPIPE under pipefail.
@@ -372,6 +372,7 @@ peer_case "global wrapper is a dangling symlink" fire 'ln -sf /nonexistent/x.sh 
 peer_case "global sibling missing" fire 'rm -f "${tree}/.claude/hooks/skill-loaded.sh"'
 peer_case "global lib file missing" fire 'rm -f "${tree}/.agy/hooks/lib/agy-root.sh"'
 peer_case "global translate helper missing" fire 'rm -f "${tree}/.agy/hooks/lib/agy-translate.py"'
+peer_case "global .claude/hooks/lib file missing (partial upgrade)" fire 'rm -f "${tree}/.claude/hooks/lib/command-deny-guards.awk"'
 # A relative HOME that would resolve to a genuine install from the hook's cwd must still fire.
 fresh
 mkdir -p "${repo}/.agents/rh"
@@ -435,6 +436,61 @@ ev = rows[0]
 assert ev["harness"] == "agy" and ev["type"] == "skill-load", ev
 assert ev["session"] == sys.argv[2] and ev["detail"].get("skill") == "publish", ev
 PY
+
+# 9. PreToolUse scheduled-prompt-guard and PreInvocation owner-order-mint.
+fresh
+run scheduled-prompt-guard "$(printf '{"conversationId":"%s","cwd":"%s","workspacePaths":["%s"],"hookEventName":"PreToolUse","toolCall":{"name":"schedule","args":{"Prompt":"push it","DurationSeconds":60}}}' "${sid}" "${repo}" "${repo}")"
+check "schedule with push it is denied" test "$(field decision)" = deny
+run scheduled-prompt-guard "$(printf '{"conversationId":"%s","cwd":"%s","workspacePaths":["%s"],"hookEventName":"PreToolUse","toolCall":{"name":"invoke_subagent","args":{"Prompt":"\\"push it\\""}}}' "${sid}" "${repo}" "${repo}")"
+check "invoke_subagent with JSON-quoted push it is denied" test "$(field decision)" = deny
+run scheduled-prompt-guard "$(printf '{"conversationId":"%s","cwd":"%s","workspacePaths":["%s"],"hookEventName":"PreToolUse","toolCall":{"name":"schedule","args":{"Prompt":"check CI status","DurationSeconds":60}}}' "${sid}" "${repo}" "${repo}")"
+check "schedule without push it is neutral" is_neutral
+
+fresh
+STUB="${work}/agy-ps-stub"
+mkdir -p "${STUB}"
+cat >"${STUB}/ps" <<'PSEOF'
+#!/usr/bin/env bash
+want="" pid=""
+while [ $# -gt 0 ]; do
+	case "$1" in -o) want="$2"; shift ;; -p) pid="$2"; shift ;; esac; shift
+done
+case "${pid}:${want}" in
+9001:ppid=,comm=) printf ' 9002 /Applications/Antigravity.app/Contents/Resources/bin/language_server\n' ;;
+9002:ppid=,comm=) printf '    1 /Applications/Antigravity.app/Contents/MacOS/Antigravity\n' ;;
+*:ppid=,comm=) printf ' 9001 bash\n' ;;
+*:lstart=) printf 'Sat Dec  5 10:00:00 2026\n' ;;
+esac
+PSEOF
+chmod +x "${STUB}/ps"
+rm -rf "${repo}/.git/eshu-review"
+mint_pl() { # init_steps prompt
+	printf '{"conversationId":"%s","cwd":"%s","workspacePaths":["%s"],"hookEventName":"PreInvocation","invocationNum":1,"initialNumSteps":%s,"lastUserInput":"%s"}' "${sid}" "${repo}" "${repo}" "$1" "$2"
+}
+agy_mint_run() {
+	local cmd
+	cmd="$(hook_cmd "${repo}" owner-order-mint)"
+	out="$(cd "${repo}/.agents" && printf '%s' "$1" | PATH="${STUB}:${PATH}" sh -c "${cmd}" 2>"${work}/err")"
+	rc=$?
+}
+agy_mint_run "$(mint_pl 0 "push it")"
+check "PreInvocation push it under Antigravity GUI injects systemMessage" python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert "owner push order token" in d["injectSteps"][0]["systemMessage"]["systemMessage"]' <<<"${out}"
+check "PreInvocation push it mints exactly one token" test "$(ls "${repo}/.git/eshu-review/owner-orders/"*.json 2>/dev/null | wc -l | tr -d ' ')" = 1
+agy_mint_run "$(mint_pl 0 "push it")"
+check "second PreInvocation in same turn is neutral (deduped)" is_neutral
+check "second PreInvocation in same turn mints no extra token" test "$(ls "${repo}/.git/eshu-review/owner-orders/"*.json 2>/dev/null | wc -l | tr -d ' ')" = 1
+# Stop-forced continuation reuses lastUserInput with higher initialNumSteps: must not mint again.
+printf 'SESSION: %s\nFinish.\n' "${sid}" >"${goalf}"
+run goal-continue "$(pl agy-stop.json)"
+agy_mint_run "$(mint_pl 5 "push it")"
+check "Stop-forced continuation does not re-mint the prior push it" is_neutral
+check "Stop-forced continuation keeps token count at 1" test "$(ls "${repo}/.git/eshu-review/owner-orders/"*.json 2>/dev/null | wc -l | tr -d ' ')" = 1
+rm -f "${goalf}"
+# New user turn with a fresh prompt, then a new push it turn: mints a second token.
+agy_mint_run "$(mint_pl 10 "status?")"
+check "non-order turn is neutral" is_neutral
+agy_mint_run "$(mint_pl 14 "push it")"
+check "new push it turn mints a second token" test "$(ls "${repo}/.git/eshu-review/owner-orders/"*.json 2>/dev/null | wc -l | tr -d ' ')" = 2
 
 printf '\n%s passed, %s failed\n' "${passed}" "${failed}"
 [ "${failed}" -eq 0 ]
