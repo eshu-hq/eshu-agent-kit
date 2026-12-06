@@ -281,7 +281,37 @@ for name in codex opencode gemini agy cursor-agent; do
 	got="$(python3 -c 'import glob,json,sys; d=json.load(open(glob.glob(sys.argv[1]+"/*.json")[0])); print(d["harness_comm"])' "${ORDERS}" 2>/dev/null)"
 	[ "${got}" = "${name}" ] && ok "GREEN harness basename ${name} is recognized" || no "GREEN harness basename ${name} is recognized (got ${got})"
 done
-for name in Claude claude-helper Codex node; do
+# Real Muse launcher execs `muse-bin-<version>` (truncated to 15 chars on Linux).
+for name in muse-bin-1.4.25-R9361.1 muse-bin-1.4.25; do
+	clear_orders
+	payload 'push it' "${REPO}" | FAKE_PS_TABLE="8011|1|/Users/x/.local/bin/${name}|Mon Jan  5 01:02:03 2026" FAKE_PS_HEAD=8011 PATH="${STUB}:${PATH}" "${MUSE_HOOK}" >/dev/null 2>&1
+	got="$(python3 -c 'import glob,json,sys; d=json.load(open(glob.glob(sys.argv[1]+"/*.json")[0])); print(d["harness_comm"])' "${ORDERS}" 2>/dev/null)"
+	[ "${got}" = "${name}" ] && ok "GREEN real Muse binary ${name} is recognized" || no "GREEN real Muse binary ${name} is recognized (got ${got})"
+done
+# Nested claude under real Muse binary must not mint.
+clear_orders
+payload 'push it' "${REPO}" | FAKE_PS_TABLE="8021|8022|${CLAUDE_COMM}|Mon Jan  5 01:02:03 2026
+8022|1|/Users/x/.local/bin/muse-bin-1.4.25-R9361.1|Mon Jan  5 01:00:00 2026" FAKE_PS_HEAD=8021 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
+[ "$(token_count)" = "0" ] && ok "RED nested claude under muse-bin-* mints nothing" || no "RED nested claude under muse-bin-* mints nothing"
+# Antigravity Desktop GUI runs language_server under Antigravity.app (or Antigravity parent on Linux).
+clear_orders
+AGY_GUI="8031|8032|/Applications/Antigravity.app/Contents/Resources/bin/language_server|Mon Jan  5 01:02:03 2026
+8032|1|/Applications/Antigravity.app/Contents/MacOS/Antigravity|Mon Jan  5 01:00:00 2026"
+payload 'push it' "${REPO}" | FAKE_PS_TABLE="${AGY_GUI}" FAKE_PS_HEAD=8031 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
+[ "$(token_count)" = "1" ] && ok "GREEN Antigravity Desktop language_server mints once (Antigravity parent not nested)" || no "GREEN Antigravity Desktop language_server mints once"
+clear_orders
+AGY_LINUX="8033|8034|language_server|Mon Jan  5 01:02:03 2026
+8034|1|Antigravity|Mon Jan  5 01:00:00 2026"
+payload 'push it' "${REPO}" | FAKE_PS_TABLE="${AGY_LINUX}" FAKE_PS_HEAD=8033 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
+[ "$(token_count)" = "1" ] && ok "GREEN Antigravity Linux language_server under Antigravity parent mints" || no "GREEN Antigravity Linux language_server under Antigravity parent mints"
+clear_orders
+payload 'push it' "${REPO}" | FAKE_PS_TABLE="8035|1|/usr/local/bin/language_server|Mon Jan  5 01:02:03 2026" FAKE_PS_HEAD=8035 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
+[ "$(token_count)" = "0" ] && ok "RED non-Antigravity language_server is not a harness" || no "RED non-Antigravity language_server is not a harness"
+clear_orders
+payload 'push it' "${REPO}" | FAKE_PS_TABLE="8036|8031|${CLAUDE_COMM}|Mon Jan  5 01:03:00 2026
+${AGY_GUI}" FAKE_PS_HEAD=8036 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
+[ "$(token_count)" = "0" ] && ok "RED nested claude under Antigravity Desktop mints nothing" || no "RED nested claude under Antigravity Desktop mints nothing"
+for name in Claude claude-helper Codex node Antigravity; do
 	clear_orders
 	payload 'push it' "${REPO}" | FAKE_PS_TABLE="8001|1|/opt/bin/${name}|Mon Jan  5 01:02:03 2026" FAKE_PS_HEAD=8001 PATH="${STUB}:${PATH}" "${HOOK}" >/dev/null 2>&1
 	[ "$(token_count)" = "0" ] && ok "RED basename ${name} is not a harness" || no "RED basename ${name} is not a harness"

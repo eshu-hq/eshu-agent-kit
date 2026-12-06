@@ -181,11 +181,11 @@ check "global install creates ~/.gemini/config/hooks.json with only the global k
 check "global commands are absolute into the tree with KIT_GLOBAL_HOOK=1" python3 - "${G}" "${tree}" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))["eshu-agent-kit-global"]
-cmds = [h["command"] for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"]] + [h["command"] for h in doc["Stop"]]
-assert len(cmds) == 10, cmds
+cmds = [h["command"] for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"]] + [h["command"] for h in doc["PreInvocation"] + doc["Stop"]]
+assert len(cmds) == 12, cmds
 for c in cmds:
     assert "h=%s/.agy/hooks/" % sys.argv[2] in c and "KIT_GLOBAL_HOOK=1 exec" in c, c
-assert [h["timeout"] for h in doc["Stop"]] == [30] and all(h["timeout"] == 10 for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"])
+assert [h["timeout"] for h in doc["Stop"]] == [30] and [h["timeout"] for h in doc["PreInvocation"]] == [10] and all(h["timeout"] == 10 for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"])
 PY
 check "global tree links siblings and wrappers into the kit" test "$(readlink "${tree}/.claude/hooks/skill-nudge.sh")" = "${kit}/hooks/skill-nudge.sh" -a "$(readlink "${tree}/.agy/hooks/goal-continue.sh")" = "${kit}/hooks/agy/goal-continue.sh"
 check "global install warns about the missing trust step" rg -q 'no trust step' "${B}/err"

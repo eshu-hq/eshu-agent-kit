@@ -13,7 +13,7 @@ format; do not change it on one side alone.
 
 | Actor | May |
 |---|---|
-| `hooks/owner-order-mint.sh` (a `UserPromptSubmit` hook, Claude and Muse) | Write a token from a prompt only the owner types. |
+| `hooks/owner-order-mint.sh` (`UserPromptSubmit` on Claude and Muse; `PreInvocation` on agy; `session.hook("prompt")` on OpenCode) | Write a token from a prompt only the owner types. |
 | The owner, in their own terminal | Run `ci-gates review-attest owner-order --branch <b> --note "..."`, which writes a terminal token. Eshu's command refuses an agent ancestor. |
 | An agent | Nothing. It never writes, copies, edits, or removes a token, and never runs the mint hook or `review-attest owner-order`. |
 
@@ -48,30 +48,20 @@ The guards that enforce the last row:
   backtick substitution. A second path to the git dir would hide writes under
   `owner-orders` from the path checks. It applies in every repo and no prefix
   waives it.
-- `scheduled-prompt-guard.sh` (PreToolUse on `ScheduleWakeup`, `CronCreate`,
-  `RemoteTrigger`, the desktop scheduled-task tools, and `start_session`)
-  refuses a call whose input holds a line the mint grammar would accept: a
-  prompt the agent schedules or starts a session with is text the agent wrote.
-  A message sent to another session is not matched: it arrives wrapped, and the
-  mint refuses wrapped lines.
+- `scheduled-prompt-guard.sh` (PreToolUse on Claude's `ScheduleWakeup`, `CronCreate`,
+  `RemoteTrigger`, desktop scheduled-task tools, and `start_session`; agy's
+  `schedule` and `invoke_subagent`; OpenCode's `execute.before` on scheduling,
+  `task`, and `subagent` tools) refuses a call whose input holds a line the mint
+  grammar would accept: a prompt the agent schedules or starts a session with is
+  text the agent wrote. A message sent to another session is not matched: it
+  arrives wrapped, and the mint refuses wrapped lines.
 - The mint itself mints nothing when a second harness sits above the session
   harness (`owner-order-mint: no token minted, nested harness`): an agent that
   launched a harness is not the owner.
-- `command-deny.sh` refuses an agent push of a tag, in Eshu-family repos only and
-  with no waiver: `--tags`, `--follow-tags`, `--mirror`, `-c push.followTags` (any value but false/no/off/0), `remote.*.mirror`,
-  `remote.*.push` naming `refs/tags`, `--config-env` of those, `GIT_CONFIG_COUNT`,
-  `GIT_CONFIG_KEY_n`, `GIT_CONFIG_PARAMETERS`, a
-  ref under `refs/tags/` or `sdk/go/` (Go module tags such as
-  `sdk/go/factschema/v0.3.0`; also as `HEAD:refs/tags/x` or `:refs/tags/x`),
-  `git push <remote> tag <name>`, a ref whose last path component is
-  release-shaped (`v1.2.3`, `release/v1.2`, `1.2-rc.1`, `v2`; `v2-cleanup` is
-  not), a delete of one
-  (`--delete`, `:name`), and a name that the same command created with `git tag`.
-  Releases are tagged by a maintainer from their own terminal, per the release
-  skill. Eshu's pre-push hook refuses these pushes too; this is the second layer.
-  A branch named like a version (`git push origin 1.2`, `release/1.2.3`) is refused as well. A `push.followTags` set in a git config file, or exported earlier in the session, is not covered (it cannot be seen from the command line); the Eshu hook still refuses the tag. A tag
-  with an arbitrary name that an earlier command made is not known here, so the
-  Eshu hook is the one that stops it.
+- Tag pushes are not judged by `command-deny.sh`. Eshu's pre-push hook checks
+  them: an agent may push a tag only when the tag's commit is on `origin/main`.
+  Here a tag push is an ordinary push, so a backgrounded or detached one is
+  refused like any other.
 - `command-deny.sh` also refuses a `git push` in the same command as an
   environment strip (`env -u <marker>`, `env -i`, `unset <marker>`, an empty
   marker assignment) or a route outside the session: `tmux new-window`,
@@ -104,15 +94,16 @@ script, `xargs`, a file list, a keystroke tool that is not on the list, text a
 file already holds and a pane pastes) is not followed, and the guards cannot see
 inside a program the agent writes and runs. The pre-push log records every push
 with its ancestry, so such a push is visible afterwards, and CI stays the gate
-nobody skips. Codex, Cursor, and OpenCode have no `command-deny.sh` wiring, so
-the Bash guards do not reach them; only the edit and shell-write checks do. A partial install that lacks a `hooks/lib/command-deny-*.awk` file fails open: `command-deny.sh` exits 0 and, in an Eshu-family repo, prints `command-deny: lib <file> missing; hard rules off` once; the edit guards still refuse owner-orders writes.
+nobody skips. Codex and Cursor have none of the owner-order guards: the kit
+wires no `command-deny.sh` and no edit guard for them. A partial install that lacks a `hooks/lib/command-deny-*.awk` file fails open: `command-deny.sh` exits 0 and, in an Eshu-family repo, prints `command-deny: lib <file> missing; hard rules off` once; the edit guards still refuse owner-orders writes (on agy, `agy_global_peer` checks `lib/` parity so a repo copy runs if the global tree is behind).
 
 ## The phrase
 
 A prompt mints a token when a **line** of it, after leading blanks (exactly
 space, tab, VT, and FF), begins with `push it` (ASCII case folding, followed by
 a character outside `A-Za-z0-9_` or the end of the line) and that line holds none
-of `don't`, `don’t`, `dont`, `do not`, `not yet`, `wait`, or `?`. The grammar is
+of `don't`, `don’t`, `dont`, `do not`, `not yet`, `?`, or the word `wait`
+(ASCII word-bounded, so `await` is not vetoed). The grammar is
 ASCII only so the Go parser agrees line for line: NBSP, U+3000, U+2003, U+001C,
 and U+0085 are not blanks, and `puſh it` is not `push it`. The veto scan folds
 ASCII letters plus U+0130, U+017F, and U+212A to ASCII, so `push it WAİT` is
@@ -168,9 +159,11 @@ A prompt token is bound to the **nearest harness ancestor** of the hook process.
 The walk starts at the hook's parent and climbs with
 `TZ=UTC LC_ALL=C ps -o ppid=,comm= -p <pid>` until pid 1. `comm` may hold spaces (macOS
 prints a full path), so everything after the ppid field is the command, and its
-basename is compared exactly, case-sensitively, to `claude`, `codex`, `muse`,
-`opencode`, `gemini`, `agy`, `cursor-agent`. The desktop app `Claude` and
-helper processes do not match. The start time is
+basename matches `claude`, `codex`, `muse` (or Muse's versioned launcher binary
+`muse-bin-*`), `opencode`, `gemini`, `agy`, `cursor-agent`, or Antigravity
+Desktop's `language_server` (only when under `Antigravity.app` or when its
+parent process is `Antigravity`). The desktop shell wrappers `Claude` and
+`Antigravity` and helper processes do not match. The start time is
 `TZ=UTC LC_ALL=C ps -o lstart= -p <pid>` with runs of whitespace collapsed to one space;
 recording it guards against pid reuse. Any `ps` failure, or no harness in the
 chain, mints nothing. The walk continues to pid 1: a second harness above the
@@ -186,10 +179,15 @@ can spend it; the order went to that session.
 
 - The hook mints only in Eshu-family repos (a `.agent-kit-version` pin, the kit
   checkout, or an `eshu-hq` origin), like `command-deny.sh`, and only in a git
-  repo. `KIT_OWNER_ORDER_MINT_OFF=1` in the harness environment turns it off.
+  repo. `KIT_OWNER_ORDER_MINT_OFF=1` in the harness environment turns it off
+  (Muse clears the hook environment, so env opt-outs do not reach Muse hooks).
 - It exits 0 on every path and never blocks a prompt.
-- The mint is wired for Claude Code (`hooks/hooks.json`) and Muse
-  (`hooks/muse/hooks.json`); the scheduled-prompt guard for Claude Code only (Muse's
-  scheduling tool names are not known to the kit). Codex, Cursor, agy, and OpenCode have no prompt
-  hook wired, so there the owner uses `review-attest owner-order` in their own
-  terminal, or pushes from their own terminal.
+- The mint is wired for Claude Code (`hooks/hooks.json`), Muse
+  (`hooks/muse/hooks.json`), Antigravity (`hooks/agy/hooks.json` via
+  `PreInvocation`, deduplicated per turn and across `Stop` continuations), and
+  OpenCode (`plugins/opencode/eshu-bridge.js` via `session.hook("prompt")`).
+  The scheduled-prompt guard is wired for Claude Code, Antigravity (`schedule`,
+  `invoke_subagent`), and OpenCode (`tool.hook("execute.before")`); Muse's
+  scheduling tool names are not known to the kit. Codex and Cursor have no
+  prompt hook wired, so there the owner uses `review-attest owner-order` in
+  their own terminal, or pushes from their own terminal.

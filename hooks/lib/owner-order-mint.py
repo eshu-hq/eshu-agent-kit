@@ -54,7 +54,8 @@ SCHEMA = "eshu.owner-order.v1"
 TTL_SECONDS = 3600
 HARNESS = ("claude", "codex", "muse", "opencode", "gemini", "agy", "cursor-agent")
 WRAPPERS = ("<teammate-message", "<cross-session-message", "<task-notification", "<system-reminder")
-NEGATIONS = ("don't", "don’t", "dont", "do not", "not yet", "wait", "?")
+NEGATIONS = ("don't", "don’t", "dont", "do not", "not yet", "?")
+WAIT_RE = re.compile(r"(?<![A-Za-z0-9_])wait(?![A-Za-z0-9_])", re.ASCII)
 MAX_DEPTH = 64
 PS_TIMEOUT = 5
 # ASCII only, on purpose: the Go parser on the Eshu side must agree line for line.
@@ -96,7 +97,7 @@ def find_order_line(prompt, check_wrappers=True):
         if not LINE_RE.match(line.lstrip(BLANKS)):
             continue
         ll = veto_lower(line)
-        if any(n in ll for n in NEGATIONS):
+        if any(n in ll for n in NEGATIONS) or WAIT_RE.search(ll):
             continue
         return line
     return None
@@ -135,6 +136,26 @@ class NestedHarness(Exception):
     """A harness sits above the nearest harness: the agent launched this one itself."""
 
 
+def is_harness(comm, parent_comm=""):
+    """True when comm (with optional parent comm) is a supported agent harness.
+
+    Matches exact harness basenames, Muse's versioned launcher binary
+    (`muse-bin-<version>`, truncated to `muse-bin-...` on Linux), and
+    Antigravity Desktop's `language_server` under Antigravity.app (or with an
+    `Antigravity` parent process). Desktop shell wrappers like `Claude` or
+    `Antigravity` themselves do not match so they never trigger NestedHarness.
+    """
+    base = comm.rsplit("/", 1)[-1]
+    if base in HARNESS or base.startswith("muse-bin"):
+        return True
+    if base == "language_server":
+        if "antigravity" in comm.lower():
+            return True
+        if parent_comm.rsplit("/", 1)[-1].lower() == "antigravity":
+            return True
+    return False
+
+
 def nearest_harness():
     """Walk from this process's parent to pid 1; return (pid, start, basename) or None.
 
@@ -144,18 +165,22 @@ def nearest_harness():
     """
     pid = os.getppid()
     seen = set()
-    found = None
+    chain = []
     for _ in range(MAX_DEPTH):
         if pid <= 1 or pid in seen:
             break
         seen.add(pid)
         ppid, comm = proc_info(pid)
-        base = comm.rsplit("/", 1)[-1]
-        if base in HARNESS:
+        chain.append((pid, comm))
+        pid = ppid
+    found = None
+    for idx, (cpid, comm) in enumerate(chain):
+        parent_comm = chain[idx + 1][1] if idx + 1 < len(chain) else ""
+        if is_harness(comm, parent_comm):
+            base = comm.rsplit("/", 1)[-1]
             if found is not None:
                 raise NestedHarness(base)
-            found = (pid, proc_start(pid), base)
-        pid = ppid
+            found = (cpid, proc_start(cpid), base)
     return found
 
 
@@ -206,7 +231,9 @@ def write_token(common, token):
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             os.fchmod(fd, 0o600)
-            os.write(fd, data)
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
             os.fsync(fd)
         finally:
             os.close(fd)

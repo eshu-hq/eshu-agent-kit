@@ -149,17 +149,61 @@ fi
 # Owner push-order tokens live under eshu-review/owner-orders/ and only the
 # owner's prompt hook may write there (docs/eshu/owner-order-tokens.md). A write
 # into it is refused outright, in any repo and before the skill check, so it
-# cannot be cleared by loading a skill. The path is lower-cased: macOS file
-# systems ignore case. Reading and listing never reach this check.
+# cannot be cleared by loading a skill. Pure bash (zero extra python starts):
+# normalizes relative paths, `..`, and symlinked parent dirs, and lower-cases
+# for case-insensitive file systems. Reading and listing never reach this check.
+nudge_norm_path() {
+	local segs seg out=() n res=""
+	IFS=/ read -r -a segs <<<"$1"
+	for seg in "${segs[@]}"; do
+		case "$seg" in
+		"" | .) ;;
+		..)
+			n=${#out[@]}
+			[ "$n" -gt 0 ] && unset "out[$((n - 1))]"
+			out=("${out[@]+"${out[@]}"}")
+			;;
+		*) out+=("$seg") ;;
+		esac
+	done
+	for seg in "${out[@]+"${out[@]}"}"; do res="${res}/${seg}"; done
+	printf '%s\n' "${res:-/}"
+}
+nudge_orders_hit() {
+	local low
+	low="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+	case "$low/" in
+	*/eshu-review/owner-orders/*) return 0 ;;
+	esac
+	return 1
+}
+nudge_is_orders_path() {
+	local raw="$1" cwd="${PAYLOAD_CWD:-$PWD}" cand dir real tail
+	case "$raw" in
+	/*) cand="$raw" ;;
+	*) cand="${cwd%/}/${raw}" ;;
+	esac
+	nudge_orders_hit "$cand" && return 0
+	nudge_orders_hit "$(nudge_norm_path "$cand")" && return 0
+	dir="$(dirname "$cand")"
+	while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
+		dir="$(dirname "$dir")"
+	done
+	if [ -d "$dir" ]; then
+		real="$(cd -P "$dir" 2>/dev/null && pwd -P)" || real=""
+		if [ -n "$real" ]; then
+			tail="${cand#"$dir"}"
+			nudge_orders_hit "$(nudge_norm_path "${real}${tail}")" && return 0
+		fi
+	fi
+	return 1
+}
 while IFS= read -r target; do
 	[ -n "$target" ] || continue
-	low="$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')"
-	case "$low/" in
-	*/eshu-review/owner-orders/*)
+	if nudge_is_orders_path "$target"; then
 		printf 'BLOCKED (auto-hook): a write under eshu-review/owner-orders/ is refused. Owner push-order tokens come only from the owner'"'"'s own prompt; an agent may not write them. Ask the owner to type `push it`, or to push from their own terminal.\n' >&2
 		exit 2
-		;;
-	esac
+	fi
 done <<TARGET_LIST
 $TARGETS
 TARGET_LIST

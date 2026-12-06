@@ -87,6 +87,13 @@ try:
         f = os.path.join(tree, rel)
         if not (os.path.isfile(f) and os.access(f, os.R_OK)):
             raise SystemExit(1)
+    kit_lib = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(mine))), "lib")
+    if os.path.isdir(kit_lib):
+        for entry in os.listdir(kit_lib):
+            if os.path.isfile(os.path.join(kit_lib, entry)):
+                f = os.path.join(tree, ".claude", "hooks", "lib", entry)
+                if not (os.path.isfile(f) and os.access(f, os.R_OK)):
+                    raise SystemExit(1)
     raise SystemExit(0)
 except SystemExit:
     raise
@@ -114,9 +121,10 @@ _agy_pipeline() {
 	tmp="$(mktemp -d 2>/dev/null)" || return 0
 	# Telemetry from the shared sibling attributes to agy through this.
 	export KIT_HARNESS=agy
+	printf '%s' "${in}" >"${tmp}/in"
 	printf '%s' "${in}" | "${sib}" >"${tmp}/out" 2>"${tmp}/err"
 	rc=$?
-	verdict="$(python3 -I "${KIT_AGY_LIB_DIR}/agy-translate.py" out "${kind}" "${rc}" "${tmp}/out" "${tmp}/err" 2>/dev/null)"
+	verdict="$(KIT_AGY_IN="${tmp}/in" python3 -I "${KIT_AGY_LIB_DIR}/agy-translate.py" out "${kind}" "${rc}" "${tmp}/out" "${tmp}/err" 2>/dev/null)"
 	rm -rf "${tmp}"
 	return 0
 }

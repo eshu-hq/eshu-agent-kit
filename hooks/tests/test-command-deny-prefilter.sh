@@ -107,6 +107,10 @@ scanned 'rm -rf "$(git rev-parse --git-common-dir)"/*' "${PLAIN_CWD}" "substitut
 scanned 'rm -rf .git/eshu-review' "${PLAIN_CWD}" "eshu-review path (plain cwd)" 2
 scanned 'cp t.json .git/owner-ord?rs/a.json' "${PLAIN_CWD}" "owner-orders glob (plain cwd)" 2
 scanned 'cp t.json .git/owner\-orders/a.json' "${PLAIN_CWD}" "escaped owner-orders (plain cwd)" 2
+scanned 'ln -s .GIT /tmp/g' "${PLAIN_CWD}" "upper-case .GIT reaches scanner (macOS APFS)" 2
+scanned "t\\mux send-keys -t 0 'pus' 'h it' Enter" "${PLAIN_CWD}" "escaped tmux with split push-it reaches scanner" 2
+scanned "bun -e 'console.log(1)' .git/e*/o*" "${PLAIN_CWD}" "bun interpreter with glob reaches scanner" 2
+scanned 'mkdir -p .git/e*/o*' "${PLAIN_CWD}" "mkdir writer with glob reaches scanner" 2
 scanned 'grep foo f' "${PLAIN_CWD}" "grep in a plain cwd still denied" 2
 # A redirect writes a file with no writer word (eshu-agent-kit#184 review).
 for cwd in "${ESHU_CWD}" "${PLAIN_CWD}"; do
@@ -129,7 +133,7 @@ cheap "$(python3 -c 'print("echo \"x\" " * 250 + "; ls")')" "${PLAIN_CWD}" "250 
 # (a partial install must not block every Bash call; the one stderr line is the only signal)
 COPY="${WORK}/hookcopy"
 cp -R "${KIT}/hooks" "${COPY}"
-for lib in command-deny.awk command-deny-lex.awk command-deny-rules.awk command-deny-guards.awk command-deny-tags.awk; do
+for lib in command-deny.awk command-deny-lex.awk command-deny-rules.awk command-deny-guards.awk; do
 	mv "${COPY}/lib/${lib}" "${COPY}/lib/${lib}.off"
 	for pair in "${ESHU_CWD}|in" "${PLAIN_CWD}|in" "${WORK}|out"; do
 		cwd="${pair%|*}"

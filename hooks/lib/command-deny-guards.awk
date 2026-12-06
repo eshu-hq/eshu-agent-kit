@@ -27,10 +27,9 @@
 #     or handed to a harness binary the agent launches (claude -p, codex exec).
 # Reading and listing the directory stays allowed.
 #
-# Tag pushes (Eshu-family repos only; rules in command-deny-tags.awk): --tags,
-# --follow-tags, --mirror, `-c push.followTags`, a refs/tags/ or sdk/go/ ref, a
-# release-shaped name (v1.2.3), a tag delete, or a name `git tag` made in the same
-# command. A maintainer tags a release from their own terminal.
+# Tag pushes are not judged here: eshu's pre-push hook allows an agent tag push only
+# when the tag's commit is on origin/main. A backgrounded or detached tag push is
+# still a backgrounded push (below).
 #
 # Push evasion (Eshu-family repos only): a `git push` in the same command as a
 # harness-marker strip (env -u/-i, unset, an empty assignment), or as a route
@@ -66,7 +65,6 @@ BEGIN {
 	n = split("ln mv cp rsync tar", T, " ")
 	for (i = 1; i <= n; i++) GITSRC[T[i]] = 1
 	GITDIR = "an agent may not link, move, copy, or archive the git directory (.git, or a $(git rev-parse --git-dir) path): a second path to it hides writes under eshu-review/owner-orders from this guard; the owner can do it from their own terminal."
-	TAGMSG = "an agent may not push a tag (--tags, --follow-tags, --mirror, -c push.followTags or a config that sends tags, a refs/tags/ or sdk/go/ ref, a release tag name, or a tag delete): releases are tagged by a maintainer from their own terminal, per the kit's release skill. A branch named like a version is pushed as HEAD:refs/heads/<name>."
 	ATTEST = "an agent may not run `review-attest owner-order` (it is the owner's terminal mint for a push order); ask the owner to run it, or to push from their own terminal."
 	MINT = "an agent may not run the owner-order mint hook (it mints a push order only from the owner's own prompt); ask the owner to type `push it`, or to push from their own terminal."
 	TYPED = "an agent may not type its own push order: a `push it` line sent to a pane (tmux, screen), a keystroke tool, or a harness it launches would mint a token as if the owner wrote it; the owner types the order in the session, or pushes from their own terminal."
@@ -155,13 +153,13 @@ function pathhit(w, which,   lw, n, P, i, hasgit, hassub, nm, last)
 }
 
 # True when w is the git directory itself: a path whose last component is `.git`,
-# or a word that holds a `$(git rev-parse --git-dir)`-style substitution (the
-# scanner marks it with \004 when the substitution closes).
+# or whose last component holds a `$(git rev-parse --git-dir)`-style substitution
+# (marked with \004). A subpath like `$(git rev-parse --absolute-git-dir)/eshu-review/b/claims.md`
+# is not the git dir itself (writes into owner-orders/ or eshu-review are caught by pathhit).
 function isgitdir(w,   n, P, i)
 {
-	if (index(w, "\004")) return 1
 	n = split(tolower(w), P, "/")
-	for (i = n; i >= 1; i--) if (P[i] != "" && P[i] != ".") return P[i] == ".git"
+	for (i = n; i >= 1; i--) if (P[i] != "" && P[i] != ".") return P[i] == ".git" || index(P[i], "\004") > 0
 	return 0
 }
 
@@ -338,8 +336,8 @@ function guardrules(d, k, n, base,   j, m, w, b2, bn, segm, isw, isi, isrv, join
 		if (mentions(w)) segm = 1
 		if (j <= k) continue
 		if (index(w, "$") || index(w, "\003")) varuse = 1
-		if (isw && (pathhit(w, 1) || subhit(w))) segm = 1
-		if (isrv && pathhit(w, 2)) segm = 1
+		if ((isw || isi) && (pathhit(w, 1) || subhit(w))) segm = 1
+		if ((isrv || isi) && pathhit(w, 2)) segm = 1
 		if ((base == "cd" || base == "pushd") && pathhit(w, 1)) cdhit = 1
 	}
 
@@ -356,7 +354,6 @@ function guardrules(d, k, n, base,   j, m, w, b2, bn, segm, isw, isi, isrv, join
 	}
 	if ((segm || CDORD || (VARORD && (varuse || isi))) && (isw || isi)) hard(FORGE, 0)
 
-	if (base == "git") tagrules(d, k, n)
 	if ((base in GITSRC) && gitdir_src(d, k, n, base)) hard(GITDIR, 0)
 	if (base == "git" && has_word(d, k, n, "rev-parse")) {
 		for (j = k + 1; j <= n; j++) if (W[d, j] ~ /^--(absolute-git-dir|git-dir|git-common-dir|git-path)$/) GITSUBL[d] = 1
@@ -442,7 +439,6 @@ function guardrules(d, k, n, base,   j, m, w, b2, bn, segm, isw, isi, isrv, join
 # Runs after every queued scan. Decides the rules that need the whole command.
 function finalrules()
 {
-	tagfinal()
 	if (tolower(LOWALL) ~ PUSHRE) PUSHANY = 1
 	# `python3 - <<EOF ... owner-orders ... EOF`: the heredoc body is not a word.
 	if (INTERP && mentions(LOWALL)) hard(FORGE, 0)

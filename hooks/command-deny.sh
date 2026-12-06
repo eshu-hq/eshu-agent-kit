@@ -82,15 +82,16 @@ json_command || CMD_TEXT="${payload}"
 flat="${CMD_TEXT//[\\\'\"]/}"
 want=0
 case "${CMD_TEXT}" in
-*grep* | *find* | *stash* | *no-verify* | *commit* | *pre-p* | *[Cc][Oo][Pp][Ii][Ll][Oo][Tt]* | *tmux* | *\\u*) want=1 ;;
+*\\u*) want=1 ;;
 esac
 if [ "${want}" = 0 ]; then
 	case "${flat}" in
+	*grep* | *find* | *stash* | *no-verify* | *commit* | *pre-p* | *[Cc][Oo][Pp][Ii][Ll][Oo][Tt]* | *tmux*) want=1 ;;
 	*[Pp][Uu][Ss][Hh]* | *[Oo][Ww][Nn][Ee][Rr]* | *[Ee][Ss][Hh][Uu]*) want=1 ;;
-	*'$('* | *'`'* | *[*?[]* | *.git*)
+	*'$('* | *'`'* | *[*?[]* | *.[Gg][Ii][Tt]*)
 		case "${flat}" in
 		# A redirect or an interpreter writes a file with no writer word.
-		*'>'* | *rm* | *mv* | *cp* | *ln* | *tee* | *dd* | *sort* | *curl* | *wget* | *sed* | *touch* | *install* | *tar* | *rsync* | *chmod* | *unlink* | *truncate* | *shred* | *ditto* | *python* | *perl* | *ruby* | *node* | *awk* | *sh\ -c* | *bash* | *zsh* | *xargs*) want=1 ;;
+		*'>'* | *rm* | *mv* | *cp* | *ln* | *tee* | *dd* | *sort* | *curl* | *wget* | *sed* | *touch* | *install* | *tar* | *rsync* | *chmod* | *chown* | *chgrp* | *unlink* | *truncate* | *shred* | *ditto* | *mkdir* | *mktemp* | *unzip* | *scp* | *python* | *pypy* | *perl* | *ruby* | *node* | *deno* | *bun* | *php* | *lua* | *awk* | *sh\ -* | *bash* | *zsh* | *dash* | *ksh* | *eval* | *source* | *xargs*) want=1 ;;
 		esac
 		;;
 	esac
@@ -102,11 +103,10 @@ AWK_SCRIPT="${AWK_DIR}/command-deny.awk"
 AWK_LEX="${AWK_DIR}/command-deny-lex.awk"
 AWK_RULES="${AWK_DIR}/command-deny-rules.awk"
 AWK_GUARDS="${AWK_DIR}/command-deny-guards.awk"
-AWK_TAGS="${AWK_DIR}/command-deny-tags.awk"
 # A missing lib file (a partial install) turns the scanner off: the hook fails open,
 # and in scope it says so once on stderr (see below) so the gap is not silent.
 missing=""
-for f in "${AWK_SCRIPT}" "${AWK_LEX}" "${AWK_RULES}" "${AWK_GUARDS}" "${AWK_TAGS}"; do
+for f in "${AWK_SCRIPT}" "${AWK_LEX}" "${AWK_RULES}" "${AWK_GUARDS}"; do
 	[ -f "${f}" ] || {
 		missing="${f##*/}"
 		break
@@ -164,7 +164,7 @@ if [ -n "${missing}" ]; then
 	exit 0
 fi
 
-hint="$(printf '%s' "${cmd}" | awk -v is_subagent="${is_subagent}" -v in_scope="${scope}" -f "${AWK_SCRIPT}" -f "${AWK_LEX}" -f "${AWK_RULES}" -f "${AWK_GUARDS}" -f "${AWK_TAGS}" 2>/dev/null)" || exit 0
+hint="$(printf '%s' "${cmd}" | awk -v is_subagent="${is_subagent}" -v in_scope="${scope}" -f "${AWK_SCRIPT}" -f "${AWK_LEX}" -f "${AWK_RULES}" -f "${AWK_GUARDS}" 2>/dev/null)" || exit 0
 [ -n "${hint}" ] || exit 0
 
 # A hint that starts with `!` comes from a guard no waiver opens: no override sentence.

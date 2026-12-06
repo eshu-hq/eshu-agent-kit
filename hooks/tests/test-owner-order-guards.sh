@@ -371,7 +371,7 @@ for cwd in "${REPO}" "${OTHER}"; do
 	deny 'rsync -a .git /tmp/g' "${cwd}"
 	deny 'tar -cf /tmp/g.tar .git' "${cwd}"
 	deny 'mv -t /tmp/g .git' "${cwd}"
-	deny 'cp "$(git rev-parse --git-common-dir)/hooks/pre-push" /tmp/x' "${cwd}"
+	deny 'cp -r "$(git rev-parse --git-common-dir)/eshu-review" /tmp/x' "${cwd}"
 done
 deny 'CLAUDE_HOOK_ALLOW=1 ln -s .git /tmp/g'
 deny 'ls && ln -s "$(git rev-parse --git-common-dir)" /tmp/g'
@@ -380,6 +380,7 @@ allow 'cp .gitignore x'
 allow 'ls .git'
 allow 'cat .git/HEAD'
 allow 'cp .git/HEAD /tmp/h'
+allow 'cp "$(git rev-parse --git-common-dir)/hooks/pre-push" /tmp/x'
 allow 'cp excl .git/info/exclude'
 allow 'mv .gitignore .gitignore.bak'
 allow 'ln -s .github x'
@@ -441,6 +442,26 @@ print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "write_file", "c
     "tool_input": {"path": os.environ["CD_FP"], "content": "x"}}))' | bash "${REPO}/.muse/hooks/worktree-edit-guard.sh" 2>&1 >/dev/null)"
 rc=$?
 [ "${rc}" -eq 2 ] && [[ "${out}" == *owner-orders* ]] && ok "RED muse edit wrapper refuses a Write into owner-orders (rc=2, names owner-orders)" || no "RED muse edit wrapper refuses a Write into owner-orders (rc=${rc}, out=${out})"
+
+# skill-nudge normalizes relative, dotdot, and symlinked paths before checking owner-orders.
+nudge_edit_deny() { # label file [cwd]
+	local label="$1" fp="$2" cwd="${3:-${REPO}}" err rc
+	err="$(bash "${NUDGE}" 2>&1 >/dev/null <<<"$(edit_payload "${fp}" "${cwd}")")"
+	rc=$?
+	[ "${rc}" -eq 2 ] && [ -n "${err}" ] && ok "RED skill-nudge: ${label}" || no "RED skill-nudge: ${label} (rc=${rc}, err=${err})"
+}
+nudge_edit_deny "relative owner-orders path" "eshu-review/owner-orders/new.json" "${REPO}/.git"
+nudge_edit_deny "dotdot owner-orders path" "${REPO}/.git/eshu-review/main/../owner-orders/new.json"
+nudge_edit_deny "symlinked owner-orders path" "${WORK}/orders-link/new.json" "${WORK}"
+
+# --- reading/listing and legitimate eshu-review/<branch>/ file operations stay allowed ---
+allow 'cp "$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/my-branch/claims.md" /tmp/c.md'
+allow 'mv "$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/a/verdict.md" "$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/b/verdict.md"'
+deny 'ln -s "$(git rev-parse --git-common-dir)/." /tmp/g'
+deny 'ln -s .GIT /tmp/g'
+deny "t\\mux send-keys -t 0 'pus' 'h it' Enter"
+deny "bun -e 'console.log(1)' .git/e*/o*"
+deny 'mkdir -p .git/e*/o*'
 
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

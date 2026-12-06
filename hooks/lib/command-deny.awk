@@ -4,7 +4,7 @@
 # hooks/lib/command-deny.awk - command-word scanner for hooks/command-deny.sh.
 #
 # Usage: awk -v is_subagent=0|1 -f command-deny.awk -f command-deny-lex.awk
-#        -f command-deny-rules.awk -f command-deny-guards.awk -f command-deny-tags.awk
+#        -f command-deny-rules.awk -f command-deny-guards.awk
 #        (shell command on stdin; the heredoc and arithmetic helpers, the git
 #        and gh rules, and the owner-order guards live in the other files)
 #

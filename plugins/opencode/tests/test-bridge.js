@@ -176,12 +176,14 @@ describe("V2 plugin export contract", () => {
     const host = await setupHost(work);
     assert.equal(host.sessionHooks.has("prompt"), true);
     assert.equal(host.sessionHooks.has("compaction"), true);
+    assert.equal(host.toolHooks.has("execute.before"), true);
     assert.equal(host.toolHooks.has("execute.after"), true);
     await host.cleanup();
     assert.deepEqual(host.disposed.sort(), [
       "session:compaction",
       "session:prompt",
       "tool:execute.after",
+      "tool:execute.before",
     ]);
   });
 });
