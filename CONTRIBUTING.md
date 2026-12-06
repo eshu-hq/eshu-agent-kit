@@ -8,7 +8,8 @@ only the lanes a PR can affect; `ci-complete` is the one required check.
 | PR changes | Lanes that must pass |
 |---|---|
 | Shell scripts, their tests, or testdata | `shell`, `shell-tests` |
-| Markdown, skills, rules, agents, docs, or templates | `docs` |
+| Markdown, skills, rules, agents (except the role files below), docs, or templates | `docs` |
+| `agents/agent-roles.py`, `agents/roles.json`, or `.agy/agents/**` | `shell`, `shell-tests`, `docs` |
 | `install.sh` | `shell`, `shell-tests` |
 | `.github/workflows/**` | `actionlint`, plus all three lanes |
 | `VERSION` or tag `v*` | tag-versus-`VERSION` check |
@@ -24,7 +25,7 @@ shellcheck --severity=error $(git ls-files '*.sh')
 shfmt --diff $(git ls-files '*.sh')
 awk -v cap=500 'FNR>cap{print FILENAME":"FNR}' $(git ls-files '*.sh')
 
-# shell-tests lane: the six self-hosted suites end to end
+# shell-tests lane: all self-hosted suites end to end (including agent-role checks)
 bash scripts/run-tests.sh
 
 # docs lane: staleness drift, internal links, layer lint

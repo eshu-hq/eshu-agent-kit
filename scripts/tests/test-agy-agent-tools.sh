@@ -44,9 +44,8 @@ def resolve_access(name):
         return spec["access"]
     return resolve_access(spec["base"])
 
-write_required = {"read_file", "edit_file", "write_file", "run_command", "manage_task"}
-read_required = {"read_file", "run_command", "manage_task"}
-read_forbidden = {"edit_file", "write_file"}
+write_expected = {"read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"}
+read_expected = {"read_file", "run_command", "manage_task", "search_web"}
 
 errors = []
 write_count = 0
@@ -71,17 +70,14 @@ for name in sorted(raw):
     tools = {t.strip() for t in tm.group(1).split(",") if t.strip()}
     if access == "write":
         write_count += 1
-        missing = sorted(write_required - tools)
-        if missing:
-            errors.append(f"{name} (write): missing tools {missing}")
+        expected = write_expected
     else:
         read_count += 1
-        missing = sorted(read_required - tools)
-        if missing:
-            errors.append(f"{name} (read): missing tools {missing}")
-        forbidden = sorted(read_forbidden & tools)
-        if forbidden:
-            errors.append(f"{name} (read): must not grant {forbidden}")
+        expected = read_expected
+    if tools != expected:
+        missing = sorted(expected - tools)
+        extra = sorted(tools - expected)
+        errors.append(f"{name} ({access}): tools mismatch (missing={missing}, extra={extra})")
 
 if write_count == 0 or read_count == 0:
     errors.append(f"unexpected role counts: write={write_count} read={read_count}")
