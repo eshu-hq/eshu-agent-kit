@@ -90,7 +90,10 @@ nudge_bash_screen() {
 	cmd="${cmd//[\'\"\\]/}"
 	[[ "$cmd" == *">"* || "$cmd" == *tee* || "$cmd" == *sed* ||
 		"$cmd" == *perl* || "$cmd" == *cp* || "$cmd" == *mv* || "$cmd" == *open* ||
-		"$cmd" == *write_* ]]
+		"$cmd" == *write_* || "$cmd" == *gofmt* || "$cmd" == *goimports* ||
+		"$cmd" == *checkout* || "$cmd" == *restore* || "$cmd" == *apply* ||
+		"$cmd" == *patch* || "$cmd" == *install* || "$cmd" == *of=* ||
+		"$cmd" == *truncate* ]]
 }
 
 # SID is the 12-character session id the skill markers use. TARGETS holds the
