@@ -81,9 +81,13 @@ git push origin chore/release-vX.Y.Z
 gh pr create --title "chore(release): prepare vX.Y.Z" --body release-body.md
 ```
 
-After merge, a maintainer tags the exact release commit — root tags are as
-permanent as SDK tags, so an executor states these commands for a maintainer
-to run rather than pushing tags itself:
+After merge, a maintainer — or a session with explicit Lane 3 release
+authorization — tags the exact release commit. Root tags are as permanent as
+SDK tags, so an executor preparing a release PR states these commands rather
+than pushing tags unprompted (`command-deny.sh` does not block tag pushes;
+in `eshu-hq/eshu` the `ci-gates review-attest pre-push` hook enforces that an
+agent-pushed tag points to a commit on `origin/main`, while other kit-pinned
+repos rely on this skill and Lane 3 authorization alone):
 
 ```bash
 git fetch origin
@@ -152,10 +156,13 @@ initial-version reasoning; the summary:
    `go mod init`), and paste the resolved version in the release record.
 
 This tagging step is outward-facing and permanent once pushed (the Go module
-proxy caches it), so treat it as coordinator/maintainer-controlled the same
-way root `vX.Y.Z` tags are: an executor preparing the release PR states the
-exact commands and versions for a maintainer to run, rather than running
-`git tag`/`git push origin <tag>` itself.
+proxy caches it), so treat it as Lane 3 coordinator/maintainer-controlled the
+same way root `vX.Y.Z` tags are: an executor preparing the release PR states
+the exact commands and versions rather than running `git tag`/`git push origin
+<tag>` unprompted. `command-deny.sh` does not block tag pushes; in
+`eshu-hq/eshu` the `ci-gates review-attest pre-push` hook permits an agent tag
+push only for a commit on `origin/main`, while other kit-pinned repos have no
+tag-push hook and rely on this skill and Lane 3 release authorization alone.
 
 ## Verification Checklist
 

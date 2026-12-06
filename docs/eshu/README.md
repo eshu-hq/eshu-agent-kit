@@ -17,7 +17,7 @@ the Status column says.
 | agent-verification-details.md | `docs/internal/agent-verification-details.md` (deleted upstream) | 126 | kit-owned; was byte-identical |
 | agent-guide.md | `docs/internal/agent-guide.md` (deleted upstream) | 502 | kit-owned; was byte-identical; 2 lines over the 500-line rule, not yet split |
 | agent-hooks.md | `docs/internal/agent-hooks.md` (deleted upstream) | 499 | kit-owned; was byte-identical, near the file cap |
-| owner-order-tokens.md | none (kit-authored, eshu-agent-kit#179) | 193 | kit-authored contract doc for the owner push-order token that Eshu's pre-push hook reads |
+| owner-order-tokens.md | none (kit-authored, eshu-agent-kit#179) | 197 | kit-authored contract doc for the owner push-order token that Eshu's pre-push hook reads |
 | orchestration-pr-ci-discipline.md | `AGENTS.md` § Orchestration, PR, And CI Discipline | 41 | extract, skill names updated to kit renames |
 | telemetry-discipline-precedent.md | `docs/internal/telemetry-discipline-precedent.md` | 261 | byte-identical except the Cross-References link to the kit mirror `agent-guide.md` |
 | contract-system-contributor-summary.md | `docs/internal/contract-system-contributor-summary.md` | 113 | byte-identical, links its `design/` companion |

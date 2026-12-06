@@ -372,6 +372,14 @@ for cwd in "${REPO}" "${OTHER}"; do
 	deny 'tar -cf /tmp/g.tar .git' "${cwd}"
 	deny 'mv -t /tmp/g .git' "${cwd}"
 	deny 'cp -r "$(git rev-parse --git-common-dir)/eshu-review" /tmp/x' "${cwd}"
+	deny 'ln -s "$(git rev-parse --git-dir)/objects/.." /tmp/g' "${cwd}"
+	deny 'ln -s "$(git rev-parse --git-dir)/refs/.." /tmp/g' "${cwd}"
+	deny 'ln -s "$(git rev-parse --git-dir)/eshu-review/b/.." /tmp/g' "${cwd}"
+	deny 'ln -s "$(git rev-parse --git-dir)/eshu-review/b/../.." /tmp/g' "${cwd}"
+	deny 'ln -s "$(git rev-parse --git-dir)/.." /tmp/g' "${cwd}"
+	deny 'ln -s .git/objects/.. /tmp/g' "${cwd}"
+	deny 'mv .git/eshu-review/b/.. /tmp/g' "${cwd}"
+	deny 'cp -r "$(git rev-parse --git-common-dir)/refs/.." /tmp/g' "${cwd}"
 done
 deny 'CLAUDE_HOOK_ALLOW=1 ln -s .git /tmp/g'
 deny 'ls && ln -s "$(git rev-parse --git-common-dir)" /tmp/g'
@@ -381,6 +389,9 @@ allow 'ls .git'
 allow 'cat .git/HEAD'
 allow 'cp .git/HEAD /tmp/h'
 allow 'cp "$(git rev-parse --git-common-dir)/hooks/pre-push" /tmp/x'
+allow 'cp "$(git rev-parse --absolute-git-dir)/eshu-review/b/claims.md" /tmp/c'
+allow 'mv "$(git rev-parse --absolute-git-dir)/eshu-review/b/verdict.md" "$(git rev-parse --absolute-git-dir)/eshu-review/b/verdict.old"'
+allow 'cp "$(git rev-parse --git-dir)/eshu-review/../hooks/pre-push" /tmp/h'
 allow 'cp excl .git/info/exclude'
 allow 'mv .gitignore .gitignore.bak'
 allow 'ln -s .github x'

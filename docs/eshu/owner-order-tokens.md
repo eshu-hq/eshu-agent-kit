@@ -58,10 +58,14 @@ The guards that enforce the last row:
 - The mint itself mints nothing when a second harness sits above the session
   harness (`owner-order-mint: no token minted, nested harness`): an agent that
   launched a harness is not the owner.
-- Tag pushes are not judged by `command-deny.sh`. Eshu's pre-push hook checks
-  them: an agent may push a tag only when the tag's commit is on `origin/main`.
-  Here a tag push is an ordinary push, so a backgrounded or detached one is
-  refused like any other.
+- Tag pushes are not judged by `command-deny.sh`. In `eshu-hq/eshu`, the Go
+  `ci-gates review-attest pre-push` hook checks them (an agent may push a tag
+  only when the tag's commit is on `origin/main`). Other kit-pinned repos and
+  `eshu-agent-kit` itself do not run that pre-push hook, so tag pushes there
+  rely on the release workflow (`skills/eshu/release/SKILL.md` and Lane 3
+  release authorization) alone. In all Eshu-family repos a tag push is still an
+  ordinary `git push`, so a backgrounded or detached one is refused like any
+  other.
 - `command-deny.sh` also refuses a `git push` in the same command as an
   environment strip (`env -u <marker>`, `env -i`, `unset <marker>`, an empty
   marker assignment) or a route outside the session: `tmux new-window`,
@@ -94,8 +98,8 @@ script, `xargs`, a file list, a keystroke tool that is not on the list, text a
 file already holds and a pane pastes) is not followed, and the guards cannot see
 inside a program the agent writes and runs. The pre-push log records every push
 with its ancestry, so such a push is visible afterwards, and CI stays the gate
-nobody skips. Codex and Cursor have none of the owner-order guards: the kit
-wires no `command-deny.sh` and no edit guard for them. A partial install that lacks a `hooks/lib/command-deny-*.awk` file fails open: `command-deny.sh` exits 0 and, in an Eshu-family repo, prints `command-deny: lib <file> missing; hard rules off` once; the edit guards still refuse owner-orders writes (on agy, `agy_global_peer` checks `lib/` parity so a repo copy runs if the global tree is behind).
+nobody skips. Codex has only `skill-nudge.sh` (no `command-deny.sh` or
+`worktree-edit-guard.sh`); Cursor has none of the owner-order guards. A partial install that lacks a `hooks/lib/command-deny-*.awk` file fails open: `command-deny.sh` exits 0 and, in an Eshu-family repo, prints `command-deny: lib <file> missing; hard rules off` once; the edit guards still refuse owner-orders writes (on agy, `agy_global_peer` checks `lib/` parity so a repo copy runs if the global tree is behind).
 
 ## The phrase
 

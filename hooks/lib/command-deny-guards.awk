@@ -27,9 +27,10 @@
 #     or handed to a harness binary the agent launches (claude -p, codex exec).
 # Reading and listing the directory stays allowed.
 #
-# Tag pushes are not judged here: eshu's pre-push hook allows an agent tag push only
-# when the tag's commit is on origin/main. A backgrounded or detached tag push is
-# still a backgrounded push (below).
+# Tag pushes are not judged here. In eshu-hq/eshu, ci-gates review-attest pre-push
+# allows an agent tag push only when the tag's commit is on origin/main; other
+# kit-pinned repos rely on the release skill and Lane 3 authorization alone. A
+# backgrounded or detached tag push is still a backgrounded push (below).
 #
 # Push evasion (Eshu-family repos only): a `git push` in the same command as a
 # harness-marker strip (env -u/-i, unset, an empty assignment), or as a route
@@ -126,9 +127,27 @@ function compmatch(c, nm, hasgit, hassub)
 	return litcount(c) > 0 || hasgit || hassub
 }
 
-# which 1: some path component is `owner-orders`; which 2: the last component is
-# `eshu-review` (the operand IS the directory, not a branch folder inside it).
-function pathhit(w, which,   lw, n, P, i, hasgit, hassub, nm, last)
+# Split lw on `/` into S[1..m], dropping empty and `.` components and collapsing
+# `..` over ordinary components (never popping a `..` or a `\004` git-dir sub).
+function normcomps(lw, S,   n, P, i, m)
+{
+	n = split(lw, P, "/")
+	m = 0
+	for (i = 1; i <= n; i++) {
+		if (P[i] == "" || P[i] == ".") continue
+		if (P[i] == "..") {
+			if (m > 0 && S[m] != ".." && index(S[m], "\004") == 0) m--
+			else S[++m] = ".."
+		} else {
+			S[++m] = P[i]
+		}
+	}
+	return m
+}
+
+# which 1: some path component is `owner-orders`; which 2: the last normalized
+# component is `eshu-review` (the operand IS the directory, not a branch folder inside it).
+function pathhit(w, which,   lw, n, P, S, m, i, hasgit, hassub, nm, last)
 {
 	lw = tolower(w)
 	# `--output=PATH` and `of=PATH`: judge the value.
@@ -142,25 +161,23 @@ function pathhit(w, which,   lw, n, P, i, hasgit, hassub, nm, last)
 		for (i = 1; i <= n; i++) if (P[i] != "" && compmatch(P[i], nm, hasgit, hassub)) return 1
 		return 0
 	}
-	last = ""
-	for (i = n; i >= 1; i--) {
-		if (P[i] != "" && P[i] != ".") {
-			last = P[i]
-			break
-		}
-	}
+	m = normcomps(lw, S)
+	last = (m > 0) ? S[m] : ""
 	return last != "" && compmatch(last, nm, hasgit, hassub)
 }
 
-# True when w is the git directory itself: a path whose last component is `.git`,
-# or whose last component holds a `$(git rev-parse --git-dir)`-style substitution
-# (marked with \004). A subpath like `$(git rev-parse --absolute-git-dir)/eshu-review/b/claims.md`
+# True when w is the git directory itself: a path whose normalized last component is
+# `.git` or holds a `$(git rev-parse --git-dir)`-style substitution (marked with \004),
+# or where a \004 component is followed only by `..` components (reaching `.git/worktrees`
+# or `.git` from a linked worktree). A subpath like `$(git rev-parse --absolute-git-dir)/eshu-review/b/claims.md`
 # is not the git dir itself (writes into owner-orders/ or eshu-review are caught by pathhit).
-function isgitdir(w,   n, P, i)
+function isgitdir(w,   m, S, i)
 {
-	n = split(tolower(w), P, "/")
-	for (i = n; i >= 1; i--) if (P[i] != "" && P[i] != ".") return P[i] == ".git" || index(P[i], "\004") > 0
-	return 0
+	m = normcomps(tolower(w), S)
+	if (m == 0) return 0
+	if (S[m] == ".git" || index(S[m], "\004") > 0) return 1
+	for (i = m; i >= 1 && S[i] == ".."; i--) ;
+	return i >= 1 && index(S[i], "\004") > 0
 }
 
 # ln/mv/cp/rsync/tar with the git dir as a source: every operand but the last (all of

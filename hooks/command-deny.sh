@@ -20,11 +20,15 @@
 # lib/command-deny-rules.awk; its heredoc and arithmetic helpers in
 # lib/command-deny-lex.awk.
 #
-# Scope: Eshu-family repos only (an `.agent-kit-version` ancestor, a kit
-# checkout, or an eshu-hq origin remote), keyed off payload `cwd`. Everywhere
-# else the hook is silent: the rules are Eshu's, not every kit user's.
+# Scope: the soft rules (grep, find, git stash, --no-verify, Copilot review
+# requests, subagent make pre-push/pre-pr) and the push-evasion rules apply to
+# Eshu-family repos only (an `.agent-kit-version` ancestor, a kit checkout, or
+# an eshu-hq origin remote), keyed off payload `cwd`. The owner-order forgery
+# rules in lib/command-deny-guards.awk (owner-orders paths, eshu-review dir,
+# git-dir aliasing, mint/attest calls, typed `push it`) run in every repo.
 #
-# Fail-open contract: exits 0 outside scope, on missing python3/awk, on a missing
+# Fail-open contract: exits 0 outside scope for Eshu-only rules, on missing
+# python3/awk, on a missing
 # lib/*.awk file (in scope it prints `command-deny: lib <file> missing; hard rules
 # off` once on stderr, so a partial install is not silent), on
 # unparseable stdin, on an empty command, and when KIT_COMMAND_DENY_OFF=1 or

@@ -38,16 +38,13 @@ if not isinstance(ti, dict):
 
 out_ti = dict(ti)
 fp = out_ti.get("file_path") or out_ti.get("path") or out_ti.get("Path") or out_ti.get("target_file") or ""
+patch_paths = []
 if not fp and tname == "apply_patch":
     raw = str(out_ti.get("input") or out_ti.get("patch") or "")
-    m = re.search(r"^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$", raw, re.MULTILINE)
-    if m:
-        fp = m.group(1).strip()
-if fp:
-    root = os.environ.get("CODEX_REPO_ROOT") or ""
-    if root and not os.path.isabs(fp):
-        fp = os.path.join(root, fp)
-    out_ti["file_path"] = fp
+    for m in re.finditer(r"^\*\*\* (?:(?:Update|Add|Delete) File|Move to):\s*(.+)$", raw, re.MULTILINE):
+        p = m.group(1).strip()
+        if p:
+            patch_paths.append(p)
 if not out_ti.get("command") and isinstance(out_ti.get("cmd"), str):
     out_ti["command"] = out_ti["cmd"]
 # Codex `shell` passes argv as a list (["bash", "-lc", "..."]). Quote it back
@@ -66,22 +63,33 @@ mapped_tool = {
     "shell": "Bash",
 }.get(tname, tname)
 
-out = {
-    "hook_event_name": "PreToolUse",
-    "tool_name": mapped_tool,
-    "session_id": sid,
-    "tool_input": out_ti,
-}
 # A shell command resolves its relative paths against the directory Codex ran
 # it in: workdir on the tool call, else the payload cwd, else the repo root.
 cwd = str(out_ti.get("workdir") or out_ti.get("cwd") or d.get("cwd") or "")
 root = os.environ.get("CODEX_REPO_ROOT") or ""
 if cwd and not os.path.isabs(cwd) and root:
     cwd = os.path.join(root, cwd)
-if cwd:
-    out["cwd"] = cwd
-print(json.dumps(out, separators=(",", ":")))
+
+targets = patch_paths if patch_paths else [fp]
+for target in targets:
+    ti_copy = dict(out_ti)
+    if target:
+        if root and not os.path.isabs(target):
+            target = os.path.join(root, target)
+        ti_copy["file_path"] = target
+    out = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": mapped_tool,
+        "session_id": sid,
+        "tool_input": ti_copy,
+    }
+    if cwd:
+        out["cwd"] = cwd
+    print(json.dumps(out, separators=(",", ":")))
 ' 2>/dev/null)"
 
 [ -n "${normalized}" ] || exit 0
-printf '%s' "${normalized}" | bash "${core_hook}"
+while IFS= read -r line; do
+	[ -n "${line}" ] || continue
+	printf '%s' "${line}" | bash "${core_hook}" || exit $?
+done <<<"${normalized}"

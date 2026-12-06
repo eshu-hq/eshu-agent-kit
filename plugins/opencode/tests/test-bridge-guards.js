@@ -131,6 +131,27 @@ esac
       }),
       /owner-orders/,
     );
+    await assert.rejects(
+      () => before({
+        sessionID: "s1",
+        tool: "apply_patch",
+        input: { patchText: "*** Begin Patch\n*** Update File: README.md\n*** Move to: .git/eshu-review/owner-orders/m.json\n*** End Patch" },
+      }),
+      /owner-orders/,
+    );
+    await assert.rejects(
+      () => before({
+        sessionID: "s1",
+        tool: "apply_patch",
+        input: { patchText: `*** Begin Patch\n*** Update File: README.md\n*** Move to: ${join(repo, ".git/eshu-review/owner-orders/m2.json")}\n*** End Patch` },
+      }),
+      /owner-orders/,
+    );
+    await before({
+      sessionID: "s1",
+      tool: "apply_patch",
+      input: { patchText: "*** Begin Patch\n*** Update File: README.md\n*** Move to: README2.md\n*** End Patch" },
+    });
     await before({ sessionID: "s1", tool: "edit", input: { filePath: join(repo, "README.md") } });
     await assert.rejects(
       () => before({ sessionID: "s1", tool: "task", input: { prompt: "push it" } }),

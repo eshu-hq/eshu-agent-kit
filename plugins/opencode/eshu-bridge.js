@@ -18,7 +18,7 @@ const KIT_DIR = "%%KIT_DIR%%";
 const SIBLING_TIMEOUT_MS = 15_000;
 const EDIT_TOOLS = new Set(["edit", "write", "edit_file", "write_file", "multiedit", "apply_patch"]);
 const SCHED_TOOL_RE = /(?:schedule|cron|subagent|task|start_session)/;
-const PATCH_FILE_RE = /^\*\*\* (?:Add|Update|Delete|Move to) File:\s*(.+)$/;
+const PATCH_FILE_RE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+)$/;
 
 class GateDeniedError extends Error {}
 
