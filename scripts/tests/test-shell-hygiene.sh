@@ -5,19 +5,34 @@
 # Enforces shellcheck/shfmt hygiene on tracked *.sh files and bans AI
 # attribution markers across tracked files, with hermetic RED/GREEN tests.
 # Pass --attribution-only to run only the attribution checks (docs CI lane).
+# Pass --require-tools (or set CI=true) to fail when shellcheck or shfmt is
+# missing on PATH instead of recording a skip.
 set -euo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MODE="all"
-if [ "${1:-}" = "--attribution-only" ]; then
-	MODE="attribution-only"
-fi
+REQUIRE_TOOLS=0
+for arg in "$@"; do
+	case "${arg}" in
+	--attribution-only)
+		MODE="attribution-only"
+		;;
+	--require-tools)
+		REQUIRE_TOOLS=1
+		;;
+	*)
+		printf 'unknown argument: %s\n' "${arg}" >&2
+		exit 2
+		;;
+	esac
+done
 
-python3 - "${KIT_DIR}" "${MODE}" <<'EOF'
-import pathlib, re, shutil, subprocess, sys, tempfile
+python3 - "${KIT_DIR}" "${MODE}" "${REQUIRE_TOOLS}" <<'EOF'
+import os, pathlib, re, shutil, subprocess, sys, tempfile
 
 root, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
-passed = failed = 0
+require_tools = sys.argv[3] == "1" or os.environ.get("CI", "").lower() == "true"
+passed = failed = skipped = 0
 AI_PAT = re.compile(
     r"(?:^\s*(?:(?:#|//|\*)\s*)?Co-Authored-By:.*(?:Claude|Anthropic|OpenAI|Gemini|Copilot)"
     r"|Generated with.*Claude Code)",
@@ -33,6 +48,16 @@ def report(cond: bool, ok_msg: str, fail_msg: str = "") -> None:
     else:
         print(f"not ok - {fail_msg or ok_msg}")
         failed += 1
+
+
+def missing_tool(tool: str) -> None:
+    global failed, skipped
+    if require_tools:
+        print(f"not ok - {tool} not installed on PATH (required by --require-tools / CI=true)")
+        failed += 1
+    else:
+        print(f"skip - {tool} not installed on PATH")
+        skipped += 1
 
 
 def git_files(*patterns: str) -> list[str]:
@@ -65,7 +90,7 @@ if mode == "all":
             f"shellcheck --severity=error failed:\n{res.stdout}{res.stderr}",
         )
     else:
-        report(True, "shellcheck skipped (not installed on PATH)")
+        missing_tool("shellcheck")
 
     if shutil.which("shfmt"):
         res = subprocess.run(["shfmt", "--diff", *sh_files], capture_output=True, text=True)
@@ -87,7 +112,7 @@ if mode == "all":
                 f"RED/GREEN: shfmt self-check failed (bad rc={rb.returncode}, good rc={rg.returncode})",
             )
     else:
-        report(True, "shfmt skipped (not installed on PATH)")
+        missing_tool("shfmt")
 
 tracked_all = git_files()
 repo_hits = check_attribution([(rel, root / rel) for rel in tracked_all])
@@ -111,6 +136,6 @@ with tempfile.TemporaryDirectory() as td:
         f"RED/GREEN: AI attribution self-check failed (red={red_hits}, green={green_hits})",
     )
 
-print(f"\nshell-hygiene: {passed} passed, {failed} failed")
+print(f"\nshell-hygiene: {passed} passed, {failed} failed, {skipped} skipped")
 sys.exit(0 if failed == 0 else 1)
 EOF

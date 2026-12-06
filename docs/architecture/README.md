@@ -16,8 +16,9 @@ the version your repo pins.
 - **`hooks/`** — lifecycle scripts the harness runs at set moments. Every hook
   fails open outside its scope. Inventory, adapters, and wiring live in
   [hooks/README.md](../../hooks/README.md).
-- **`rules/`** — path-scoped rules for Claude Code, validated by
-  `scripts/claude-rules-lint.sh`. See [rules/README.md](../../rules/README.md).
+- **`rules/`** — path-scoped rules for Claude Code, validated in this kit by
+  `scripts/rules-lint.sh` (and in consuming repos by
+  `scripts/claude-rules-lint.sh`). See [rules/README.md](../../rules/README.md).
 - **`docs/eshu/`** — process docs linked by Eshu skills so links resolve inside
   the kit. Ownership and sync rules live in [docs/eshu/README.md](../eshu/README.md).
 - **`templates/repo-overlay/`** — pin and pointer files a product repo copies

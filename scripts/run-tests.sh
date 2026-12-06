@@ -26,6 +26,7 @@ suites=(
 	scripts/tests/test-kit-content-parity.sh
 	scripts/tests/test-claude-rules-lint.sh
 	scripts/tests/test-rules-lint.sh
+	scripts/tests/test-check-md-links.sh
 	scripts/tests/test-skill-lint.sh
 	scripts/tests/test-skill-lint-links.sh
 	scripts/tests/test-core-portable.sh

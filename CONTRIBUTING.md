@@ -18,13 +18,16 @@ awk -v cap=500 'FNR>cap{print FILENAME":"FNR}' $(git ls-files '*.sh')
 # shell-tests lane: all self-hosted suites end to end
 bash scripts/run-tests.sh
 
-# docs lane: staleness drift, internal links, layer lint, skill lint, role check, rules lint
+# docs lane: staleness drift, links, lints, roles, 500-line cap, registry sync, attribution
 bash scripts/check-docs-stale.sh --all && test ! -s .eshu-doc-state/stale.jsonl
 bash scripts/check-md-links.sh
 bash scripts/layer-lint.sh
 bash scripts/skill-lint.sh
 python3 agents/agent-roles.py check
 bash scripts/rules-lint.sh
+bash scripts/tests/test-file-line-cap.sh
+bash scripts/tests/test-registry-sync.sh
+bash scripts/tests/test-shell-hygiene.sh --attribution-only
 ```
 
 ## Ground rules

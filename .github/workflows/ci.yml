@@ -75,6 +75,14 @@ jobs:
               - 'agents/**'
               - 'templates/**'
               - 'docs/**'
+              - 'scripts/check-docs-stale.sh'
+              - 'scripts/check-md-links.sh'
+              - 'scripts/rules-lint.sh'
+              - 'scripts/skill-lint.sh'
+              - 'scripts/layer-lint.sh'
+              - 'scripts/tests/test-file-line-cap.sh'
+              - 'scripts/tests/test-registry-sync.sh'
+              - 'scripts/tests/test-shell-hygiene.sh'
             workflows:
               - '.github/workflows/**'
 
@@ -147,6 +155,20 @@ jobs:
           mkdir -p "${HOME}/.local/bin"
           tar -xzf /tmp/rg.tar.gz -C /tmp
           mv "/tmp/ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl/rg" "${HOME}/.local/bin/rg"
+          printf '%s\n' "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+      - name: Install shellcheck and shfmt (required by test-shell-hygiene.sh)
+        run: |
+          curl -sL -o /tmp/shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION#v}.linux.x86_64.tar.xz"
+          printf '%s  /tmp/shellcheck.tar.xz\n' "${SHELLCHECK_SHA256}" | sha256sum -c -
+          tar -xf /tmp/shellcheck.tar.xz -C /tmp
+          mkdir -p "${HOME}/.local/bin"
+          mv "/tmp/shellcheck-v${SHELLCHECK_VERSION#v}/shellcheck" "${HOME}/.local/bin/shellcheck"
+          curl -sL -o /tmp/shfmt \
+            "https://github.com/mvdan/sh/releases/download/${SHFMT_VERSION}/shfmt_${SHFMT_VERSION}_linux_amd64"
+          printf '%s  /tmp/shfmt\n' "${SHFMT_SHA256}" | sha256sum -c -
+          chmod +x /tmp/shfmt
+          mv /tmp/shfmt "${HOME}/.local/bin/shfmt"
           printf '%s\n' "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - name: Self-hosted suites end to end
         run: bash scripts/run-tests.sh

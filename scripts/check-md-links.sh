@@ -7,7 +7,7 @@
 # number"). Covers every tracked *.md file. External http(s) links are lychee's
 # job in CI; this script owns relative-path resolution and line-citation checks.
 #
-# Usage: bash scripts/check-md-links.sh
+# Usage: bash scripts/check-md-links.sh [ROOT_DIR]
 # Exit 0 when every check passes, 1 with reasons otherwise.
 #
 # Testdata fixtures are excluded: they carry intentionally invalid content
@@ -15,8 +15,9 @@
 set -euo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="${1:-${KIT_DIR}}"
 
-python3 - "${KIT_DIR}" <<'EOF'
+python3 - "${ROOT_DIR}" <<'EOF'
 import pathlib
 import re
 import subprocess
