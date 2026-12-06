@@ -79,11 +79,13 @@ def validate_registry(registry_path: pathlib.Path, skills_root: pathlib.Path) ->
             valid_rows.append((parse_cells(txt), layer_idx))
 
     missing: list[str] = []
+    skill_count = 0
     for layer in ("core", "eshu"):
         layer_dir = skills_root / layer
         if not layer_dir.is_dir():
             continue
         for skill_md in sorted(layer_dir.glob("*/SKILL.md")):
+            skill_count += 1
             name = skill_md.parent.name
             found = any(
                 name in cells and (layer_idx is None or (layer_idx < len(cells) and cells[layer_idx] == layer))
@@ -91,13 +93,14 @@ def validate_registry(registry_path: pathlib.Path, skills_root: pathlib.Path) ->
             )
             if not found:
                 missing.append(f"{layer}/{name}")
-    return dangling, missing
+    if skill_count == 0:
+        missing.append("<no skills discovered under skills/core/* or skills/eshu/*>")
+    return dangling, missing, skill_count
 
 
 registry = root / "skills" / "registry.md"
 skills_root = root / "skills"
-repo_dangling, repo_missing = validate_registry(registry, skills_root)
-skill_count = sum(len(list((skills_root / l).glob("*/SKILL.md"))) for l in ("core", "eshu"))
+repo_dangling, repo_missing, skill_count = validate_registry(registry, skills_root)
 
 report(
     not repo_dangling,
@@ -105,7 +108,7 @@ report(
     "skills/registry.md dangling rows:\n" + "\n".join(repo_dangling),
 )
 report(
-    not repo_missing,
+    skill_count > 0 and not repo_missing,
     f"all {skill_count} skills under skills/core/* and skills/eshu/* appear in valid registry table",
     "skills missing from valid registry table: " + ", ".join(repo_missing),
 )
@@ -124,11 +127,20 @@ with tempfile.TemporaryDirectory() as td:
     orig_text = registry.read_text(encoding="utf-8")
     bad_reg = tmp / "registry-dangling.md"
     bad_reg.write_text(orig_text.rstrip("\n") + "\n\n| — | debug-first | core | added |\n", encoding="utf-8")
-    d_err, m_err = validate_registry(bad_reg, tmp_skills)
+    d_err, m_err, _ = validate_registry(bad_reg, tmp_skills)
     report(
         bool(d_err) and "core/debug-first" in m_err,
         "RED: dangling row appended below prose paragraph is caught",
         f"RED: expected dangling + missing error, got dangling={d_err} missing={m_err}",
+    )
+
+    empty_skills = tmp / "empty-skills"
+    empty_skills.mkdir()
+    _, m_empty, c_empty = validate_registry(registry, empty_skills)
+    report(
+        c_empty == 0 and bool(m_empty),
+        "RED: zero discovered skills fails instead of passing vacuously",
+        f"RED: expected zero-skill error, got count={c_empty} missing={m_empty}",
     )
 
     anchor = "| — | show-me-your-work | core | added |"
@@ -137,11 +149,11 @@ with tempfile.TemporaryDirectory() as td:
         orig_text.replace(anchor, anchor + "\n| — | debug-first | core | added |", 1),
         encoding="utf-8",
     )
-    d_ok, m_ok = validate_registry(good_reg, tmp_skills)
+    d_ok, m_ok, c_ok = validate_registry(good_reg, tmp_skills)
     report(
-        d_ok == [] and m_ok == [],
+        d_ok == [] and m_ok == [] and c_ok > 0,
         "GREEN: row inserted inside contiguous Markdown table passes",
-        f"GREEN: expected clean pass, got dangling={d_ok} missing={m_ok}",
+        f"GREEN: expected clean pass, got dangling={d_ok} missing={m_ok} count={c_ok}",
     )
 
 print(f"\nregistry-sync: {passed} passed, {failed} failed")
