@@ -2,7 +2,7 @@
 # scripts/check-md-links.sh
 #
 # Fail when a relative Markdown link in this repo points at nothing, or when
-# tracked skills/ or docs/ markdown files carry hardcoded `.md:<line>`
+# tracked Markdown files (excluding testdata/) carry hardcoded `.md:<line>`
 # line-number citations (rules/docs.md: "Cite sections by heading, not line
 # number"). Covers every tracked *.md file. External http(s) links are lychee's
 # job in CI; this script owns relative-path resolution and line-citation checks.
@@ -52,11 +52,10 @@ for rel in sorted(tracked):
             continue
         if not (md.parent / t).exists():
             dangling.append(f"{rel}:{t}")
-    if rel.startswith(("skills/", "docs/")):
-        for lineno, line in enumerate(text.splitlines(), 1):
-            stripped = url_re.sub("", line)
-            for m in line_cite_re.finditer(stripped):
-                line_cites.append(f"{rel}:{lineno}:{m.group(0)}")
+    for lineno, line in enumerate(text.splitlines(), 1):
+        stripped = url_re.sub("", line)
+        for m in line_cite_re.finditer(stripped):
+            line_cites.append(f"{rel}:{lineno}:{m.group(0)}")
 
 failed = False
 if dangling:
@@ -64,7 +63,7 @@ if dangling:
     failed = True
 if line_cites:
     print(
-        "FAIL md-links: hardcoded .md:<line> citations in skills/ or docs/ (cite by heading instead):\n"
+        "FAIL md-links: hardcoded .md:<line> citations (cite by heading instead):\n"
         + "\n".join(line_cites),
         file=sys.stderr,
     )

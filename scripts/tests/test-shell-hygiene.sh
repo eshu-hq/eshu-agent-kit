@@ -34,7 +34,8 @@ root, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
 require_tools = sys.argv[3] == "1" or os.environ.get("CI", "").lower() == "true"
 passed = failed = skipped = 0
 AI_PAT = re.compile(
-    r"(?:^\s*(?:(?:#|//|\*)\s*)?Co-Authored-By:.*(?:Claude|Anthropic|OpenAI|Gemini|Copilot)"
+    r"(?:^\s*(?:(?:#|//|\*)\s*)?Co-Authored-By:.*"
+    r"(?:Claude|Anthropic|OpenAI|Gemini|Copilot|Cursor|ChatGPT|Codex|Windsurf|Aider|Devin|Muse)"
     r"|Generated with.*Claude Code)",
     re.IGNORECASE,
 )
@@ -124,15 +125,21 @@ report(
 
 with tempfile.TemporaryDirectory() as td:
     tmp = pathlib.Path(td)
-    b1, b2, clean = tmp / "coauthor.md", tmp / "gen.md", tmp / "clean.md"
+    b1, b2, b3, clean = (
+        tmp / "coauthor.md",
+        tmp / "gen.md",
+        tmp / "cursor.md",
+        tmp / "clean.md",
+    )
     b1.write_text("Summary\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", encoding="utf-8")
     b2.write_text("Generated with [Claude Code](https://example.invalid)\n", encoding="utf-8")
+    b3.write_text("Summary\n\nCo-Authored-By: Cursor Agent <cursoragent@cursor.com>\n", encoding="utf-8")
     clean.write_text("Technical note with zero attribution trailers.\n", encoding="utf-8")
-    red_hits = check_attribution([("coauthor.md", b1), ("gen.md", b2)])
+    red_hits = check_attribution([("coauthor.md", b1), ("gen.md", b2), ("cursor.md", b3)])
     green_hits = check_attribution([("clean.md", clean)])
     report(
-        len(red_hits) == 2 and green_hits == [],
-        "RED/GREEN: AI attribution checker catches banned markers and accepts clean files",
+        len(red_hits) == 3 and green_hits == [],
+        "RED/GREEN: AI attribution checker catches banned markers (Claude, Generated-with, Cursor) and accepts clean files",
         f"RED/GREEN: AI attribution self-check failed (red={red_hits}, green={green_hits})",
     )
 

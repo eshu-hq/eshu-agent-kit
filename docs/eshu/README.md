@@ -18,12 +18,12 @@ source in `eshu-hq/eshu` and are edited directly here; mirrored rows sync from
 | `design/reducer-target-tree.md` | `docs/internal/design/reducer-target-tree.md` (deleted upstream) | kit-owned (dirgate restack rule) |
 | `orchestration-pr-ci-discipline.md` | `AGENTS.md` § Orchestration, PR, And CI Discipline | kit extract (skill names updated) |
 | `telemetry-discipline-precedent.md` | `docs/internal/telemetry-discipline-precedent.md` | kit-adjusted mirror (links kit `agent-guide.md`, fixed PR-body marker rule) |
-| `contract-system-contributor-summary.md` | `docs/internal/contract-system-contributor-summary.md` | mirrored from Eshu |
-| `design/contract-system-v1.md` | `docs/internal/design/contract-system-v1.md` | mirrored from Eshu |
-| `naming.md` | `docs/internal/naming.md` | mirrored from Eshu |
-| `query-engineering.md` | `docs/internal/query-engineering.md` | mirrored from Eshu |
-| `timing-proof-rules.md` | `docs/internal/timing-proof-rules.md` | mirrored from Eshu |
-| `RELEASING.md` | `RELEASING.md` (repo root) | mirrored from Eshu |
+| `contract-system-contributor-summary.md` | `docs/internal/contract-system-contributor-summary.md` | kit-adjusted mirror (pruned to concise contract rules) |
+| `design/contract-system-v1.md` | `docs/internal/design/contract-system-v1.md` | kit-adjusted mirror (pruned to concise contract rules) |
+| `naming.md` | `docs/internal/naming.md` | kit-adjusted mirror (pruned to concise contract rules) |
+| `query-engineering.md` | `docs/internal/query-engineering.md` | kit-adjusted mirror (pruned to concise contract rules) |
+| `timing-proof-rules.md` | `docs/internal/timing-proof-rules.md` | kit-adjusted mirror (pruned to concise contract rules) |
+| `RELEASING.md` | `RELEASING.md` (repo root) | kit-adjusted mirror (pruned to concise contract rules) |
 
 ## Sync rule
 

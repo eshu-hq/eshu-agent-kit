@@ -48,6 +48,12 @@ def check_cap(entries: list[tuple[str, pathlib.Path]], cap: int = CAP) -> list[s
     return violations
 
 
+# 0. Pin CAP independently so mutating CAP fails immediately.
+if CAP == 500:
+    ok("CAP is pinned to 500 lines")
+else:
+    no(f"expected CAP == 500, got {CAP}")
+
 # 1. All tracked *.sh, *.py, *.md files in the repo satisfy the 500-line cap.
 tracked = subprocess.run(
     ["git", "-C", str(root), "ls-files", "*.sh", "*.py", "*.md"],
@@ -65,27 +71,28 @@ else:
     checked = sum(1 for rel, p in repo_entries if not is_testdata(rel) and p.is_file())
     ok(f"all {checked} tracked *.sh/*.py/*.md files are <= {CAP} lines")
 
-# 2. Hermetic RED/GREEN self-checks in a temporary directory.
+# 2. Hermetic RED/GREEN self-checks in a temporary directory using literal
+# line counts (501/500/550) so mutating CAP cannot mask regressions.
 with tempfile.TemporaryDirectory() as td:
     tmp = pathlib.Path(td)
     over_sh = tmp / "over.sh"
-    over_sh.write_text("echo x\n" * (CAP + 1), encoding="utf-8")
+    over_sh.write_text("echo x\n" * 501, encoding="utf-8")
     over_md = tmp / "over.md"
-    over_md.write_text("line\n" * (CAP + 1), encoding="utf-8")
+    over_md.write_text("line\n" * 501, encoding="utf-8")
 
     red = check_cap([("over.sh", over_sh), ("over.md", over_md)])
-    if red == [f"over.sh:{CAP + 1}", f"over.md:{CAP + 1}"]:
-        ok(f"RED: {CAP + 1}-line synthetic .sh and .md files are flagged")
+    if red == ["over.sh:501", "over.md:501"]:
+        ok("RED: 501-line synthetic .sh and .md files are flagged")
     else:
-        no(f"RED: expected {CAP + 1}-line files flagged, got {red}")
+        no(f"RED: expected 501-line files flagged, got {red}")
 
     exact_sh = tmp / "exact.sh"
-    exact_sh.write_text("echo x\n" * CAP, encoding="utf-8")
+    exact_sh.write_text("echo x\n" * 500, encoding="utf-8")
     exact_md = tmp / "exact.md"
-    exact_md.write_text("line\n" * CAP, encoding="utf-8")
+    exact_md.write_text("line\n" * 500, encoding="utf-8")
     fixture = tmp / "testdata" / "big.md"
     fixture.parent.mkdir(parents=True, exist_ok=True)
-    fixture.write_text("line\n" * (CAP + 50), encoding="utf-8")
+    fixture.write_text("line\n" * 550, encoding="utf-8")
 
     green = check_cap(
         [
@@ -95,7 +102,7 @@ with tempfile.TemporaryDirectory() as td:
         ]
     )
     if green == []:
-        ok(f"GREEN: {CAP}-line files and testdata/ fixtures pass")
+        ok("GREEN: 500-line files and testdata/ fixtures pass")
     else:
         no(f"GREEN: expected 0 violations, got {green}")
 

@@ -35,7 +35,7 @@ bash scripts/tests/test-shell-hygiene.sh --attribution-only
 - New standalone test suites go in `scripts/tests/` or `hooks/tests/` and must
   be listed in `scripts/run-tests.sh`. A skipped test cites an open issue.
 - Fix findings under the epic that owns the lane rather than silently excluding
-  them. The 500-line cap applies across `.sh`, `.md`, and `.py` files; any
-  temporary allowlist entry cites its child issue and may only shrink.
+  them. The 500-line cap is hard across `.sh`, `.md`, and `.py` files with no
+  allowlist; split files before crossing it.
 - Keep Eshu coupling out of `core/` (enforced by `scripts/layer-lint.sh`), and
   omit AI attribution from commits, PRs, and docs.

@@ -5,6 +5,7 @@
 # Hermetic RED/GREEN tests for scripts/check-md-links.sh:
 #   - real repository passes (exit 0)
 #   - RED: hardcoded .md:<line> citation in docs/ fails (exit 1)
+#   - RED: hardcoded .md:<line> citation in rules/ fails (exit 1)
 #   - RED: broken relative link fails (exit 1)
 #   - GREEN: URL containing .md:<line> passes (exit 0)
 #   - GREEN: clean relative heading link passes (exit 0)
@@ -55,7 +56,21 @@ else
 	no "RED: hardcoded .md:<line> citation in docs/ fails (exit=${code}: ${out})"
 fi
 
-# 3. RED: broken relative link [x](missing.md) fails.
+# 3. RED: hardcoded merge-bar.md:125 in rules/docs.md fails.
+r1b="${work}/red-line-cite-rules"
+init_repo "${r1b}"
+mkdir -p "${r1b}/rules"
+printf '# Rules\n\nSee merge-bar.md:125 for details.\n' >"${r1b}/rules/docs.md"
+git -C "${r1b}" add rules/docs.md
+out="$(bash "${CHECKER}" "${r1b}" 2>&1)"
+code=$?
+if [ "${code}" = "1" ] && [[ "${out}" == *"hardcoded .md:<line> citations"* ]]; then
+	ok "RED: hardcoded .md:<line> citation in rules/ fails with clear message"
+else
+	no "RED: hardcoded .md:<line> citation in rules/ fails (exit=${code}: ${out})"
+fi
+
+# 4. RED: broken relative link [x](missing.md) fails.
 r2="${work}/red-broken-link"
 init_repo "${r2}"
 printf '# Docs\n\nSee [x](missing.md).\n' >"${r2}/docs/README.md"
@@ -68,7 +83,7 @@ else
 	no "RED: broken relative link fails (exit=${code}: ${out})"
 fi
 
-# 4. GREEN: URL containing .md:12 passes.
+# 5. GREEN: URL containing .md:12 passes.
 r3="${work}/green-url"
 init_repo "${r3}"
 printf '# Docs\n\nReference: https://example.com/a.md:12\n' >"${r3}/docs/README.md"
@@ -81,7 +96,7 @@ else
 	no "GREEN: URL containing .md:12 passes (exit=${code}: ${out})"
 fi
 
-# 5. GREEN: clean heading link [x](other.md#heading) passes.
+# 6. GREEN: clean heading link [x](other.md#heading) passes.
 r4="${work}/green-heading"
 init_repo "${r4}"
 printf '# Other\n\n## Heading\n' >"${r4}/docs/other.md"
