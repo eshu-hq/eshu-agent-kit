@@ -241,10 +241,15 @@ def render_cursor(name, spec):
 
 def render_agy(name, spec, model):
     # Antigravity (agy) custom subagents use YAML frontmatter with abstract
-    # model tiers (inherit, flash, pro). Omit `tools:` intentionally: CLI and
-    # IDE surfaces expose different tool identifiers and unmapped entries can
-    # hang execution. Read-only boundaries are enforced via instructions and
-    # `--mode plan` in `agy-exec`.
+    # model tiers (inherit, flash, pro). Always declare `tools:` explicitly:
+    # omitting `tools:` falls back to a small read-only default set without
+    # `edit_file`, `write_file`, or `run_command`, which leaves write roles
+    # unable to edit or run tests and read roles unable to run shell checks.
+    # `send_message` and MCP tools are added automatically by the harness.
+    if spec["access"] == "write":
+        tools = "[read_file, edit_file, write_file, run_command, manage_task, search_web]"
+    else:
+        tools = "[read_file, run_command, manage_task, search_web]"
     lines = [
         "---",
         "name: " + name,
@@ -252,6 +257,7 @@ def render_agy(name, spec, model):
         "model: " + model["model"],
         "subagent: true",
         "mainAgent: false",
+        "tools: " + tools,
         "commandExecutionPolicy: sandbox",
         "---",
         "",

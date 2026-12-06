@@ -4,6 +4,7 @@ description: "Use for a goal's independent final diff or PR-readiness phase with
 model: inherit
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 

@@ -2,10 +2,12 @@
 
 Every change proves itself before merge. CI runs only the lanes a PR can affect
 (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the path
-filters); `ci-complete` is the single required check. Tag pushes (`refs/tags/v*`)
-also run `release-check`, which verifies that the tag matches `VERSION`,
-`package.json`, and `.claude-plugin/plugin.json`. A weekly schedule re-runs the
-docs link check and opens or updates an issue on failure.
+filters; changes to `agents/agent-roles.py`, `agents/roles.json`, or
+`.agy/agents/**` trigger `shell`, `shell-tests`, and `docs`); `ci-complete` is
+the single required check. Tag pushes (`refs/tags/v*`) also run `release-check`,
+which verifies that the tag matches `VERSION`, `package.json`, and
+`.claude-plugin/plugin.json`. A weekly schedule re-runs the docs link check and
+opens or updates an issue on failure.
 
 ## Run the lanes locally
 
@@ -15,7 +17,7 @@ shellcheck --severity=error $(git ls-files '*.sh')
 shfmt --diff $(git ls-files '*.sh')
 awk -v cap=500 'FNR>cap{print FILENAME":"FNR}' $(git ls-files '*.sh')
 
-# shell-tests lane: all self-hosted suites end to end
+# shell-tests lane: all self-hosted suites end to end (including agent-role checks)
 bash scripts/run-tests.sh
 
 # docs lane: staleness drift, links, lints, roles, 500-line cap, registry sync, attribution

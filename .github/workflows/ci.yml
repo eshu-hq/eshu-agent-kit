@@ -68,6 +68,9 @@ jobs:
               - 'package.json'
               - 'scripts/tests/**'
               - 'hooks/tests/**'
+              - 'agents/agent-roles.py'
+              - 'agents/roles.json'
+              - '.agy/agents/**'
             docs:
               - '**/*.md'
               - 'skills/**'

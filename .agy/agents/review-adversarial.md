@@ -4,6 +4,7 @@ description: "Use for a cold, zero-chat-history adversarial review (preferring a
 model: pro
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 
