@@ -2,54 +2,49 @@
 
 ## What you get
 
-These counts come from this tree. Skills are folders holding a
-`SKILL.md`, roles come from `agents/roles.json`, hooks are the scripts
-registered in `hooks/hooks.json`, and rules and docs exclude their
-index files.
+Rather than hardcoding counts that drift, inspect each component's source of
+truth directly:
 
-|  | Count | Lives in | Loads via |
-| --- | --- | --- | --- |
-| Eshu skills | 21 | `skills/eshu/` | Claude Code plugin, or `install.sh` on any harness |
-| Core skills | 8 | `skills/core/` | Claude Code plugin, or `install.sh` on any harness |
-| Subagent roles | 10 | `agents/` (source: `agents/roles.json`) | `install.sh --agents` |
-| Hooks | 13 | `hooks/` | Plugin via `hooks/hooks.json`, or `install.sh --hooks` plus manual wiring |
-| Path-scoped rules | 12 | `rules/` | `install.sh --rules` (Claude Code) |
-| Process docs | 16 | `docs/eshu/` | Linked from the skills that cite them |
+| Component | Source of truth | Loads via |
+| --- | --- | --- |
+| Skills (`skills/eshu/`, `skills/core/`) | [skills/registry.md](../../skills/registry.md) | Claude Code plugin, or `install.sh` on any harness |
+| Subagent roles (`agents/`) | `agents/roles.json` | `install.sh --agents` |
+| Hooks (`hooks/`) | [hooks/README.md](../../hooks/README.md) (`hooks/hooks.json`) | Plugin via `hooks/hooks.json`, or `install.sh --hooks` |
+| Path-scoped rules (`rules/`) | [rules/README.md](../../rules/README.md) | `install.sh --rules --repo DIR` (Claude Code) |
+| Process docs (`docs/eshu/`) | [docs/eshu/README.md](../eshu/README.md) | Linked from Eshu skills and the Eshu adapter |
 
-Twenty-one skills live in `skills/eshu/`, written for Eshu-family repos, and
-eight portable skills live in `skills/core/` (`architect`, `correct`,
-`explain`, `goal-creator`, `interrogate`, `ketchup`, `papercut`, `show-me-your-work`).
-See [skills/registry.md](../../skills/registry.md) for the layer rules,
-portability tests, and rename map. Don't assume a generically named skill is
-portable — check the registry.
+Do not assume a generically named skill is portable — check
+[skills/registry.md](../../skills/registry.md) for the layer split and T1–T3
+portability tests.
 
 ## Harness support
 
-[install.sh](../../install.sh) supports six harnesses by name:
-`claude`, `codex`, `opencode`, `muse`, `cursor`, and `agy`, plus `all`.
-No name means all of them.
+Run `./install.sh --help` for the live flag reference, scopes, and defaults.
+With `--global` and no harness name, `install.sh` auto-detects installed
+harnesses (falling back to all only when none are detected); pass `--all` or
+explicit names (`claude`, `codex`, `opencode`, `muse`, `cursor`, `agy`) to
+override.
 
 | Harness | Skills | Roles | Hooks | Rules |
 | --- | --- | --- | --- | --- |
-| Claude Code | plugin or installer | installer | plugin registers all 13 | yes (`--rules`) |
-| Codex, OpenCode, Muse, Cursor | installer | installer | separate install + explicit registration | no |
-| Antigravity (`agy`) | installer (`~/.gemini/config/skills`, repo `.agents/skills`) | installer (`~/.gemini/config/agents`, repo `.agy/agents`) + `agy-exec` | separate install (`--hooks --repo`, or `--hooks --global agy`) | no |
+| Claude Code | plugin or installer | installer | plugin registers via `hooks/hooks.json`, or `--hooks` | yes (`--rules --repo`) |
+| Codex, OpenCode, Cursor | installer | installer | `--hooks` plus harness wiring | no |
+| Muse | installer | installer | `--hooks` (writes registration) | no |
+| Antigravity (`agy`) | installer (`~/.gemini/config/skills`, repo `.agents/skills`) | installer (`~/.gemini/config/agents`, repo `.agy/agents`) + `agy-exec` | `--hooks --repo` or `--hooks --global agy` (writes registration) | no |
 
-Installing the plugin won't break an unrelated repo, because every
-hook fails open outside its scope. See
-[hooks/README.md](../../hooks/README.md) for adapters, such as the two
-Codex adapters in `hooks/codex/`.
+Every hook fails open outside its scope, so installing the plugin does not
+affect unrelated repos. See [hooks/README.md](../../hooks/README.md) for
+per-harness adapters (such as `hooks/codex/` and `hooks/agy/`).
 
 ## Generated files
 
-Subagent role source of truth is
-[agents/roles.json](../../agents/roles.json).
-`agents/agent-roles.py generate` renders the per-harness mirror files
-(10 in each harness agent directory) and `check` fails on drift.
+Subagent role source of truth is `agents/roles.json`.
+`agents/agent-roles.py generate` renders the per-harness mirror files and
+`agents/agent-roles.py check` fails on drift.
 
 ## Runtime needs
 
-`bash` and `python3`, nothing else. Hooks are plain bash and python3
-scripts; the installer is bash with a bit of python3 for the OpenCode
-config merge. There's no `go.mod`, `Dockerfile`, or `Makefile` here,
-and nothing to deploy.
+`bash` and `python3` (plus Node >= 18 if invoking via `npx`). Hooks are plain
+bash and python3 scripts; the installer is bash with python3 helpers for config
+merges. There is no `go.mod`, `Dockerfile`, or `Makefile`, and nothing to
+deploy.

@@ -8,18 +8,25 @@
 # Exit 0 when every suite passes, 1 naming each failing suite otherwise.
 #
 # Suite layout: scripts/tests/ and hooks/tests/ hold standalone suites, plus
-# two helper files (hooks/tests/test-goal-continue-hook-cases.sh and
-# -budget-cases.sh) that the main goal-continue suite sources. Helpers are not
-# standalone suites, so this runner enumerates suites explicitly instead of
-# globbing test-*.sh; a new standalone suite must be added here. Skipped cases
+# three sourced helper files (hooks/tests/test-goal-continue-hook-cases.sh,
+# -budget-cases.sh, and test-goal-targets-sidecar-cases.sh) that parent suites
+# source. Helpers are not standalone suites, so this runner enumerates suites
+# explicitly instead of globbing test-*.sh; a new standalone suite must be added
+# here (enforced by scripts/tests/test-suite-registration.sh). Skipped cases
 # inside a suite must cite an open issue; a skipped suite must do the same.
 set -euo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 suites=(
+	scripts/tests/test-suite-registration.sh
+	scripts/tests/test-file-line-cap.sh
+	scripts/tests/test-shell-hygiene.sh
+	scripts/tests/test-registry-sync.sh
 	scripts/tests/test-kit-content-parity.sh
 	scripts/tests/test-claude-rules-lint.sh
+	scripts/tests/test-rules-lint.sh
+	scripts/tests/test-check-md-links.sh
 	scripts/tests/test-skill-lint.sh
 	scripts/tests/test-skill-lint-links.sh
 	scripts/tests/test-core-portable.sh

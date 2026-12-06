@@ -29,8 +29,11 @@ Rules point; they never restate. The canon lives in `AGENTS.md`, the detail live
 
 Eshu-only tree paths (`go/internal/…`, `sdk/go/factschema`, Eshu doc and script names) live in the [Eshu adapter](../templates/repo-overlay/eshu-adapter.md), applied as repo-local `.claude/rules/eshu-*.md` files. If a rule's globs match nothing in your repo, remove that symlink: a rule that never loads reads as coverage.
 
-Codex does not read `.claude/rules/`. It gets the same routing from the per-directory `AGENTS.md` files, which stay exactly as they are.
+Codex does not read `.claude/rules/`. It resolves per-directory `AGENTS.md`
+automatically; Claude reads scoped `AGENTS.md` only when a rule or prompt points
+at it.
 
 ## Keeping rules honest
 
-`scripts/claude-rules-lint.sh` checks the cheap failure first: every rule declares `paths:`, and every glob still matches at least one tracked file. A renamed directory silently unloads its rule otherwise — the diff reads as coverage that no longer loads. Run it after moving rules or the files they point at.
+- In this kit, `bash scripts/rules-lint.sh` enforces line-1 `paths:` frontmatter, the 25-line cap, and zero relative links escaping `rules/`.
+- In consuming repos, `scripts/claude-rules-lint.sh` checks that every installed `.claude/rules/*.md` declares `paths:` and that every glob still matches at least one tracked file. Run it after moving rules or the files they point at.

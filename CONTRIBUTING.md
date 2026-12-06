@@ -1,21 +1,13 @@
 # Contributing
 
-This repo keeps one promise: every change proves itself before merge. CI runs
-only the lanes a PR can affect; `ci-complete` is the one required check.
-
-## Which lane runs when
-
-| PR changes | Lanes that must pass |
-|---|---|
-| Shell scripts, their tests, or testdata | `shell`, `shell-tests` |
-| Markdown, skills, rules, agents (except the role files below), docs, or templates | `docs` |
-| `agents/agent-roles.py`, `agents/roles.json`, or `.agy/agents/**` | `shell`, `shell-tests`, `docs` |
-| `install.sh` | `shell`, `shell-tests` |
-| `.github/workflows/**` | `actionlint`, plus all three lanes |
-| `VERSION` or tag `v*` | tag-versus-`VERSION` check |
-
-Anything else runs all three lanes. Pushes to `main` run everything; a weekly
-schedule re-runs the docs link check and files an issue on failure.
+Every change proves itself before merge. CI runs only the lanes a PR can affect
+(see [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the path
+filters; changes to `agents/agent-roles.py`, `agents/roles.json`, or
+`.agy/agents/**` trigger `shell`, `shell-tests`, and `docs`); `ci-complete` is
+the single required check. Tag pushes (`refs/tags/v*`) also run `release-check`,
+which verifies that the tag matches `VERSION`, `package.json`, and
+`.claude-plugin/plugin.json`. A weekly schedule re-runs the docs link check and
+opens or updates an issue on failure.
 
 ## Run the lanes locally
 
@@ -28,15 +20,24 @@ awk -v cap=500 'FNR>cap{print FILENAME":"FNR}' $(git ls-files '*.sh')
 # shell-tests lane: all self-hosted suites end to end (including agent-role checks)
 bash scripts/run-tests.sh
 
-# docs lane: staleness drift, internal links, layer lint
+# docs lane: staleness drift, links, lints, roles, 500-line cap, registry sync, attribution
 bash scripts/check-docs-stale.sh --all && test ! -s .eshu-doc-state/stale.jsonl
 bash scripts/check-md-links.sh
 bash scripts/layer-lint.sh
+bash scripts/skill-lint.sh
+python3 agents/agent-roles.py check
+bash scripts/rules-lint.sh
+bash scripts/tests/test-file-line-cap.sh
+bash scripts/tests/test-registry-sync.sh
+bash scripts/tests/test-shell-hygiene.sh --attribution-only
 ```
 
-New standalone test suites go in `scripts/tests/` or `hooks/tests/` and must be
-added to `scripts/run-tests.sh`. A skipped test cites an open issue. Fixes land
-under the epic that owns the lane — findings are fixed, never silently
-excluded. The one allowed static gate is the 500-line `wc -l` cap on `.sh`
-files; a temporary allowlist entry must cite its child issue and may only
-shrink.
+## Ground rules
+
+- New standalone test suites go in `scripts/tests/` or `hooks/tests/` and must
+  be listed in `scripts/run-tests.sh`. A skipped test cites an open issue.
+- Fix findings under the epic that owns the lane rather than silently excluding
+  them. The 500-line cap is hard across `.sh`, `.md`, and `.py` files with no
+  allowlist; split files before crossing it.
+- Keep Eshu coupling out of `core/` (enforced by `scripts/layer-lint.sh`), and
+  omit AI attribution from commits, PRs, and docs.

@@ -74,8 +74,9 @@ Stop and report if any prerequisite fails — do not guess.
    Use `p3-no-action` only when all four hold. The comment cites a figure that a
    file-reading command computes. The thread carries the reply "P3, no action"
    with the correct value. The verdict's P3 list for the current head names the
-   same figure. No item in merge-bar.md's `These keep their grade` list
-   (merge-bar.md:125) applies to the figure: a
+   same figure. No item in
+   [merge-bar.md](../code-review/references/merge-bar.md#derivable-figures)
+   (section "These keep their grade") applies to the figure: a
    completeness claim, a contract, a limit, a run result, a test or gate
    statement, a fixture outcome, or a pinned or generated value. If one applies,
    classify it as `unchanged` or `ambiguous`. Check `p3-no-action` before

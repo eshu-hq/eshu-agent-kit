@@ -64,19 +64,17 @@ npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
 [Install and configure](docs/guides/install-and-configure.md) covers
 the other modes (`--agents`, `--hooks`, `--rules`), the model prompts,
 and what happens when a path is already taken.
-[Concepts](docs/concepts/README.md) explains the loop the kit exists
-for, and [Reference](docs/reference/README.md) counts what you get.
+[Reference](docs/reference/README.md) lists the components and harness support.
 
 ## Documentation
 
 | Doc | What's in it |
 | --- | --- |
 | [Docs index](docs/README.md) | Every docs section, grouped |
-| [Getting started](docs/getting-started/README.md) | Plugin or installer, and your first run |
-| [Guides](docs/guides/README.md) | Every installer mode, model choices, and pinning a product repo |
-| [Concepts](docs/concepts/README.md) | The task-to-merged-PR loop, hooks, and the boundaries |
-| [Reference](docs/reference/README.md) | What you get (counted) and how support differs per harness |
-| [Diagrams](docs/diagrams/README.md) | Every diagram, each with a plain-text version |
+| [Install and configure](docs/guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
+| [Pin a product repo](docs/guides/pin-a-product-repo.md) | Pinning a kit version and upgrading a repo overlay |
+| [Reference](docs/reference/README.md) | Kit components and how support differs per harness |
+| [Architecture](docs/architecture/README.md) | How skills, roles, hooks, and rules fit together |
 | [Hooks](hooks/README.md) | Every hook, its trigger, and the manual wiring blocks |
 | [Rules](rules/README.md) | The path-scoped rules contract and its lint |
 | [Vendored process docs](docs/eshu/README.md) | The process docs the skills link to: some kit-owned, some kit-authored or extracts, the rest mirrored from Eshu, with their sync rule |

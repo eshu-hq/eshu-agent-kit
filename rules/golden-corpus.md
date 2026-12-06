@@ -6,17 +6,7 @@ paths:
 
 # Golden corpus gate, cassettes, and the B-12 snapshot
 
-**Load `golden-corpus-rigor`.** Add `contract-rigor` when a fact kind
-or payload shape moves with it.
+**Load `golden-corpus-rigor`.** Add `contract-rigor` when a fact kind or
+payload shape moves with it.
 
-Eshu gate paths live in the [Eshu adapter](../templates/repo-overlay/eshu-adapter.md):
-add them as a repo-local rule, not here.
-
-The cassettes and the snapshot are one artifact in two files. A change that moves
-facts, projected output, or a query response shape has to move both, in
-the same PR, or the gate asserts against a truth that no longer exists.
-
-`minimum_results` binds only when `results_field` names a top-level response key.
-An envelope that nests its array under `data` needs `required_json_paths` with
-`[]` segments instead — a positive `minimum_results` without a matching
-`results_field` is a hard error, not a silent no-op.
+Add repo-local Eshu gate paths from `templates/repo-overlay/eshu-adapter.md`.

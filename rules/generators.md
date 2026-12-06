@@ -8,9 +8,5 @@ paths:
 
 **Load `generator-script-discipline`.**
 
-Never hand-edit a generated artifact. Change the generator, re-run it, and commit
-the result — a hand-edit survives exactly until the next regeneration and reads
-as drift when it disappears.
-
-Run the regeneration before `make pre-push`, not after. A generated file committed
-afterwards changes the tree the gates checked, so they have to run again.
+Edit the generator and regenerate before `make pre-push`; never hand-edit
+generated artifacts.

@@ -1,115 +1,51 @@
 # Proof Matrix: Required Proof Per Touched Surface
 
-A change does not owe one proof tier. It owes one proof row per surface it
-touches, and satisfying one row discharges no other. This file computes those
-rows from the changed paths so a local review and the reviewd daemon hold a
-diff to the same floor: the requirement ids below are the ids reviewd writes
-in `packet/proof.md`, and a local verdict carries the same rows so the two
-reconcile line by line.
+A change owes one proof row per touched surface; satisfying one row discharges no other. The IDs below match `proof_gate_rules.py` and `reviewd`'s `packet/proof.md` so local verdicts and `reviewd` reconcile line by line. Compute triggered rows with `bash .agents/skills/code-review/scripts/review-context.sh --base <base>` (or `git diff --name-only <base>..<head>`), record evidence files (including empty lists as "none"), and assign every triggered row a status: `satisfied`, `missing`, `skipped`, or `not_applicable`.
 
-## Compute the rows
-
-1. List the changed paths: `git diff --name-only <base>..<head>` (or run
-   `bash .agents/skills/code-review/scripts/review-context.sh --base <base>`
-   which computes the same `proof_requirements` IDs). Done when
-   every path in the list has been classified against the table below.
-2. Collect the files that can evidence rows: test files (`_test.go`,
-   `tests/`, `testdata/`), contract files (paths containing `openapi`,
-   `golden`, `snapshot`, or `contract`, plus `.proto`), and diagram or
-   architecture files (paths containing `diagram`, `.mmd`, `.puml`, or an
-   architecture record). Done when each list is written into the packet,
-   including when it is empty: "none" is a fact, not an omission.
-3. Give every triggered row one status: `satisfied`, `missing`, `skipped`,
-   or `not_applicable`. Done when no triggered row lacks a status and its
-   evidence or reason.
+## Requirement table
 
 | Requirement | Trigger (any changed path matches) | Evidence that discharges it |
 | --- | --- | --- |
-| `focused-tests` | Any source or test file; also behavior-bearing Markdown (below) | Focused tests for the changed packages ran and passed after the last edit, and a new or changed test would fail on the behavior it guards (name the mutant or the pre-fix failure) |
-| `race` | Queue/claim/lease/reducer/projector paths, or in-process shared state (`poller`, `worker`, concurrent paths) | The changed packages pass under `-race`, with the shared state exercised concurrently, not only sequentially |
-| `live-postgres` | `postgres`, `migration`, or `.sql` paths; in Eshu also live graph-backend behavior (Cypher dialect, planner, schema/index) | Live tests against the real database or graph backend ran on this head — not skipped for a missing DSN or credential |
-| `contention` | `queue`, `claim`, `lease`, `reducer`, or `projector` paths | Real-dependency contention proof at the [at-scale shape](#the-at-scale-shape-for-queue-and-producer-consumer-rows) below |
-| `producer-consumer` | `enqueue`, `reducer`, `projector`, `ingester`, or `projection` paths | A producer-to-consumer proof at the at-scale shape: emitted and re-emitted input converges to the consumer-visible result and the system quiesces |
-| `scaled-perf` | `reducer`, `projector`, `materializ`, `cypher`, `queryplan`, `storage/`, or `ingester` paths | Before/after on the same corpus, topology, and start/end events at production-like cardinality, with the budget and its provenance |
-| `contract-golden` | `openapi`, `schema`, `golden`, `snapshot`, or serialization paths — **or an API surface** (route wiring, `api`/`httpapi` packages, MCP paths, handlers in `query`/`api`/`http` trees) | Committed contract/golden assertions pin the exact output shape. When an API surface changed: the contract change is in this diff, or the row cites the existing contract entry that already covers the new operations and shapes. A domain work handler (a reducer handler) is not an API surface |
-| `flow-diagram` | `queue`, `reducer`, `projector`, `ingester`, `pipeline`, or `.github/workflows/` paths | If flow topology changed (below), the owning diagram or architecture record changed in this diff; otherwise the reason the topology is unchanged |
+| `focused-tests` | Any source or test file, or behavior-bearing Markdown (below) | Focused tests for changed packages passed after the last edit, and new/changed tests fail on the behavior they guard |
+| `race` | Queue/claim/lease/reducer/projector or concurrent paths (`poller`, `worker`, `concurr`) | Changed packages pass under `-race` with shared state exercised concurrently |
+| `live-postgres` | `postgres`, `migration`, or `.sql` paths; in Eshu also live graph-backend dialect/planner/schema/index behavior | Live tests ran against the real database or graph backend on this head without skipping (see CI enrollment trap below) |
+| `contention` | `queue`, `claim`, `lease`, `reducer`, or `projector` paths | Real-dependency contention proof at the [at-scale shape](#the-at-scale-shape-for-queue-and-producer-consumer-rows) |
+| `producer-consumer` | `enqueue`, `reducer`, `projector`, `ingester`, or `projection` paths | Producer-to-consumer proof at the at-scale shape: re-emitted input converges to consumer-visible truth and quiesces |
+| `scaled-perf` | `reducer`, `projector`, `materializ`, `cypher`, `queryplan`, `storage/`, or `ingester` paths | Before/after on identical corpus, topology, and start/end events at production-like cardinality, with budget and provenance |
+| `contract-golden` | `openapi`, `schema`, `golden`, `snapshot`, `serial`, behavior-bearing Markdown, or API surface (`mcp`, `httpapi`, `api/`, `routes/`, `query`/`api`/`http` handlers; not reducer work handlers) | Committed contract/golden assertions pin exact output shape, or row cites the existing contract entry covering the surface |
+| `ui-runtime` | UI files (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.astro`, `.css`, `.scss`, `.sass`, `.less`, or `.ts`/`.js`/`.mjs`/`.html` under `components/`, `pages/`, `views/`, `screens/`, `layouts/`, `widgets/`, excluding tests/docs) | Real-browser runtime or accessibility verification (`playwright`, `cypress`, screenshot/a11y check) on this head |
+| `flow-diagram` | `queue`, `reducer`, `projector`, `ingester`, `pipeline`, or `.github/workflows/` paths | Updated owning diagram/architecture record if flow topology changed (below), else concrete reason topology is unchanged |
 
-Documentation-only changes owe no rows. One exception: **behavior-bearing
-Markdown** — text a binary embeds or an agent loads at runtime (prompt
-modules, templates, skills, agent-rule files) owes `focused-tests` and
-`contract-golden`, because editing it changes behavior and its contract is
-what tests and recorded hashes pin.
+Documentation-only diffs owe no rows except **behavior-bearing Markdown** (embedded prompts, templates, skills, agent-rule files, `/modules/`), which owes `focused-tests` and `contract-golden`.
 
-**Flow topology** changes when a pipeline stage is added, removed, or
-reordered; an edge changes (a queue, store, claim/lease path, retry or
-dead-letter route); an ownership boundary moves; or a producer/consumer
-pair changes who emits or who reads. Work inside one stage is not topology.
+**Flow topology** changes when a pipeline stage is added, removed, or reordered; a queue, store, claim/lease, retry, or dead-letter edge changes; an ownership boundary moves; or a producer/consumer pair changes who emits or reads. Work inside one stage is not topology.
 
-## Row statuses
+## Row statuses and traps
 
-- `satisfied` needs named evidence: the check or command, its result, and
-  proof it postdates the last edit. A CI check *name* is a lead, not proof:
-  confirm the changed code's tests were selected and did not skip (the
-  check's own events or logs show this where they exist).
-- `skipped` means the proof exists but did not run — a DSN- or
-  credential-gated live test under a green package run is the usual case.
-  **Skipped counts as missing.** Name what would run it.
-- `missing` means no such proof ran or exists for this change.
-- `not_applicable` needs the concrete reason the surface is not really
-  touched. "Small change" is not a reason.
+- `satisfied`: cites the command/check, result, and proof it postdates the last edit. Confirm tests were selected and did not skip; a scheduled-only lane on `main` never satisfies a PR head.
+- `skipped` (for example, DSN- or credential-gated live test): **counts as `missing`**. Name what would run it.
+- `missing`: no proof ran or exists.
+- `not_applicable`: concrete reason the surface is untouched ("small change" is not valid).
 
-Expected versus ran is part of the row: state which CI checks the touched
-surfaces should have produced on this head and which the rollup actually
-shows. A scheduled-only gate (for example a contention or golden-corpus
-lane that runs on main, not on PR heads) is never ran evidence for this
-head, however green its last scheduled run was.
-
-For `live-postgres`, local live-PostgreSQL runs alone do **not** satisfy
-`reviewd` unless the live test is also enrolled in a **PR-triggered** CI job
-(`postgres-scheduled`, via `scripts/lib/postgres_scheduled_inventory.d/*.json`
-and `specs/ci-pr-workflows.d/postgres-scheduled-live.yml`) that executes on
-`HEAD` without skipping. Watch the `ESHU_POSTGRES_DISPOSABLE`-unset trap in
-`.github/actions/postgres-scheduled-storage/action.yml` (`Run readiness
-proofs`): tests enrolled in `readiness.json` that check
-`os.Getenv("ESHU_POSTGRES_DISPOSABLE")` directly without using
-`reducerFairnessProofOptIn` or `ESHU_REDUCER_FAIRNESS_PROOF_DISPOSABLE`
-silently skip in CI, which counts as `missing`.
+**`live-postgres` CI trap:** local runs alone do not satisfy `reviewd` unless the live test is also enrolled in a **PR-triggered** CI job (`postgres-scheduled` via `scripts/lib/postgres_scheduled_inventory.d/*.json` and `specs/ci-pr-workflows.d/postgres-scheduled-live.yml`) that runs on `HEAD` without skipping. In `readiness.json` tests, never check `os.Getenv("ESHU_POSTGRES_DISPOSABLE")` directly (`.github/actions/postgres-scheduled-storage/action.yml`'s `Run readiness proofs` leaves it unset, silently skipping); use `reducerFairnessProofOptIn` or `ESHU_REDUCER_FAIRNESS_PROOF_DISPOSABLE`.
 
 ## Severity of an undischarged row
 
-A row left `missing` or `skipped` on a surface this change touches is a
-finding, anchored on the nearest changed line of that surface:
+A triggered row left `missing` or `skipped` is anchored on the nearest changed line of that surface:
 
-- **P1** by default. It is the severity table's "required proof tier not
-  run" made row-sized.
-- **P0** when the unproven path could ship wrong stored or projected
-  truth, a re-ingestion loop, a deadlock, data loss, or private data.
+- **P1** by default ("required proof tier not run").
+- **P0** when the unproven path can ship wrong stored/projected truth, a re-ingestion loop, deadlock, data loss, or private data.
 
-It cannot be discharged by deferral: a follow-up lane, a scheduled gate, or
-a linked issue does not convert it to a deferrable P2 under
-[merge-bar.md](merge-bar.md), because the change itself is unproven where
-it can break. Genuine missing coverage on code this change does not touch
-is a different finding (P2 by the merge bar); do not tax this author for
-the repository's history, and do not let a present-but-worthless test
-satisfy a row — a test that passes on the unfixed code is `false-green`,
-graded on its own.
+Undischarged rows cannot be deferred to a follow-up issue or scheduled gate under [merge-bar.md](merge-bar.md). Pre-existing missing coverage on untouched code is a separate P2; a test that passes on unfixed code is `false-green` and does not satisfy a row.
 
 ## The at-scale shape for queue and producer-consumer rows
 
-`contention` and `producer-consumer` rows are satisfied only by proof at a
-production-shaped scale. All five conditions, or the row stays open:
+`contention` and `producer-consumer` require all five conditions:
 
-1. **Re-ingestion is in the input**: the same facts replayed, rescanned, or
-   re-pended, proving idempotency and quiescence.
-2. **A real backlog**: enough queued work that claim ordering, fairness,
-   batch rank, and lease expiry actually contend.
-3. **A hot key or high cardinality**: the input shape that turns a fine
-   query into a mass scan is present.
-4. **Real dependencies under concurrency**: multiple workers against real
-   Postgres or the graph backend, exercising the actual claim, lock-recheck,
-   and lease-reclaim paths. Fakes and pure replay cannot prove this row.
-5. **A consumer-side budget**: final state equality plus a wall-clock or
-   throughput bound, not only eventual correctness on a toy input.
+1. **Re-ingestion in input:** replayed/rescanned/re-pended facts proving idempotency and quiescence.
+2. **Real backlog:** enough queued work that claim ordering, fairness, batch rank, and lease expiry contend.
+3. **Hot key or high cardinality:** input shape that exposes mass scans.
+4. **Real dependencies under concurrency:** multiple workers against real Postgres or graph backend (fakes/pure replay cannot discharge this row).
+5. **Consumer-side budget:** final state equality plus a wall-clock or throughput bound.
 
-Done when the verdict's row cites the test or run that carried all five, or
-names which condition is unproven and grades the row above.
+Done when the verdict row cites the run carrying all five, or names the unproven condition and grades the row above.
