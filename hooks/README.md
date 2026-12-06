@@ -53,7 +53,9 @@ file when it uses:
 - `tee` or `tee -a`;
 - `sed -i` (GNU `-i`, `-i.bak`, `--in-place`; BSD `-i ''` and `-i .bak`) or
   `perl -i` / `-pi`;
-- `cp` or `mv`, by destination (`-t DIR` and an existing directory included);
+- `cp`, `mv`, or `install` (excluding `-d`/`--directory`), by destination (`-t DIR` and an existing directory included);
+- `gofmt -w`, `goimports -w`, `git checkout -- PATH...`, `git restore` (unless `--staged`/`-S` only; follows `git -C DIR` and expands existing directories within a visit cap), `dd of=PATH`, and `truncate`;
+- `git apply` and `patch` when the patch file is a literal path (operand, `-i`/`--input`, or `<` stdin redirect) or `patch` names a literal target, honoring `-p`/`--strip`, `-d`/`--directory`, and read-only `--check`/`--dry-run` flags (parsed by `lib/bash_write_extra.py` and `lib/bash_patch_parse.py`);
 - a Python `open(path, 'w'|'a'|'x'|'r+')`, `Path(path).write_text(` / `write_bytes(`,
   or Perl `open(FH, '>', path)`, with a literal path (also through a plain
   `p = Path('x.go')` binding), read only from a `python -c` / `perl -e` argument,
@@ -80,14 +82,11 @@ Relative paths resolve against the payload's `cwd` (Codex: its `workdir`), follo
 bodies and `#` comments are skipped for the shell scan, so `if a > b` in a Go
 snippet is not a redirect. The hook fails open (exit 0) when no target resolves, and
 these forms are not seen at all: a path built from `$VAR`, `$(...)` or a glob; a file
-list piped to `xargs`; code piped into an interpreter from anything but a literal `echo` / `printf`; a
+list piped to `xargs`; `git checkout <path>` without `--` (ambiguous with branch switches); `git apply` or `patch` reading piped stdin with no literal patch file (or a missing, unreadable, or >1 MiB patch file); code piped into an interpreter from anything but a literal `echo` / `printf`; a
 program run through a wrapper the hook does not know (`ionice`, `stdbuf`, `setsid`,
 `taskset`, `xargs`), an interpreter of another language (`ruby`, `node`), or stdin
 named through a path the hook cannot resolve (`/proc/$$/fd/0`, `../../dev/stdin`); a shell that reads its script from stdin (`bash <<EOF`, `bash -s <<< ...`,
-`echo '...' | bash`), whose body is not scanned; a command that writes through a script it runs (`make gen`);
-and tools that write a governed file without a redirect or a recognized command, such
-as `git apply`, `patch`, `gofmt -w` / `goimports -w`, `git checkout -- FILE`,
-`install`, `dd of=`, and `truncate`. A `[[ a > b ]]` test is read as a redirect. The
+`echo '...' | bash`), whose body is not scanned; and a command that writes through a script or build target it runs (`make gen`). A `[[ a > b ]]` test is read as a redirect. The
 same `/tmp/claude-skill-override-<session>` escape hatch applies.
 
 If the helper itself fails (a partial install, a bug), the hook still exits 0 so a

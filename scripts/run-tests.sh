@@ -77,6 +77,7 @@ suites=(
 	hooks/tests/test-pr-watch-hooks.sh
 	hooks/tests/test-skill-nudge-docs.sh
 	hooks/tests/test-skill-nudge-bash.sh
+	hooks/tests/test-skill-nudge-bash-forms.sh
 	hooks/tests/test-skill-nudge-interp.sh
 	hooks/tests/test-skill-nudge-trust.sh
 	hooks/tests/test-stop-failure.sh
