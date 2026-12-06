@@ -33,4 +33,23 @@ Before drafting a GitHub issue, verify it passes the Worth-Filing Gate in [code-
 
 ## Example
 
-See the canonical passing fixture in [scripts/testdata/issue-good.md](../scripts/testdata/issue-good.md).
+See [scripts/testdata/issue-good.md](../scripts/testdata/issue-good.md) for a longer fixture.
+
+````markdown
+**Heuristic drift findings are stamped exact, hiding ambiguous links from operators during triage.**
+
+## Problem
+
+In `internal/drift/match.go`, fallback hostname matches return the `exact` confidence level, so 12 of 40 sampled alerts look verified when they are guesses.
+
+## Expected
+
+Direct key matches stay `exact`; fallback hostname matches carry `inferred`.
+
+## Acceptance criteria
+
+- [ ] Fallback hostname matches emit `inferred` instead of `exact`.
+- [ ] Unit tests in `internal/drift/match_test.go` cover both direct and fallback paths.
+
+Refs #42.
+````

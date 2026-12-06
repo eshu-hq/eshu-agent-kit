@@ -30,4 +30,33 @@ Use `type(scope): summary` naming what changed, never a bare ticket number (`sto
 
 ## Example
 
-See [pr-templates.md](pr-templates.md) for per-type skeletons and [scripts/testdata/pr-good.md](../scripts/testdata/pr-good.md) for a full passing PR body fixture.
+See [pr-templates.md](pr-templates.md) for per-type skeletons and [scripts/testdata/pr-good.md](../scripts/testdata/pr-good.md) for a longer fixture.
+
+````markdown
+Refs #42.
+
+**Stop stamping drift findings exact when the target address was inferred from a heuristic.**
+
+| At a glance | |
+|---|---|
+| Broken | Inferred addresses were marked exact, hiding ambiguous matches during triage. |
+| Fix | Tag heuristic matches as inferred and keep exact only for direct key lookups. |
+| Proof | `go test ./internal/drift/...` (14 passed, 0 failed). |
+| Risk | Low; narrow classification change covered by unit tests. |
+
+## Problem
+
+Heuristic address matches shared the exact tag, so operators could not tell confirmed links from guesses.
+
+## What changed
+
+- Split heuristic matching into an `inferred` tag so triage filters exact links cleanly.
+
+## Proof
+
+| Check | Before | After |
+|---|---|---|
+| `go test ./internal/drift/...` | 1 fail | 14 pass (exit 0) |
+
+**NOT_CHECKED:** Live staging replay (covered by CI).
+````
