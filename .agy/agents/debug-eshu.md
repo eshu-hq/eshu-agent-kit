@@ -4,6 +4,7 @@ description: "Use for a goal's root-cause diagnosis phase, including work using 
 model: inherit
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 

@@ -4,6 +4,7 @@ description: "Use for a difficult implementation phase that needs deeper reasoni
 model: pro
 subagent: true
 mainAgent: false
+tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 

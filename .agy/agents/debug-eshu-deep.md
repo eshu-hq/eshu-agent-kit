@@ -4,6 +4,7 @@ description: "Use for a difficult cross-system or intermittent diagnosis phase t
 model: pro
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 

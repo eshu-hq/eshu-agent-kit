@@ -4,6 +4,7 @@ description: "Use for the final independent review of a difficult diff (concurre
 model: pro
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 
