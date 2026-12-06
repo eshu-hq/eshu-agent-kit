@@ -4,6 +4,7 @@ description: "Use to decide a design fork, a disputed finding, a waiver, or an i
 model: pro
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 

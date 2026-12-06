@@ -4,6 +4,7 @@ description: "Use for a goal phase that needs a bounded read-only evidence scan 
 model: flash
 subagent: true
 mainAgent: false
+tools: [read_file, run_command, manage_task, search_web]
 commandExecutionPolicy: sandbox
 ---
 
