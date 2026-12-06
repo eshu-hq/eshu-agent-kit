@@ -16,6 +16,11 @@ Recognized writes:
   * `sed -i` (GNU `-i`, `-i.bak`, `--in-place`, and BSD `-i ''`/`-i .bak`) and
     `perl -i`/`-pi`;
   * `cp`/`mv` destinations, including `-t DIR` and an existing directory;
+  * `gofmt -w`, `goimports -w`, `git checkout -- FILE...`, `git restore`
+    (unless `--staged`/`-S` only), `install` (unless `-d`/`--directory`),
+    `dd of=PATH`, and `truncate`;
+  * `git apply` and `patch` when the patch file is a literal path (operand,
+    `-i`/`--input`, or `<` stdin redirect) or `patch` names a literal target;
   * (only in a python/perl `-c`/`-e` argument, or in a heredoc body or literal
     `echo`/`printf` pipe when stdin is the program) a literal path
     in Python `open(p, 'w'|'a'|'x'|'r+'...)`,
@@ -40,6 +45,7 @@ sys.dont_write_bytecode = True  # never drop __pycache__ into a consumer repo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bash_interp import PYTHON_RE, is_perl, stdin_is_code, strip_wrappers  # noqa: E402
 from bash_shell_lex import split_commands, tokenize  # noqa: E402
+from bash_write_extra import EXTRA_COMMANDS, analyze_extra  # noqa: E402
 
 MAX_DEPTH = 3
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
@@ -197,7 +203,7 @@ def script_arg(args, letters):
 
 
 def analyze(col, text, cwd, depth):
-    for argv, redirs, bodies, upstream in split_commands(tokenize(text)):
+    for argv, redirs, bodies, upstream, in_redirs in split_commands(tokenize(text)):
         for op, word, dyn in redirs:
             if op == ">&" and (word.isdigit() or word == "-"):
                 continue
@@ -230,6 +236,8 @@ def analyze(col, text, cwd, depth):
             analyze_perl(col, args, cwd)
         elif name in ("cp", "mv"):
             analyze_cp_mv(col, args, cwd)
+        elif name in EXTRA_COMMANDS:
+            analyze_extra(col, name, args, cwd, in_redirs)
         if PYTHON_RE.match(name) or is_perl(name):
             # Literal writes count only where code actually runs: the -c/-e
             # argument and heredoc bodies, never an rg pattern or a gh comment

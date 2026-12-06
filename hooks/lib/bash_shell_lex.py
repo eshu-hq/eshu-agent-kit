@@ -148,7 +148,9 @@ def tokenize(text):
         if c in "<>&|;()":
             nxt = text[i + 1] if i + 1 < n else ""
             nxt2 = text[i + 2] if i + 2 < n else ""
+            fd = ""
             if c in "<>" and state["has"] and "".join(state["cur"]).isdigit() and not state["dyn"]:
+                fd = "".join(state["cur"])
                 state["cur"], state["has"] = [], False  # fd prefix such as 2>
             else:
                 flush()
@@ -161,8 +163,11 @@ def tokenize(text):
                     op, step = "<<", 2
                 elif nxt == ">":
                     op, step = "<>", 2
+                elif nxt == "&":
+                    op, step = "<&", 2
                 else:
-                    op, step = "<", 1
+                    op = "<" if fd in ("", "0") else fd + "<"
+                    step = 1
                 toks.append(("op", op, False))
                 if op in ("<<", "<<-"):
                     state["delim"] = op == "<<-"
@@ -202,17 +207,18 @@ def tokenize(text):
 
 
 def split_commands(toks):
-    """Split tokens into (argv, redirect_targets, heredoc_bodies, upstream).
+    """Split tokens into (argv, redirect_targets, heredoc_bodies, upstream, in_redirs).
 
     A heredoc body belongs to every command on the line that opened it, since
     `cat <<EOF | python3 -` feeds the body to a later command in the pipeline.
     `upstream` is the argv of the command piped into this one (`a | b`), else
     None. A here-string (`<<< word`) is that command's own stdin, so its word
-    joins the bodies of the command it belongs to.
+    joins the bodies of the command it belongs to. `in_redirs` holds `(word,
+    dynamic)` pairs from stdin `<` / `0<` redirects on the command.
     """
     cmds = []
     cur_up = None
-    argv, redirs = [], []
+    argv, redirs, in_redirs = [], [], []
     here = []
     line_start = 0
     bodies = []
@@ -226,15 +232,21 @@ def split_commands(toks):
             continue
         if kind == "sep":
             if argv or redirs:
-                cmds.append((argv, redirs, here, cur_up))
+                cmds.append((argv, redirs, here, cur_up, in_redirs))
             if argv and text in ("|", "|&"):
                 cur_up = argv
             elif not (text == "\n" and not argv and not redirs):
                 cur_up = None  # a newline right after a pipe keeps its upstream
-            argv, redirs, here = [], [], []
+            argv, redirs, in_redirs, here = [], [], [], []
             if text == "\n":
                 for idx in range(line_start, len(cmds)):
-                    cmds[idx] = (cmds[idx][0], cmds[idx][1], cmds[idx][2] + bodies, cmds[idx][3])
+                    cmds[idx] = (
+                        cmds[idx][0],
+                        cmds[idx][1],
+                        cmds[idx][2] + bodies,
+                        cmds[idx][3],
+                        cmds[idx][4],
+                    )
                 bodies = []
                 line_start = len(cmds)
             k += 1
@@ -244,6 +256,8 @@ def split_commands(toks):
             if nxt is not None and nxt[0] == "w":
                 if text == "<<<":
                     here.append(nxt[1])
+                elif text == "<":
+                    in_redirs.append((nxt[1], nxt[2]))
                 elif text in WRITE_OPS:
                     redirs.append((text, nxt[1], nxt[2]))
                 k += 2
