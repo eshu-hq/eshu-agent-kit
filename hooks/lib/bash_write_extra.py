@@ -4,8 +4,12 @@
 """Additional Bash write-target analyzers for bash-write-targets.py.
 
 Handles non-redirect file-writing commands:
-  * `gofmt -w` / `goimports -w`;
-  * `git checkout -- FILE...` and `git restore` (excluding `--staged`-only);
+  * `gofmt -w` / `goimports -w` (expanding directory operands to `.go` files
+    within a strict visit cap);
+  * `git checkout -- PATH...` and `git restore` (excluding `--staged`-only;
+    existing directory operands expand to regular files within a strict visit
+    cap; `git checkout <path>` without `--` is ambiguous with branch names and
+    stays out of reach);
   * `git apply` and `patch` (via `bash_patch_parse.py`);
   * `install` (excluding `-d`/`--directory`), `dd of=PATH`, and `truncate`.
 
@@ -21,8 +25,8 @@ EXTRA_COMMANDS = frozenset((
 ))
 
 MAX_WALK_ENTRIES = 2000
-MAX_WALK_GO_FILES = 256
-SKIP_WALK_DIRS = frozenset((".git", "vendor", "node_modules", ".venv"))
+MAX_WALK_FILES = 256
+SKIP_WALK_DIRS = frozenset((".git", "vendor", "node_modules", ".venv", "__pycache__"))
 
 GO_VAL_FLAGS = {
     "gofmt": frozenset(("r", "cpuprofile")),
@@ -45,15 +49,47 @@ def walk_go_dir(col, root_dir, cwd):
     """Add `.go` files under an existing directory, with a strict visit cap."""
     entries = 0
     added = 0
-    for cur, dirs, files in os.walk(root_dir):
+    for cur, dirs, files in os.walk(root_dir, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_WALK_DIRS and not d.startswith("."))
         for fname in sorted(files):
             entries += 1
-            if entries > MAX_WALK_ENTRIES or added >= MAX_WALK_GO_FILES:
+            if entries > MAX_WALK_ENTRIES or added >= MAX_WALK_FILES:
                 return
             if fname.endswith(".go") and not fname.startswith("."):
                 col.add(os.path.join(cur, fname), False, cwd)
                 added += 1
+
+
+def walk_dir_files(col, root_dir, cwd):
+    """Add regular files under an existing directory, with a strict visit cap."""
+    entries = 0
+    added = 0
+    for cur, dirs, files in os.walk(root_dir, followlinks=False):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_WALK_DIRS and not os.path.islink(os.path.join(cur, d))
+        )
+        for fname in sorted(files):
+            entries += 1
+            if entries > MAX_WALK_ENTRIES or added >= MAX_WALK_FILES:
+                return
+            full = os.path.join(cur, fname)
+            if not os.path.islink(full) and os.path.isfile(full):
+                col.add(full, False, cwd)
+                added += 1
+        entries += len(dirs)
+        if entries > MAX_WALK_ENTRIES:
+            return
+
+
+def add_git_pathspec(col, word, dyn, cwd):
+    path = col.resolve(word, dyn, cwd)
+    if path is None:
+        return
+    if os.path.isdir(path):
+        walk_dir_files(col, path, cwd)
+    else:
+        col.add(word, dyn, cwd)
 
 
 def analyze_gofmt(col, name, args, cwd):
@@ -106,7 +142,7 @@ def analyze_git_checkout(col, args, cwd):
         k += 1
         if word == "--" and not dyn:
             for target, tdyn in args[k:]:
-                col.add(target, tdyn, cwd)
+                add_git_pathspec(col, target, tdyn, cwd)
             return
         if word in GIT_CHECKOUT_VAL:
             k += 1
@@ -120,7 +156,7 @@ def analyze_git_restore(col, args, cwd):
     while k < len(args):
         word, dyn = args[k]
         k += 1
-        if word == "--":
+        if word == "--" and not dyn:
             positionals.extend(args[k:])
             break
         if word.startswith("--"):
@@ -147,7 +183,7 @@ def analyze_git_restore(col, args, cwd):
     if staged and not worktree:
         return
     for word, dyn in positionals:
-        col.add(word, dyn, cwd)
+        add_git_pathspec(col, word, dyn, cwd)
 
 
 def analyze_git(col, args, cwd, in_redirs):

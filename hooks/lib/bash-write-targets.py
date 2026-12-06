@@ -16,9 +16,11 @@ Recognized writes:
   * `sed -i` (GNU `-i`, `-i.bak`, `--in-place`, and BSD `-i ''`/`-i .bak`) and
     `perl -i`/`-pi`;
   * `cp`/`mv` destinations, including `-t DIR` and an existing directory;
-  * `gofmt -w`, `goimports -w`, `git checkout -- FILE...`, `git restore`
-    (unless `--staged`/`-S` only), `install` (unless `-d`/`--directory`),
-    `dd of=PATH`, and `truncate`;
+  * `gofmt -w`, `goimports -w`, `git checkout -- PATH...`, `git restore`
+    (unless `--staged`/`-S` only; existing directory targets expand to regular
+    files within a strict visit cap, while `git checkout <path>` without `--`
+    is ambiguous with branch names and stays out of reach), `install` (unless
+    `-d`/`--directory`), `dd of=PATH`, and `truncate`;
   * `git apply` and `patch` when the patch file is a literal path (operand,
     `-i`/`--input`, or `<` stdin redirect) or `patch` names a literal target;
   * (only in a python/perl `-c`/`-e` argument, or in a heredoc body or literal
