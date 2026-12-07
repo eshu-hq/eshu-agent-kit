@@ -277,6 +277,9 @@ for skill_file in "${files[@]}"; do
 	# quoted prose all use bare brackets without referencing anything), so
 	# an undefined shortcut is advisory, not blocking. Full and collapsed
 	# uses above stay Tier 1: their syntax is unambiguous reference intent.
+	# [fill-in: ...] is always an intentional consumer-adapter placeholder
+	# (keys in templates/repo-overlay/eshu-adapter.md), never a shortcut
+	# reference, so the loop skips any normalized label with that prefix.
 	while IFS= read -r use; do
 		ulnum="${use%%:*}"
 		fragment="${use#*:}"
@@ -288,6 +291,9 @@ for skill_file in "${files[@]}"; do
 		inner="${inner#\[}"
 		[[ -z "${inner}" ]] && continue
 		label="$(norm_label "${inner}")"
+		case "${label}" in
+		"fill-in:"*) continue ;;
+		esac
 		if ! printf '%s\n' "${defined_labels}" | grep -qxF -- "${label}" 2>/dev/null; then
 			adv "${skill}" "${rel}" "${ulnum}" SKILL004 "possible shortcut reference '[${label}]' has no matching definition"
 		fi
