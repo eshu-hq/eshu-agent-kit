@@ -186,8 +186,11 @@ def cmd_strip(args):
 
 
 def _score_item(judge_cmd, item, timeout):
-    proc = subprocess.run([judge_cmd], input=json.dumps(item), capture_output=True,
-                          text=True, timeout=max(60, timeout))
+    try:
+        proc = subprocess.run([judge_cmd], input=json.dumps(item),
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        fail("judge command timed out after %d seconds" % timeout)
     if proc.returncode != 0:
         fail("judge command failed: %s" % proc.stderr.strip()[-300:])
     try:
@@ -248,7 +251,10 @@ def cmd_decide(args):
             print("decide: cross-family median-delta prune verdict.\n"
                   "Options: --pkg FILE --seal FILE --exec-family FAMILY\n"
                   "         --judge-family FAMILY --judge-cmd CMD --ref NAME\n"
-                  "         --threshold FLOAT --judge-repeats N --out FILE")
+                  "         --threshold FLOAT --judge-repeats N\n"
+                  "         [--timeout SECS] --out FILE\n"
+                  "Each --judge-cmd call is bounded by --timeout seconds\n"
+                  "(default 180, honored exactly as given).")
             return
     if not pkg_path or not seal_path or not judge_cmd or not out:
         fail("decide needs --pkg, --seal, --judge-cmd, and --out", 2)

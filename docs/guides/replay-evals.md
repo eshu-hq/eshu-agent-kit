@@ -61,10 +61,13 @@ re-running `materialize` after doc edits refreshes the orphan commits.
    extend the always-on `skills/registry.md` default redaction (deduped);
    the seal records the effective list.
 4. `decide --pkg PKG --seal SEAL --exec-family FAMILY --judge-family FAMILY
-   --judge-cmd CMD --ref NAME --threshold FLOAT --judge-repeats N --out FILE`
-   refuses same-family judging, scores each blinded diff, and reports
-   per-condition median fwd/rev deltas against the pre-registered threshold
-   with a prune-safe recommendation.
+   --judge-cmd CMD --ref NAME --threshold FLOAT --judge-repeats N
+   [--timeout SECS] --out FILE`
+   refuses same-family judging, scores each blinded diff (each `--judge-cmd`
+   call is bounded by `--timeout` seconds, default 180, honored exactly as
+   given — a judge that overruns it fails the run instead of scoring), and
+   reports per-condition median fwd/rev deltas against the pre-registered
+   threshold with a prune-safe recommendation.
 
 ### Isolation model (what is enforced, and the residuals)
 

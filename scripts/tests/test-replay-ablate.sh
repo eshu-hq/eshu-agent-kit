@@ -388,6 +388,39 @@ else
 	no "strip refuses identical conditions with an empty blinded diff"
 fi
 
+# 9c. RED (P2 #193): --timeout binds each judge call exactly (no silent floor).
+cat >"${work}/judge-slow.sh" <<'EOF'
+#!/usr/bin/env bash
+sleep 3
+python3 -c 'import json,sys; json.dump({"score": 5, "rationale": "slow"}, sys.stdout)'
+EOF
+chmod +x "${work}/judge-slow.sh"
+cat >"${work}/judge-onesec.sh" <<'EOF'
+#!/usr/bin/env bash
+sleep 1
+python3 -c 'import json,sys; json.dump({"score": 4, "rationale": "one-sec"}, sys.stdout)'
+EOF
+chmod +x "${work}/judge-onesec.sh"
+rm -f "${work}/verdict-timeout.json"
+if bash "${REPLAY}" ablate decide --pkg "${work}/pkg.json" --seal "${work}/strip-seal.json" \
+	--exec-family muse --judge-family claude --judge-cmd "${work}/judge-slow.sh" \
+	--ref A --threshold 1.0 --judge-repeats 1 --timeout 1 --out "${work}/verdict-timeout.json" >/dev/null 2>"${work}/timeout.err"; then
+	no "decide honors --timeout exactly (3s judge fails under a 1s bound)"
+elif [ -e "${work}/verdict-timeout.json" ] || ! rg -qi "timed out|timeout" "${work}/timeout.err"; then
+	no "decide honors --timeout exactly (3s judge fails under a 1s bound)"
+else
+	ok "decide honors --timeout exactly (3s judge fails under a 1s bound)"
+fi
+bash "${REPLAY}" ablate decide --pkg "${work}/pkg.json" --seal "${work}/strip-seal.json" \
+	--exec-family muse --judge-family claude --judge-cmd "${work}/judge-onesec.sh" \
+	--ref A --threshold 1.0 --judge-repeats 1 --timeout 5 --out "${work}/verdict-onesec.json" >/dev/null &&
+	python3 - "${work}/verdict-onesec.json" <<'PYEOF' && ok "decide still scores when the judge finishes inside --timeout" || no "decide still scores when the judge finishes inside --timeout"
+import json, sys
+v = json.load(open(sys.argv[1]))
+assert all(c["fwd_scores"] == [4.0] and c["rev_scores"] == [4.0]
+           for c in v["conditions"].values()), v
+PYEOF
+
 # 10. The committed example spec stays a valid 3-condition A/B/C skeleton.
 python3 - "${ABLATE_EXAMPLE}" <<'PYEOF' && ok "example spec is a valid A/B/C skeleton" || no "example spec is a valid A/B/C skeleton"
 import json, sys
