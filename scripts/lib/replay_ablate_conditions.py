@@ -111,6 +111,159 @@ def _audit_paths(wt, repdir, paths):
     return sorted(inside), sorted(outside)
 
 
+class _RepError(Exception):
+    """Per-replicate executor failure, raised so cmd_run can audit first."""
+
+    def __init__(self, msg, code=1):
+        super().__init__(msg)
+        self.msg = msg
+        self.code = code
+
+
+def _write_run_artifacts(out, audit_path, runs, reps, exec_family):
+    """Persist runs/audit JSON; shared by the success and failure paths."""
+    leaked_total = sum(1 for r in reps if r.get("leaked"))
+    _write_json(out, runs)
+    _write_json(audit_path, {"version": 1, "exec_family": exec_family,
+                             "replicates": reps,
+                             "leaked_total": leaked_total})
+    return leaked_total
+
+
+def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
+                    timeout, keep_tmp, runs, reps):
+    """Run one replicate and append its runs/reps records.
+
+    Executor errors raise _RepError after the failed replicate is
+    recorded; the repdir is removed unless keep_tmp is set.
+    """
+    repdir = tempfile.mkdtemp(prefix="replay-ablate-")
+    try:
+        home = os.path.join(repdir, "home")
+        codex_home = os.path.join(repdir, "codex-home")
+        claude_dir = os.path.join(repdir, "claude-home")
+        tmpdir = os.path.join(repdir, "tmp")
+        for path in (home, codex_home, claude_dir, tmpdir):
+            os.makedirs(path, exist_ok=True)
+        # Real harness config files (not self-attested markers). Claude:
+        # settings.json "hooks" map is the format install-hooks merges
+        # into (see install-hooks-global-claude.sh); empty disables
+        # user-level hooks for this home. Codex: only repo-evidenced
+        # keys (see docs/eshu/agent-orchestration.md) — approval_policy
+        # "on-request" keeps approval prompting on; a fresh home carries
+        # no trust_level entries so project-layer .codex/ stays untrusted.
+        # No repo-documented key disables Codex memories, so none is
+        # claimed here; Muse/Agy have no repo-documented config-file
+        # format (the runner passes CLI flags), so no file is written.
+        settings_path = os.path.join(claude_dir, "settings.json")
+        with open(settings_path, "w", encoding="utf-8") as fh:
+            json.dump({"hooks": {}}, fh, indent=1)
+        codex_config_path = os.path.join(codex_home, "config.toml")
+        with open(codex_config_path, "w", encoding="utf-8") as fh:
+            fh.write("# replay-ablate per-replicate Codex home (#186).\n"
+                     "# Fresh home: no trust_level entries, so project-layer\n"
+                     "# .codex/ is untrusted by default; no repo-documented\n"
+                     "# key disables memories (not claimed).\n"
+                     'approval_policy = "on-request"\n')
+        known = {settings_path, codex_config_path}
+        preexisting = []
+        for root, _, files in os.walk(repdir):
+            for leaf in files:
+                full = os.path.join(root, leaf)
+                if full not in known:
+                    preexisting.append(os.path.relpath(full, repdir))
+        wt = os.path.join(repdir, "wt")
+        _isolated_clone(repo, cond["sha"], wt)
+        prompt_copy = os.path.join(repdir, "prompt.txt")
+        shutil.copyfile(prompt_file, prompt_copy)
+        traj_path = os.path.join(repdir, "traj.json")
+        harness = {"repdir": repdir, "worktree": wt, "home": home,
+                   "codex_home": codex_home, "claude_dir": claude_dir,
+                   "tmpdir": tmpdir, "claude_settings": settings_path,
+                   "codex_config": codex_config_path}
+        env = {k: v for k, v in os.environ.items()
+               if k in PASSTHROUGH_ENV}
+        env.update({
+            "HOME": home,
+            "XDG_DATA_HOME": os.path.join(repdir, "xdg-data"),
+            "XDG_CONFIG_HOME": os.path.join(repdir, "xdg-config"),
+            "XDG_CACHE_HOME": os.path.join(repdir, "xdg-cache"),
+            "TMPDIR": tmpdir,
+            "CODEX_HOME": codex_home,
+            "CLAUDE_CONFIG_DIR": claude_dir,
+            "REPLAY_ABLATE_CONDITION": cond["name"],
+            "REPLAY_ABLATE_COMMIT": cond["sha"],
+            "REPLAY_ABLATE_REPLICATE": str(rep),
+            "REPLAY_ABLATE_HOMEDIR": home,
+        })
+        cmd = [executor, "--condition", cond["name"], "--commit", cond["sha"],
+               "--worktree", wt, "--prompt-file", prompt_copy,
+               "--out", traj_path, "--replicate", str(rep)]
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True,
+                                  text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise _RepError("executor timed out for %s rep %d after %ds" % (
+                cond["name"], rep, timeout)) from exc
+        except OSError as exc:
+            raise _RepError("executor could not execute: %s" % exc) from exc
+        if proc.returncode != 0:
+            raise _RepError("executor failed for %s rep %d: %s" % (
+                cond["name"], rep,
+                (proc.stderr or proc.stdout).strip()[-300:]))
+        try:
+            with open(traj_path, encoding="utf-8") as traj_fh:
+                traj = json.load(traj_fh)
+        except (OSError, ValueError) as exc:
+            raise _RepError(
+                "executor wrote no transcript for %s rep %d" % (
+                    cond["name"], rep)) from exc
+        if (not isinstance(traj, dict)
+                or not isinstance(traj.get("transcript"), str)):
+            raise _RepError("executor wrote no transcript for %s rep %d" % (
+                cond["name"], rep))
+        for field in ("files_read", "files_written"):
+            vals = traj.get(field, [])
+            if (not isinstance(vals, list)
+                    or not all(isinstance(v, str) for v in vals)):
+                raise _RepError(
+                    "executor %s must be a string list for %s rep %d" % (
+                        field, cond["name"], rep))
+        reads_in, reads_out = _audit_paths(
+            wt, repdir, traj.get("files_read", []))
+        writes_in, writes_out = _audit_paths(
+            wt, repdir, traj.get("files_written", []))
+        leaked = bool(reads_out or writes_out)
+        reps.append({
+            "condition": cond["name"], "replicate": rep,
+            "reads": {"inside": reads_in, "outside": reads_out},
+            "writes": {"inside": writes_in, "outside": writes_out},
+            "leaked": leaked, "preexisting": sorted(preexisting),
+            "harness_config": harness,
+        })
+        runs.append({"condition": cond["name"], "replicate": rep,
+                     "sha": cond["sha"], "exec_family": exec_family,
+                     "traj": traj})
+    except _RepError as exc:
+        reps.append({
+            "condition": cond["name"], "replicate": rep,
+            "reads": {"inside": [], "outside": []},
+            "writes": {"inside": [], "outside": []},
+            "leaked": False, "preexisting": sorted(preexisting),
+            "harness_config": harness,
+            "error": exc.msg,
+        })
+        runs.append({
+            "condition": cond["name"], "replicate": rep,
+            "sha": cond["sha"], "exec_family": exec_family,
+            "error": exc.msg,
+        })
+        raise
+    finally:
+        if not keep_tmp:
+            shutil.rmtree(repdir, ignore_errors=True)
+
+
 def cmd_run(args):
     try:
         opts, _ = getopt.getopt(args, "", [
@@ -174,104 +327,14 @@ def cmd_run(args):
     runs, reps = [], []
     for cond in conds:
         for rep in range(replicates):
-            repdir = tempfile.mkdtemp(prefix="replay-ablate-")
-            home = os.path.join(repdir, "home")
-            codex_home = os.path.join(repdir, "codex-home")
-            claude_dir = os.path.join(repdir, "claude-home")
-            tmpdir = os.path.join(repdir, "tmp")
-            for path in (home, codex_home, claude_dir, tmpdir):
-                os.makedirs(path, exist_ok=True)
-            # Real harness config files (not self-attested markers). Claude:
-            # settings.json "hooks" map is the format install-hooks merges
-            # into (see install-hooks-global-claude.sh); empty disables
-            # user-level hooks for this home. Codex: only repo-evidenced
-            # keys (see docs/eshu/agent-orchestration.md) — approval_policy
-            # "on-request" is the read-only value; a fresh home carries no
-            # trust_level entries so project-layer .codex/ stays untrusted.
-            # No repo-documented key disables Codex memories, so none is
-            # claimed here; Muse/Agy have no repo-documented config-file
-            # format (the runner passes CLI flags), so no file is written.
-            settings_path = os.path.join(claude_dir, "settings.json")
-            with open(settings_path, "w", encoding="utf-8") as fh:
-                json.dump({"hooks": {}}, fh, indent=1)
-            codex_config_path = os.path.join(codex_home, "config.toml")
-            with open(codex_config_path, "w", encoding="utf-8") as fh:
-                fh.write("# replay-ablate per-replicate Codex home (#186).\n"
-                         "# Fresh home: no trust_level entries, so project-layer\n"
-                         "# .codex/ is untrusted by default; no repo-documented\n"
-                         "# key disables memories (not claimed).\n"
-                         'approval_policy = "on-request"\n')
-            known = {settings_path, codex_config_path}
-            preexisting = []
-            for root, _, files in os.walk(repdir):
-                for leaf in files:
-                    full = os.path.join(root, leaf)
-                    if full not in known:
-                        preexisting.append(os.path.relpath(full, repdir))
-            wt = os.path.join(repdir, "wt")
-            _isolated_clone(repo, cond["sha"], wt)
-            prompt_copy = os.path.join(repdir, "prompt.txt")
-            shutil.copyfile(prompt_file, prompt_copy)
-            traj_path = os.path.join(repdir, "traj.json")
-            env = {k: v for k, v in os.environ.items()
-                   if k in PASSTHROUGH_ENV}
-            env.update({
-                "HOME": home,
-                "XDG_DATA_HOME": os.path.join(repdir, "xdg-data"),
-                "XDG_CONFIG_HOME": os.path.join(repdir, "xdg-config"),
-                "XDG_CACHE_HOME": os.path.join(repdir, "xdg-cache"),
-                "TMPDIR": tmpdir,
-                "CODEX_HOME": codex_home,
-                "CLAUDE_CONFIG_DIR": claude_dir,
-                "REPLAY_ABLATE_CONDITION": cond["name"],
-                "REPLAY_ABLATE_COMMIT": cond["sha"],
-                "REPLAY_ABLATE_REPLICATE": str(rep),
-                "REPLAY_ABLATE_HOMEDIR": home,
-            })
-            cmd = [executor, "--condition", cond["name"], "--commit", cond["sha"],
-                   "--worktree", wt, "--prompt-file", prompt_copy,
-                   "--out", traj_path, "--replicate", str(rep)]
             try:
-                proc = subprocess.run(cmd, env=env, capture_output=True,
-                                      text=True, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                fail("executor timed out for %s rep %d after %ds" % (
-                    cond["name"], rep, timeout))
-            except OSError as exc:
-                fail("executor could not execute: %s" % exc)
-            if proc.returncode != 0:
-                fail("executor failed for %s rep %d: %s" % (
-                    cond["name"], rep, (proc.stderr or proc.stdout).strip()[-300:]))
-            traj = _load_json(traj_path)
-            if not isinstance(traj, dict) or not isinstance(traj.get("transcript"), str):
-                fail("executor wrote no transcript for %s rep %d" % (cond["name"], rep))
-            for field in ("files_read", "files_written"):
-                vals = traj.get(field, [])
-                if not isinstance(vals, list) or not all(isinstance(v, str) for v in vals):
-                    fail("executor %s must be a string list for %s rep %d" % (
-                        field, cond["name"], rep))
-            reads_in, reads_out = _audit_paths(wt, repdir, traj.get("files_read", []))
-            writes_in, writes_out = _audit_paths(wt, repdir, traj.get("files_written", []))
-            leaked = bool(reads_out or writes_out)
-            harness = {"repdir": repdir, "worktree": wt, "home": home,
-                       "codex_home": codex_home, "claude_dir": claude_dir,
-                       "tmpdir": tmpdir, "claude_settings": settings_path,
-                       "codex_config": codex_config_path}
-            reps.append({
-                "condition": cond["name"], "replicate": rep,
-                "reads": {"inside": reads_in, "outside": reads_out},
-                "writes": {"inside": writes_in, "outside": writes_out},
-                "leaked": leaked, "preexisting": sorted(preexisting),
-                "harness_config": harness,
-            })
-            runs.append({"condition": cond["name"], "replicate": rep,
-                         "sha": cond["sha"], "exec_family": exec_family, "traj": traj})
-            if not keep_tmp:
-                shutil.rmtree(repdir, ignore_errors=True)
-    leaked_total = sum(1 for r in reps if r["leaked"])
-    _write_json(out, runs)
-    _write_json(audit_path, {"version": 1, "exec_family": exec_family,
-                             "replicates": reps, "leaked_total": leaked_total})
+                _run_replicate(repo, cond, rep, executor, prompt_file,
+                               exec_family, timeout, keep_tmp, runs, reps)
+            except _RepError as exc:
+                _write_run_artifacts(out, audit_path, runs, reps, exec_family)
+                fail(exc.msg, exc.code)
+    leaked_total = _write_run_artifacts(out, audit_path, runs, reps,
+                                        exec_family)
     print("run: %d runs (%d conditions x %d replicates), leaks=%d" % (
         len(runs), len(conds), replicates, leaked_total))
     if leaked_total:

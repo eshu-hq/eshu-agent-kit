@@ -449,6 +449,45 @@ for i in range(len(conds)):
         assert p.stdout.strip(), (conds[i]["name"], conds[j]["name"], "identical arms")
 PYEOF
 
+# 11. RED (P3 #193): an executor error still writes runs/audit JSON marking
+# the failed replicate, and removes its repdir unless --keep-tmp is set.
+cat >"${work}/exec-fail.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "boom: executor could not run" >&2
+exit 3
+EOF
+chmod +x "${work}/exec-fail.sh"
+if bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" \
+	--executor "${work}/exec-fail.sh" --prompt-file "${work}/prompt.txt" --exec-family muse \
+	--replicates 1 --out "${work}/runs-fail.json" --audit "${work}/audit-fail.json" >/dev/null 2>"${work}/fail.err"; then
+	no "failing executor writes audit and honors repdir cleanup"
+elif ! python3 - "${work}/runs-fail.json" "${work}/audit-fail.json" "${work}/fail.err" <<'PYEOF'; then
+import json, os, sys
+runs, audit, err = (json.load(open(sys.argv[1])), json.load(open(sys.argv[2])), open(sys.argv[3]).read())
+assert "executor failed" in err and len(audit["replicates"]) == 1, (err, audit)
+rep = audit["replicates"][0]
+assert (rep["condition"], rep["replicate"], rep["leaked"], audit["leaked_total"]) == ("A", 0, False, 0), rep
+assert "executor failed" in rep.get("error", ""), rep
+assert rep["reads"] == rep["writes"] == {"inside": [], "outside": []}, rep
+assert len(runs) == 1 and runs[0]["error"].startswith("executor failed"), runs
+assert not os.path.isdir(rep["harness_config"]["repdir"]), rep["harness_config"]
+PYEOF
+	no "failing executor writes audit and honors repdir cleanup"
+elif bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" \
+	--executor "${work}/exec-fail.sh" --prompt-file "${work}/prompt.txt" --exec-family muse \
+	--replicates 1 --keep-tmp --out "${work}/runs-keep.json" --audit "${work}/audit-keep.json" >/dev/null 2>/dev/null; then
+	no "failing executor writes audit and honors repdir cleanup"
+elif python3 - "${work}/audit-keep.json" <<'PYEOF'; then
+import json, os, sys
+rep = json.load(open(sys.argv[1]))["replicates"][0]
+assert "executor failed" in rep.get("error", ""), rep
+assert os.path.isdir(rep["harness_config"]["repdir"]), rep["harness_config"]
+PYEOF
+	ok "failing executor writes audit and honors repdir cleanup"
+else
+	no "failing executor writes audit and honors repdir cleanup"
+fi
+
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL replay-ablate: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2
 	exit 1
