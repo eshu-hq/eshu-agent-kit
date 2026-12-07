@@ -1,0 +1,28 @@
+{
+  "conditions": [
+    {
+      "name": "A",
+      "rank": 0,
+      "files": {
+        "AGENTS.md": "# Kit agents\n",
+        "docs/guide.md": "# Guide\n"
+      }
+    },
+    {
+      "name": "B",
+      "rank": 1,
+      "files": {
+        "AGENTS.md": "# Kit agents\n",
+        "docs/guide.md": "# Guide\n"
+      }
+    },
+    {
+      "name": "C",
+      "rank": 2,
+      "files": {
+        "AGENTS.md": "# Kit agents\n",
+        "docs/guide.md": "# Guide\n"
+      }
+    }
+  ]
+}
