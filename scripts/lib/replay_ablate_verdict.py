@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Blinded diff stripping and cross-family median verdicts for ablate (#186).
 
-strip removes commit SHAs, applies zero-context (-U0) diffs with redacted
-context for registry/index files, and shuffles blinded diffs behind a seal.
+strip removes full-length SHAs anywhere plus abbreviated SHAs in index/commit
+identifier lines, blinds condition names (single-char names only as
+uppercase whole-word tokens so lowercase prose survives, with per-name
+replacement counts recorded in the seal), applies zero-context (-U0) diffs
+with redacted context for registry/index files, and shuffles blinded diffs
+behind a seal.
 decide refuses same-family judging, scores each blinded diff via --judge-cmd
 over --judge-repeats, and reports per-condition median fwd/rev deltas against
 the pre-registered --threshold with a prune-safe recommendation.
@@ -19,19 +23,35 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from replay_ablate import (  # noqa: E402
-    DEFAULT_REDACT, FAMILIES, SHA_RE, _git, _load_json, _resolve_cmd,
-    _write_json, fail,
+    COMMIT_SHA_RE, DEFAULT_REDACT, FAMILIES, FULL_SHA_RE, INDEX_SHA_RE,
+    _git, _load_json, _resolve_cmd, _write_json, fail,
 )
 
 
 def _blind_text(text, names):
-    text = SHA_RE.sub("<sha>", text)
+    """Strip SHAs and condition names; return (text, counts, unscrubbed).
+
+    Single-character names are blinded only as uppercase whole-word tokens
+    (A/B/C as used by the canonical fixtures) so lowercase prose ("a") is
+    never mangled; anything else single-char lands in unscrubbed honestly.
+    """
+    text = FULL_SHA_RE.sub("<sha>", text)
+    text = INDEX_SHA_RE.sub(
+        lambda m: "index <sha>..<sha>" + (m.group(1) or ""), text)
+    text = COMMIT_SHA_RE.sub("commit <sha>", text)
+    counts, unscrubbed = {}, []
     for name in names:
-        if len(name) >= 2:
-            text = re.sub(r"\b%s\b" % re.escape(name), "<cond>", text)
-    if SHA_RE.search(text):
+        if len(name) >= 2 or (len(name) == 1 and name.isupper()):
+            text, n = re.subn(r"\b%s\b" % re.escape(name), "<cond>", text)
+            counts[name] = counts.get(name, 0) + n
+        elif name not in unscrubbed:
+            unscrubbed.append(name)
+            counts.setdefault(name, 0)
+    if FULL_SHA_RE.search(text):
         fail("unblinded SHA remains after stripping")
-    return text
+    if re.search(r"(?m)^index [0-9a-f]", text):
+        fail("unblinded short SHA remains in index line after stripping")
+    return text, counts, unscrubbed
 
 
 def _redact_block(header_path, lines, redact):
@@ -69,6 +89,12 @@ def _blind_diff(repo, sha_a, sha_b, names, context, redact):
         path = header.split(" b/", 1)[-1].strip().strip('"')
         blocks.extend(_redact_block(path, [header] + body, redact))
     return _blind_text("".join(blocks), names)
+
+
+def _merge_counts(total, counts):
+    for name, n in counts.items():
+        total[name] = total.get(name, 0) + n
+    return total
 
 
 def cmd_strip(args):
@@ -120,14 +146,19 @@ def cmd_strip(args):
     if ref not in names:
         fail("unknown --ref %r (expected one of %s)" % (ref, ", ".join(names)), 2)
     by_name = {c["name"]: c for c in conds}
-    pairs = []
+    pairs, scrub_counts, unscrubbed = [], {}, []
     for name in names:
         if name == ref:
             continue
-        pairs.append((ref, name, _blind_diff(
-            repo, by_name[ref]["sha"], by_name[name]["sha"], names, context, redact)))
-        pairs.append((name, ref, _blind_diff(
-            repo, by_name[name]["sha"], by_name[ref]["sha"], names, context, redact)))
+        for src, dst in ((ref, name), (name, ref)):
+            text, counts, missed = _blind_diff(
+                repo, by_name[src]["sha"], by_name[dst]["sha"], names,
+                context, redact)
+            pairs.append((src, dst, text))
+            _merge_counts(scrub_counts, counts)
+            for missed_name in missed:
+                if missed_name not in unscrubbed:
+                    unscrubbed.append(missed_name)
     order = list(range(len(pairs)))
     random.Random().shuffle(order)
     pkg, seal_pairs = [], {}
@@ -136,8 +167,11 @@ def cmd_strip(args):
         src, dst, text = pairs[src_idx]
         pkg.append({"blind_id": qid, "text": text})
         seal_pairs[qid] = {"from": src, "to": dst}
+    scrubbed = sorted(n for n in names if n not in unscrubbed)
     seal = {"version": 1, "ref": ref, "context": context, "redact": redact,
-            "scrubbed_names": [n for n in names if len(n) >= 2],
+            "scrubbed_names": scrubbed,
+            "scrub_counts": {n: scrub_counts.get(n, 0) for n in names},
+            "unscrubbed_names": sorted(unscrubbed),
             "conditions": {c["name"]: {"rank": c.get("rank", 0), "sha": c["sha"]}
                            for c in conds},
             "pairs": seal_pairs}

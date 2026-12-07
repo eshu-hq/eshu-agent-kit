@@ -10,10 +10,12 @@ prune verdict.
 Subcommands (routed by scripts/replay-eval.sh ablate ...):
   materialize  Overlay each condition spec onto HEAD as an orphan commit and
                assert only .md files differ across conditions.
-  run          Run an executor per condition per replicate with project-only
-               harness env (CODEX_HOME memories/hooks off, Claude
-               project settings) and audit files read vs written for leaks
-               outside the worktree and replicate homes.
+  run          Run an executor per condition per replicate in a ref-scrubbed
+               clone with fresh homes, real harness config files (Claude
+               settings.json with empty hooks, Codex config.toml with
+               approval_policy=on-request), an allowlisted env, and an audit
+               of files read vs written for leaks outside the clone and
+               replicate homes.
   strip        Emit SHA-stripped -U0 diffs with registry/index redaction as a
                shuffled blinded package plus a seal mapping blind ids back.
   decide       Refuse same-family judging, score blinded diffs via --judge-cmd
@@ -31,7 +33,18 @@ import subprocess
 import sys
 
 FAMILIES = ("muse", "claude", "agy", "codex", "opencode")
-SHA_RE = re.compile(r"\b[0-9a-f]{40,64}\b")
+# Full-length SHAs are identifying anywhere; abbreviated SHAs only where git
+# prints them as identifiers (index/commit lines) so hex-looking prose
+# ("defaced") is never touched.
+FULL_SHA_RE = re.compile(r"\b[0-9a-f]{40,64}\b")
+SHA_RE = FULL_SHA_RE
+INDEX_SHA_RE = re.compile(r"(?m)^index [0-9a-f]{7,64}\.\.[0-9a-f]{7,64}( \d+)?$")
+COMMIT_SHA_RE = re.compile(r"(?m)^commit [0-9a-f]{7,64}$")
+# Env vars the executor inherits; everything else (tokens, GIT_*, parent
+# TMPDIR/HOME) stays outside the replicate. Per-replicate HOME/CODEX_HOME/
+# CLAUDE_CONFIG_DIR/TMPDIR are set explicitly per run.
+PASSTHROUGH_ENV = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "LANGUAGE", "TZ",
+                   "TERM")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 DEFAULT_REDACT = ("skills/registry.md",)
 

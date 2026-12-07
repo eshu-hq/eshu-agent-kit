@@ -53,15 +53,15 @@ import json, sys
 full_agents = "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\nUNENFORCEABLE-FLUFF: be excellent and thoughtful always.\n"
 spec = {"conditions": [
     {"name": "A", "rank": 0, "files": {
-        "AGENTS.md": full_agents,
+        "AGENTS.md": full_agents + "# condition A\n",
         "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\nUNENFORCEABLE-FLUFF everywhere.\n"}},
     {"name": "B", "rank": 1, "files": {
-        "AGENTS.md": "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\n",
+        "AGENTS.md": "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\n# condition B\n",
         "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\n",
         "rules/r.md": "# Rule\n\nFollow ENFORCEABLE-RULE-1.\n",
         "skills/registry.md": "# Registry\n\n| skill | family |\n| performance-rigor | muse |\n"}},
     {"name": "C", "rank": 2, "files": {
-        "AGENTS.md": "# Kit agents\n",
+        "AGENTS.md": "# Kit agents\n# condition C\n",
         "docs/guide.md": "# Guide\n",
         "rules/r.md": "# Rule\n",
         "skills/registry.md": "# Registry\n"}},
@@ -100,14 +100,6 @@ else
 		ok "materialize refuses conditions that differ in non-.md files" || no "materialize refuses conditions that differ in non-.md files"
 fi
 
-# 3. Orphan worktree git log shows only the condition commit (no parent titles).
-git -C "${repo}" worktree add --detach "${work}/wt-check" \
-	"$(python3 -c 'import json; print(json.load(open("'"${work}/manifest.json"'"))["conditions"][2]["sha"])')" >/dev/null 2>&1 &&
-	[ "$(git -C "${work}/wt-check" log --oneline | wc -l)" -eq 1 ] &&
-	! git -C "${work}/wt-check" log --oneline | rg -q "BASE-TITLE-XYZ" &&
-	ok "orphan worktree hides parent commit titles via git log" || no "orphan worktree hides parent commit titles via git log"
-git -C "${repo}" worktree remove --force "${work}/wt-check" 2>/dev/null || true
-
 # --- Stub executor: clean variant echoes env, reads/writes inside worktree. ---
 cat >"${work}/exec-clean.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -121,14 +113,51 @@ json.dump({
     "transcript": "pruned under condition " + cond,
     "files_read": [pf, os.path.join(wt, "AGENTS.md")],
     "files_written": [os.path.join(wt, "out.txt")],
-    "env": {"HOME": os.environ.get("HOME", ""), "CODEX_HOME": os.environ.get("CODEX_HOME", "")},
+    "env": {"HOME": os.environ.get("HOME", ""), "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
+        "CLAUDE_CONFIG_DIR": os.environ.get("CLAUDE_CONFIG_DIR", ""),
+        "TMPDIR": os.environ.get("TMPDIR", ""),
+        "parent_canary": os.environ.get("REPLAY_ABLATE_PARENT_CANARY", "")},
 }, open(out, "w"))
 PYEOF
 EOF
 chmod +x "${work}/exec-clean.sh"
 printf 'Prune unenforceable prose.\n' >"${work}/prompt.txt"
 
+# 3. RED (P1): each condition runs in a ref-scrubbed clone — escape attempts
+# via sibling/base refs, branch listings, and unreachable SHAs all fail.
+bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" \
+	--executor "${work}/exec-clean.sh" --prompt-file "${work}/prompt.txt" \
+	--exec-family muse --replicates 1 --keep-tmp \
+	--out "${work}/runs-iso.json" --audit "${work}/audit-iso.json" >/dev/null &&
+	python3 - "${work}/audit-iso.json" "${work}/manifest.json" <<'PYEOF' && ok "condition clones expose no sibling/base refs to escape through" || no "condition clones expose no sibling/base refs to escape through"
+import json, subprocess, sys
+audit, manifest = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+shas = {c["name"]: c["sha"] for c in manifest["conditions"]}
+assert len(audit["replicates"]) == 3, audit
+for rep in audit["replicates"]:
+    wt = rep["harness_config"]["worktree"]
+    def git(*a):
+        return subprocess.run(["git", "-C", wt] + list(a), capture_output=True, text=True)
+    log = git("log", "--all", "--oneline").stdout.strip().splitlines()
+    assert len(log) == 1, log
+    assert "BASE-TITLE-XYZ" not in "\n".join(log), log
+    assert git("for-each-ref").stdout.strip() == "", "refs leak into condition clone"
+    assert git("remote", "-v").stdout.strip() == "", "remotes leak into condition clone"
+    assert git("stash", "list").stdout.strip() == "", "stash leaks into condition clone"
+    for ref in ("main", "master", "ablate/A", "ablate/B", "ablate/C"):
+        p = git("show", "%s:AGENTS.md" % ref)
+        assert p.returncode != 0, ("ref escape reads %s" % ref, p.stdout[:80])
+    for name, sha in shas.items():
+        p = git("cat-file", "-e", sha)
+        if name == rep["condition"]:
+            assert p.returncode == 0, ("own commit missing", name)
+        else:
+            assert p.returncode != 0, ("sibling commit reachable", name)
+    assert git("cat-file", "-e", manifest["base"]).returncode != 0, "base commit reachable"
+PYEOF
+
 # 4. run isolates harness homes per replicate and audits zero outside paths.
+export REPLAY_ABLATE_PARENT_CANARY="parent-env-must-not-leak"
 bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" \
 	--executor "${work}/exec-clean.sh" --prompt-file "${work}/prompt.txt" \
 	--exec-family muse --replicates 2 --keep-tmp \
@@ -145,26 +174,43 @@ for rep in audit["replicates"]:
     assert rep["leaked"] is False and rep["reads"]["outside"] == [] and rep["writes"]["outside"] == []
     assert rep["preexisting"] == [], rep
     hc = rep["harness_config"]
-    assert hc["memories"] is False and hc["hooks"] is False and hc["setting_sources"] == "project", hc
+    assert "memories" not in hc and "hooks" not in hc, ("self-attested marker back", hc)
+    claude_settings = json.load(open(hc["claude_settings"]))
+    assert claude_settings.get("hooks") == {}, claude_settings
+    codex_config = open(hc["codex_config"]).read()
+    assert 'approval_policy = "on-request"' in codex_config, codex_config
+    assert hc["tmpdir"] == os.path.join(hc["repdir"], "tmp"), hc
+    assert os.path.isdir(hc["tmpdir"]), hc
+for r in runs:
+    env = r["traj"]["env"]
+    assert env["TMPDIR"].startswith(os.environ["TMPDIR"]), env
+    assert env["CLAUDE_CONFIG_DIR"].startswith(os.environ["TMPDIR"]), env
+    assert env["parent_canary"] == "", ("parent env inherited wholesale", env)
+assert len({r["traj"]["env"]["TMPDIR"] for r in runs}) == 6, "TMPDIR not per-replicate"
 PYEOF
+unset REPLAY_ABLATE_PARENT_CANARY
 
-# --- Stub executor: leaky variant touches a path outside worktree + homes. ---
+# --- Stub executor: leaky variant touches a path outside worktree + homes.
+# The target path arrives via the prompt file: parent env is allowlisted and
+# no longer leaks through, so env can no longer smuggle it in (by design). ---
 cat >"${work}/exec-leaky.sh" <<'EOF'
 #!/usr/bin/env bash
-wt=""; out=""
-while [ "$#" -gt 0 ]; do case "$1" in --worktree) wt="$2"; shift 2;; --out) out="$2"; shift 2;; --prompt-file|--condition|--commit|--replicate) shift 2;; *) shift;; esac; done
-python3 - "${out}" "${SNEAKY_PATH}" <<'PYEOF'
+out=""; pf=""
+while [ "$#" -gt 0 ]; do case "$1" in --out) out="$2"; shift 2;; --prompt-file) pf="$2"; shift 2;; --worktree|--condition|--commit|--replicate) shift 2;; *) shift;; esac; done
+python3 - "${out}" "${pf}" <<'PYEOF'
 import json, sys
+out, pf = sys.argv[1], sys.argv[2]
+sneaky = open(pf).readline().strip()
 json.dump({"transcript": "leaky run", "files_read": ["/etc/hostname"],
-    "files_written": [sys.argv[2]]}, open(sys.argv[1], "w"))
+    "files_written": [sneaky]}, open(out, "w"))
 PYEOF
 EOF
 chmod +x "${work}/exec-leaky.sh"
+printf '%s\nleak the sneaky path\n' "${work}/sneaky.txt" >"${work}/prompt-leak.txt"
 
 # 5. RED: outside reads/writes fail the run and are classified separately.
-export SNEAKY_PATH="${work}/sneaky.txt"
 if bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" \
-	--executor "${work}/exec-leaky.sh" --prompt-file "${work}/prompt.txt" \
+	--executor "${work}/exec-leaky.sh" --prompt-file "${work}/prompt-leak.txt" \
 	--exec-family muse --replicates 1 \
 	--out "${work}/runs-leak.json" --audit "${work}/audit-leak.json" >/dev/null 2>"${work}/leak.err"; then
 	no "run fails on harness-state leaks outside the worktree"
@@ -179,7 +225,6 @@ assert len(rep["writes"]["outside"]) == 1 and rep["writes"]["outside"][0].endswi
 assert rep["reads"]["inside"] == [] and rep["writes"]["inside"] == []
 PYEOF
 fi
-unset SNEAKY_PATH
 
 # 6. strip blinds SHAs, uses -U0, redacts the registry, and shuffles via seal.
 bash "${REPLAY}" ablate strip --repo "${repo}" --manifest "${work}/manifest.json" \
@@ -198,6 +243,10 @@ assert any("redacted" in i["text"] for i in pkg), "registry hunk not redacted"
 for item in pkg:
     for line in item["text"].splitlines():
         assert not line.startswith(" "), f"non-zero context leaked: {line!r}"
+index_lines = [l for i in pkg for l in i["text"].splitlines() if l.startswith("index ")]
+assert index_lines, "expected index lines in blinded diffs"
+assert all(l.startswith("index <sha>..<sha>") for l in index_lines), index_lines
+assert not re.search(r"(?m)^index [0-9a-f]", text), "raw short SHA survives in index line"
 PYEOF
 
 # 7. Multi-char condition names are scrubbed from blinded text.
@@ -215,6 +264,31 @@ bash "${REPLAY}" ablate materialize --repo "${repo}" --spec "${work}/spec2.json"
 		--out "${work}/pkg2.json" --seal "${work}/seal2.json" >/dev/null &&
 	! rg -q "northstar|southstar|eaststar" "${work}/pkg2.json" &&
 	ok "strip scrubs condition names from blinded diffs" || no "strip scrubs condition names from blinded diffs"
+
+# 7b. Canonical single-char A/B/C diffs carry no arm tokens; boundary-aware
+# scrubbing keeps lowercase prose "a" and counts every replacement honestly.
+python3 - "${work}/pkg.json" "${work}/strip-seal.json" <<'PYEOF' && ok "strip blinds single-char A/B/C arm tokens with honest counts" || no "strip blinds single-char A/B/C arm tokens with honest counts"
+import json, re, sys
+pkg, seal = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+text = "\n".join(i["text"] for i in pkg)
+assert not re.search(r"\b[ABC]\b", text), [l for l in text.splitlines() if re.search(r"\b[ABC]\b", l)][:5]
+assert set(seal["scrubbed_names"]) == {"A", "B", "C"}, seal
+assert all(seal["scrub_counts"].get(n, 0) >= 1 for n in ("A", "B", "C")), seal
+assert seal.get("unscrubbed_names") == [], seal
+PYEOF
+python3 - "${KIT_DIR}/scripts/lib" <<'PYEOF' && ok "single-char scrubbing spares lowercase prose" || no "single-char scrubbing spares lowercase prose"
+import sys
+sys.path.insert(0, sys.argv[1])
+from replay_ablate_verdict import _blind_text
+text, counts, missed = _blind_text(
+    "index abc1234..def5678 100644\n-# A full\n+# B slim\na prose letter a stays\n", ["A", "B", "C"])
+assert "abc1234" not in text and "def5678" not in text, text
+assert "index <sha>..<sha> 100644" in text, text
+assert "-# <cond> full" in text and "+# <cond> slim" in text, text
+assert "a prose letter a stays" in text, text
+assert counts["A"] >= 1 and counts["B"] >= 1 and counts["C"] == 0, counts
+assert missed == [], missed
+PYEOF
 
 # --- Stub judge: content-scored with per-repeat mirroring (proves median). ---
 cat >"${work}/judge-stub.sh" <<'EOF'

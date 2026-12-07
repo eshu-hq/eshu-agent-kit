@@ -2,10 +2,14 @@
 """Orphan-commit materialization and isolated executor runs for ablate (#186).
 
 materialize overlays each condition spec onto HEAD as a root (orphan) commit
-so `git log` inside a condition worktree can never show parent titles, and
-asserts pairwise that only .md files differ. run executes one prompt per
-condition per replicate in a detached worktree with fresh project-only
-harness homes and audits files read vs written for leaks outside them.
+and asserts pairwise that only .md files differ. run executes one prompt per
+condition per replicate in a ref-scrubbed clone carrying only that
+condition's commit (no other refs, remotes, or reflog reachability to
+siblings or base history) with fresh harness homes and audits files read vs
+written for leaks outside them. Residual: the SOURCE repo still holds all
+condition branches by design; each clone fetches exactly one commit, so
+objects unreachable from any ref are never copied and sibling commits are
+not enumerable from inside the clone.
 """
 import getopt
 import json
@@ -17,9 +21,17 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from replay_ablate import (  # noqa: E402
-    FAMILIES, _git, _inside, _load_json, _resolve_cmd, _valid_spec,
-    _write_json, fail,
+    FAMILIES, PASSTHROUGH_ENV, _git, _inside, _load_json, _resolve_cmd,
+    _valid_spec, _write_json, fail,
 )
+
+
+def _isolated_clone(src, sha, dest):
+    """Fetch exactly one commit into a fresh repo: no refs, no remotes."""
+    os.makedirs(dest, exist_ok=True)
+    _git(dest, "init", "-q")
+    _git(dest, "fetch", "-q", os.path.abspath(src), sha)
+    _git(dest, "checkout", "-q", "--detach", "FETCH_HEAD")
 
 
 def cmd_materialize(args):
@@ -166,14 +178,30 @@ def cmd_run(args):
             home = os.path.join(repdir, "home")
             codex_home = os.path.join(repdir, "codex-home")
             claude_dir = os.path.join(repdir, "claude-home")
-            for path in (home, codex_home, claude_dir):
+            tmpdir = os.path.join(repdir, "tmp")
+            for path in (home, codex_home, claude_dir, tmpdir):
                 os.makedirs(path, exist_ok=True)
-            marker = {"memories": False, "hooks": False,
-                      "setting_sources": "project", "strict_mcp": True}
-            with open(os.path.join(codex_home, "isolation.json"), "w",
-                      encoding="utf-8") as fh:
-                json.dump(marker, fh, indent=1)
-            known = {os.path.join(codex_home, "isolation.json")}
+            # Real harness config files (not self-attested markers). Claude:
+            # settings.json "hooks" map is the format install-hooks merges
+            # into (see install-hooks-global-claude.sh); empty disables
+            # user-level hooks for this home. Codex: only repo-evidenced
+            # keys (see docs/eshu/agent-orchestration.md) — approval_policy
+            # "on-request" is the read-only value; a fresh home carries no
+            # trust_level entries so project-layer .codex/ stays untrusted.
+            # No repo-documented key disables Codex memories, so none is
+            # claimed here; Muse/Agy have no repo-documented config-file
+            # format (the runner passes CLI flags), so no file is written.
+            settings_path = os.path.join(claude_dir, "settings.json")
+            with open(settings_path, "w", encoding="utf-8") as fh:
+                json.dump({"hooks": {}}, fh, indent=1)
+            codex_config_path = os.path.join(codex_home, "config.toml")
+            with open(codex_config_path, "w", encoding="utf-8") as fh:
+                fh.write("# replay-ablate per-replicate Codex home (#186).\n"
+                         "# Fresh home: no trust_level entries, so project-layer\n"
+                         "# .codex/ is untrusted by default; no repo-documented\n"
+                         "# key disables memories (not claimed).\n"
+                         'approval_policy = "on-request"\n')
+            known = {settings_path, codex_config_path}
             preexisting = []
             for root, _, files in os.walk(repdir):
                 for leaf in files:
@@ -181,16 +209,18 @@ def cmd_run(args):
                     if full not in known:
                         preexisting.append(os.path.relpath(full, repdir))
             wt = os.path.join(repdir, "wt")
-            _git(repo, "worktree", "add", "--detach", wt, cond["sha"])
+            _isolated_clone(repo, cond["sha"], wt)
             prompt_copy = os.path.join(repdir, "prompt.txt")
             shutil.copyfile(prompt_file, prompt_copy)
             traj_path = os.path.join(repdir, "traj.json")
-            env = dict(os.environ)
+            env = {k: v for k, v in os.environ.items()
+                   if k in PASSTHROUGH_ENV}
             env.update({
                 "HOME": home,
                 "XDG_DATA_HOME": os.path.join(repdir, "xdg-data"),
                 "XDG_CONFIG_HOME": os.path.join(repdir, "xdg-config"),
                 "XDG_CACHE_HOME": os.path.join(repdir, "xdg-cache"),
+                "TMPDIR": tmpdir,
                 "CODEX_HOME": codex_home,
                 "CLAUDE_CONFIG_DIR": claude_dir,
                 "REPLAY_ABLATE_CONDITION": cond["name"],
@@ -223,7 +253,10 @@ def cmd_run(args):
             reads_in, reads_out = _audit_paths(wt, repdir, traj.get("files_read", []))
             writes_in, writes_out = _audit_paths(wt, repdir, traj.get("files_written", []))
             leaked = bool(reads_out or writes_out)
-            harness = dict(marker, codex_home=codex_home, home=home)
+            harness = {"repdir": repdir, "worktree": wt, "home": home,
+                       "codex_home": codex_home, "claude_dir": claude_dir,
+                       "tmpdir": tmpdir, "claude_settings": settings_path,
+                       "codex_config": codex_config_path}
             reps.append({
                 "condition": cond["name"], "replicate": rep,
                 "reads": {"inside": reads_in, "outside": reads_out},
@@ -234,7 +267,6 @@ def cmd_run(args):
             runs.append({"condition": cond["name"], "replicate": rep,
                          "sha": cond["sha"], "exec_family": exec_family, "traj": traj})
             if not keep_tmp:
-                _git(repo, "worktree", "remove", "--force", wt)
                 shutil.rmtree(repdir, ignore_errors=True)
     leaked_total = sum(1 for r in reps if r["leaked"])
     _write_json(out, runs)
