@@ -304,7 +304,7 @@ assert set(seal["scrubbed_names"]) == {"A", "B", "C"}, seal
 assert all(seal["scrub_counts"].get(n, 0) >= 1 for n in ("A", "B", "C")), seal
 assert seal.get("unscrubbed_names") == [], seal
 PYEOF
-python3 - "${KIT_DIR}/scripts/lib" <<'PYEOF' && ok "single-char scrubbing spares lowercase prose" || no "single-char scrubbing spares lowercase prose"
+python3 -B - "${KIT_DIR}/scripts/lib" <<'PYEOF' && ok "single-char scrubbing spares lowercase prose" || no "single-char scrubbing spares lowercase prose"
 import sys
 sys.path.insert(0, sys.argv[1])
 from replay_ablate_verdict import _blind_text
@@ -487,6 +487,10 @@ PYEOF
 else
 	no "failing executor writes audit and honors repdir cleanup"
 fi
+
+# 11b. P3 #193: corrupt transcript audits path + parse error (not exit error).
+printf '#!/usr/bin/env bash\nwhile [ $# -gt 0 ];do case "$1" in --out)printf not-json{ >"$2";shift 2;;*)shift;;esac;done\n' >"${work}/exec-corrupt.sh"; chmod +x "${work}/exec-corrupt.sh"
+! bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" --executor "${work}/exec-corrupt.sh" --prompt-file "${work}/prompt.txt" --exec-family muse --replicates 1 --out "${work}/runs-corrupt.json" --audit "${work}/audit-corrupt.json" >/dev/null 2>"${work}/corrupt.err" && python3 -c 'import json,sys;rep=json.load(open(sys.argv[1]))["replicates"][0];err=open(sys.argv[2]).read();assert "unreadable" in rep.get("error","") and "traj.json" in rep["error"] and "executor failed" not in rep["error"] and "unreadable" in err,(rep,err)' "${work}/audit-corrupt.json" "${work}/corrupt.err" && ok "corrupt transcript audit names path and parse failure" || no "corrupt transcript audit names path and parse failure"
 
 if [ "${failed}" -gt 0 ]; then
 	printf 'FAIL replay-ablate: %d of %d checks failed\n' "${failed}" "$((passed + failed))" >&2

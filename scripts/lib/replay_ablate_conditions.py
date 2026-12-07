@@ -215,9 +215,8 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
             with open(traj_path, encoding="utf-8") as traj_fh:
                 traj = json.load(traj_fh)
         except (OSError, ValueError) as exc:
-            raise _RepError(
-                "executor wrote no transcript for %s rep %d" % (
-                    cond["name"], rep)) from exc
+            raise _RepError("executor transcript %s unreadable: %s" % (
+                traj_path, exc)) from exc
         if (not isinstance(traj, dict)
                 or not isinstance(traj.get("transcript"), str)):
             raise _RepError("executor wrote no transcript for %s rep %d" % (
