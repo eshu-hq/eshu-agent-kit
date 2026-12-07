@@ -288,5 +288,118 @@ case "${out}" in
 *) ok "titled link with trailing space fires no SKILL004" ;;
 esac
 
+# 12. Links GREEN (#187): [fill-in: ...] consumer-adapter placeholders
+# are intentional, so the bare-shortcut loop emits no SKILL004 for them.
+ref_fillin="${work}/ref-fillin/SKILL.md"
+mkdir -p "${work}/ref-fillin"
+cat >"${ref_fillin}" <<'EOF'
+---
+name: ref-fillin
+description: Intentional consumer-adapter placeholders.
+---
+
+# Fine
+
+See [fill-in: merge rule — this repo's merge bar] here.
+
+See [fill-in: model bindings — this repo's default model bindings by tier] here.
+EOF
+out="$(bash "${LINT}" --baseline "${EMPTY_BASELINE}" "${ref_fillin}" 2>&1)"
+code=$?
+[ "${code}" = "0" ] && ok "fill-in placeholders stay exit 0" || no "fill-in placeholders stay exit 0 (exit ${code})"
+case "${out}" in
+*"SKILL004"*) no "fill-in placeholders fire no SKILL004 (got: ${out:0:200})" ;;
+*) ok "fill-in placeholders fire no SKILL004" ;;
+esac
+
+# 13. Links ADVISORY (#187): a genuine undefined shortcut next to a
+# fill-in placeholder still fires SKILL004 for the genuine one only.
+ref_mixed="${work}/ref-mixed/SKILL.md"
+mkdir -p "${work}/ref-mixed"
+cat >"${ref_mixed}" <<'EOF'
+---
+name: ref-mixed
+description: Fill-in placeholder beside a genuine undefined shortcut.
+---
+
+# Mixed
+
+See [fill-in: merge rule — this repo's merge bar] and [nosuch] here.
+EOF
+out="$(bash "${LINT}" --baseline "${EMPTY_BASELINE}" "${ref_mixed}" 2>&1)"
+code=$?
+[ "${code}" = "0" ] && ok "mixed fill-in plus undefined shortcut stays exit 0" || no "mixed fill-in plus undefined shortcut stays exit 0 (exit ${code})"
+case "${out}" in
+*"SKILL004 (advisory)"*) ok "mixed file still prints a SKILL004 advisory" ;;
+*) no "mixed file still prints a SKILL004 advisory (got: ${out:0:200})" ;;
+esac
+case "${out}" in
+*"fill-in"*) no "mixed file fires no SKILL004 for the fill-in placeholder (got: ${out:0:200})" ;;
+*) ok "mixed file fires no SKILL004 for the fill-in placeholder" ;;
+esac
+
+# 14. Links ADVISORY (#187 P2): a label that merely CONTAINS "fill-in"
+# but does not start with it gets no placeholder exemption — only the
+# "fill-in:" prefix skips — so it still fires a SKILL004 advisory.
+# [nosuch] rides along as a control that the advisory loop ran.
+ref_contains="${work}/ref-contains/SKILL.md"
+mkdir -p "${work}/ref-contains"
+cat >"${ref_contains}" <<'EOF'
+---
+name: ref-contains
+description: Contains fill-in mid-label beside a genuine undefined shortcut.
+---
+
+# Contains
+
+See [the fill-in: docs section] and [nosuch] here.
+EOF
+out="$(bash "${LINT}" --baseline "${EMPTY_BASELINE}" "${ref_contains}" 2>&1)"
+code=$?
+[ "${code}" = "0" ] && ok "contains-fill-in stays exit 0" || no "contains-fill-in stays exit 0 (exit ${code})"
+case "${out}" in
+*"SKILL004 (advisory)"*) ok "contains-fill-in prints a SKILL004 advisory" ;;
+*) no "contains-fill-in prints a SKILL004 advisory (got: ${out:0:200})" ;;
+esac
+case "${out}" in
+*"[the fill-in: docs section]"*) ok "contains-fill-in fires for the non-prefix label" ;;
+*) no "contains-fill-in fires for the non-prefix label (got: ${out:0:200})" ;;
+esac
+case "${out}" in
+*"[nosuch]"*) ok "contains-fill-in control advisory still fires" ;;
+*) no "contains-fill-in control advisory still fires (got: ${out:0:200})" ;;
+esac
+
+# 15. Links ADVISORY (#187 P2): bare [fill-in] without the colon is not
+# the "fill-in:" placeholder prefix, so it still fires a SKILL004
+# advisory. [nosuch] rides along as a control.
+ref_barefill="${work}/ref-barefill/SKILL.md"
+mkdir -p "${work}/ref-barefill"
+cat >"${ref_barefill}" <<'EOF'
+---
+name: ref-barefill
+description: Bare fill-in without colon beside a genuine undefined shortcut.
+---
+
+# Bare
+
+See [fill-in] and [nosuch] here.
+EOF
+out="$(bash "${LINT}" --baseline "${EMPTY_BASELINE}" "${ref_barefill}" 2>&1)"
+code=$?
+[ "${code}" = "0" ] && ok "bare fill-in stays exit 0" || no "bare fill-in stays exit 0 (exit ${code})"
+case "${out}" in
+*"SKILL004 (advisory)"*) ok "bare fill-in prints a SKILL004 advisory" ;;
+*) no "bare fill-in prints a SKILL004 advisory (got: ${out:0:200})" ;;
+esac
+case "${out}" in
+*"[fill-in]"*) ok "bare fill-in without colon still fires" ;;
+*) no "bare fill-in without colon still fires (got: ${out:0:200})" ;;
+esac
+case "${out}" in
+*"[nosuch]"*) ok "bare fill-in control advisory still fires" ;;
+*) no "bare fill-in control advisory still fires (got: ${out:0:200})" ;;
+esac
+
 printf '\nskill-lint-links mirror: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
