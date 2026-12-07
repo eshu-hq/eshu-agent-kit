@@ -51,20 +51,29 @@ git -C "${repo}" init -q && git -C "${repo}" config user.email t@e.com &&
 python3 - "${work}/spec.json" <<'PYEOF'
 import json, sys
 full_agents = "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\nUNENFORCEABLE-FLUFF: be excellent and thoughtful always.\n"
+# Full 40-hex SHAs, one per arm: the -U0 diffs carry them verbatim, so the
+# blinding assertion below fails if FULL_SHA_RE stripping is ever removed.
+sha_a = "0123456789abcdef0123456789abcdef01234567"
+sha_b = "fedcba9876543210fedcba9876543210fedcba98"
+sha_c = "a" * 40
+assert len(sha_a) == len(sha_b) == len(sha_c) == 40, (sha_a, sha_b, sha_c)
 spec = {"conditions": [
     {"name": "A", "rank": 0, "files": {
         "AGENTS.md": full_agents + "# condition A\n",
-        "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\nUNENFORCEABLE-FLUFF everywhere.\n"}},
+        "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\nUNENFORCEABLE-FLUFF everywhere.\n",
+        "docs/pinned.md": "# Pinned\n\nSee commit %s landed.\n" % sha_a}},
     {"name": "B", "rank": 1, "files": {
         "AGENTS.md": "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\n# condition B\n",
         "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\n",
         "rules/r.md": "# Rule\n\nFollow ENFORCEABLE-RULE-1.\n",
-        "skills/registry.md": "# Registry\n\n| skill | family |\n| performance-rigor | muse |\n"}},
+        "skills/registry.md": "# Registry\n\n| skill | family |\n| performance-rigor | muse |\n",
+        "docs/pinned.md": "# Pinned\n\nSee commit %s landed.\n" % sha_b}},
     {"name": "C", "rank": 2, "files": {
         "AGENTS.md": "# Kit agents\n# condition C\n",
         "docs/guide.md": "# Guide\n",
         "rules/r.md": "# Rule\n",
-        "skills/registry.md": "# Registry\n"}},
+        "skills/registry.md": "# Registry\n",
+        "docs/pinned.md": "# Pinned\n\nSee commit %s landed.\n" % sha_c}},
 ]}
 json.dump(spec, open(sys.argv[1], "w"), indent=1)
 PYEOF
@@ -238,6 +247,11 @@ covered = sorted((v["from"], v["to"]) for v in seal["pairs"].values())
 assert covered == [("A", "B"), ("A", "C"), ("B", "A"), ("C", "A")], covered
 text = json.dumps(pkg)
 assert not re.search(r"[0-9a-f]{40}", text), "raw SHA leaked"
+for sha in ("0123456789abcdef0123456789abcdef01234567",
+             "fedcba9876543210fedcba9876543210fedcba98",
+             "a" * 40):
+    assert sha not in text, "fixture full SHA leaked into blinded package"
+assert "See commit <sha> landed" in text, "full-SHA fixture line not stripped"
 assert "row-alpha-secret" not in text, "registry row leaked through context"
 assert any("redacted" in i["text"] for i in pkg), "registry hunk not redacted"
 for item in pkg:
@@ -247,6 +261,20 @@ index_lines = [l for i in pkg for l in i["text"].splitlines() if l.startswith("i
 assert index_lines, "expected index lines in blinded diffs"
 assert all(l.startswith("index <sha>..<sha>") for l in index_lines), index_lines
 assert not re.search(r"(?m)^index [0-9a-f]", text), "raw short SHA survives in index line"
+PYEOF
+
+# 6b. RED (P2): --redact extends the default registry redaction instead of
+# replacing it — the registry row stays redacted with an extra glob.
+bash "${REPLAY}" ablate strip --repo "${repo}" --manifest "${work}/manifest.json" \
+	--ref A --redact 'nothing/here.md' --out "${work}/pkg-redact.json" \
+	--seal "${work}/strip-seal-redact.json" >/dev/null &&
+	python3 - "${work}/pkg-redact.json" "${work}/strip-seal-redact.json" <<'PYEOF' && ok "operator --redact extends default registry redaction" || no "operator --redact extends default registry redaction"
+import json, sys
+pkg, seal = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+assert seal["redact"] == ["skills/registry.md", "nothing/here.md"], seal["redact"]
+text = json.dumps(pkg)
+assert "row-alpha-secret" not in text, "registry row leaked under extra --redact"
+assert text.count("redacted") > 0, "registry hunk not redacted under extra --redact"
 PYEOF
 
 # 7. Multi-char condition names are scrubbed from blinded text.
@@ -338,6 +366,28 @@ assert c["verdict"] == "regressed", c
 assert v["recommendation"] == "B", v
 PYEOF
 
+# 9b. RED (P2): strip refuses identical conditions instead of emitting an
+# empty blinded diff, naming the identical pair.
+python3 - "${work}/spec-same.json" <<'PYEOF'
+import json, sys
+same = {"AGENTS.md": "# Kit agents\n"}
+json.dump({"conditions": [
+    {"name": "A", "rank": 0, "files": dict(same)},
+    {"name": "B", "rank": 1, "files": dict(same)},
+    {"name": "C", "rank": 2, "files": dict(same)},
+]}, open(sys.argv[1], "w"))
+PYEOF
+if bash "${REPLAY}" ablate materialize --repo "${repo}" --spec "${work}/spec-same.json" \
+	--out "${work}/manifest-same.json" >/dev/null &&
+	bash "${REPLAY}" ablate strip --repo "${repo}" --manifest "${work}/manifest-same.json" \
+		--out "${work}/pkg-same.json" --seal "${work}/seal-same.json" >/dev/null 2>"${work}/same.err"; then
+	no "strip refuses identical conditions with an empty blinded diff"
+elif rg -q "blinded diff A->B is empty" "${work}/same.err"; then
+	ok "strip refuses identical conditions with an empty blinded diff"
+else
+	no "strip refuses identical conditions with an empty blinded diff"
+fi
+
 # 10. The committed example spec stays a valid 3-condition A/B/C skeleton.
 python3 - "${ABLATE_EXAMPLE}" <<'PYEOF' && ok "example spec is a valid A/B/C skeleton" || no "example spec is a valid A/B/C skeleton"
 import json, sys
@@ -346,6 +396,24 @@ names = [c["name"] for c in spec["conditions"]]
 assert names == ["A", "B", "C"], names
 assert all(isinstance(c.get("rank"), int) for c in spec["conditions"])
 assert all(p.endswith(".md") for c in spec["conditions"] for p in c["files"])
+PYEOF
+
+# 10b. RED (P2): the example arms differ materially — every pairwise diff is
+# non-empty, so the documented walkthrough carries judge signal.
+bash "${REPLAY}" ablate materialize --repo "${repo}" --spec "${ABLATE_EXAMPLE}" \
+	--out "${work}/manifest-example.json" >/dev/null &&
+	python3 - "${work}/manifest-example.json" <<'PYEOF' && ok "example arms differ materially across all pairs" || no "example arms differ materially across all pairs"
+import json, subprocess, sys
+m = json.load(open(sys.argv[1]))
+conds = m["conditions"]
+assert [c["name"] for c in conds] == ["A", "B", "C"], conds
+repo = m["repo"]
+for i in range(len(conds)):
+    for j in range(i + 1, len(conds)):
+        p = subprocess.run(["git", "-C", repo, "diff", "--no-color", "--no-ext-diff",
+            conds[i]["sha"], conds[j]["sha"], "--"],
+            capture_output=True, text=True, check=True)
+        assert p.stdout.strip(), (conds[i]["name"], conds[j]["name"], "identical arms")
 PYEOF
 
 if [ "${failed}" -gt 0 ]; then

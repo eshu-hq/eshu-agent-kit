@@ -6,7 +6,9 @@ identifier lines, blinds condition names (single-char names only as
 uppercase whole-word tokens so lowercase prose survives, with per-name
 replacement counts recorded in the seal), applies zero-context (-U0) diffs
 with redacted context for registry/index files, and shuffles blinded diffs
-behind a seal.
+behind a seal. Operator --redact globs extend (never replace) the default
+registry redaction and the seal records the effective list; a pair whose
+blinded diff is empty (identical conditions) fails strip outright.
 decide refuses same-family judging, scores each blinded diff via --judge-cmd
 over --judge-repeats, and reports per-condition median fwd/rev deltas against
 the pre-registered --threshold with a prune-safe recommendation.
@@ -106,7 +108,7 @@ def cmd_strip(args):
     except getopt.GetoptError as exc:
         fail(str(exc), 2)
     repo = manifest_path = ref = out = seal_path = ""
-    context, redact, redact_given = 0, [], False
+    context, redact = 0, []
     for key, val in opts:
         if key == "--repo":
             repo = val
@@ -121,7 +123,6 @@ def cmd_strip(args):
                 fail("--context must be an integer", 2)
         elif key == "--redact":
             redact.append(val)
-            redact_given = True
         elif key == "--out":
             out = val
         elif key == "--seal":
@@ -135,8 +136,9 @@ def cmd_strip(args):
         fail("strip needs --repo, --manifest, --out, and --seal", 2)
     if context < 0:
         fail("--context must be >= 0", 2)
-    if not redact_given:
-        redact = list(DEFAULT_REDACT)
+    # Operator globs extend the default registry redaction (deduped); the
+    # seal below records the effective list.
+    redact = list(DEFAULT_REDACT) + [g for g in redact if g not in DEFAULT_REDACT]
     manifest = _load_json(manifest_path)
     conds = manifest.get("conditions") or []
     if len(conds) < 2:
@@ -154,6 +156,9 @@ def cmd_strip(args):
             text, counts, missed = _blind_diff(
                 repo, by_name[src]["sha"], by_name[dst]["sha"], names,
                 context, redact)
+            if not text.strip():
+                fail("blinded diff %s->%s is empty (conditions %s and %s "
+                     "have identical content)" % (src, dst, src, dst))
             pairs.append((src, dst, text))
             _merge_counts(scrub_counts, counts)
             for missed_name in missed:

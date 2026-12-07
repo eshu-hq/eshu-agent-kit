@@ -4,16 +4,16 @@
       "name": "A",
       "rank": 0,
       "files": {
-        "AGENTS.md": "# Kit agents\n",
-        "docs/guide.md": "# Guide\n"
+        "AGENTS.md": "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\nUNENFORCEABLE-FLUFF: be excellent and thoughtful always.\n",
+        "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\nUNENFORCEABLE-FLUFF everywhere.\n"
       }
     },
     {
       "name": "B",
       "rank": 1,
       "files": {
-        "AGENTS.md": "# Kit agents\n",
-        "docs/guide.md": "# Guide\n"
+        "AGENTS.md": "# Kit agents\n\nENFORCEABLE-RULE-1: pin every version before install.\n",
+        "docs/guide.md": "# Guide\n\nFollow ENFORCEABLE-RULE-1.\n"
       }
     },
     {

@@ -55,8 +55,11 @@ re-running `materialize` after doc edits refreshes the orphan commits.
    [--redact GLOB ...] --out PKG --seal SEAL` emits `-U0` blinded diffs (full
    SHAs stripped everywhere, abbreviated SHAs stripped in `index`/`commit`
    identifier lines, condition names scrubbed with per-name counts in the
-   seal, registry/index hunks redacted with `+N/-M` counts) as a shuffled
-   blinded package plus a seal mapping blind ids back to directions.
+   seal, registry/index hunks redacted with `+N/-M` counts, empty blinded
+   diffs refused as identical conditions) as a shuffled blinded package
+   plus a seal mapping blind ids back to directions. `--redact` globs
+   extend the always-on `skills/registry.md` default redaction (deduped);
+   the seal records the effective list.
 4. `decide --pkg PKG --seal SEAL --exec-family FAMILY --judge-family FAMILY
    --judge-cmd CMD --ref NAME --threshold FLOAT --judge-repeats N --out FILE`
    refuses same-family judging, scores each blinded diff, and reports
