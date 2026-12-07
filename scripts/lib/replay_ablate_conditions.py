@@ -113,17 +113,25 @@ def _audit_paths(wt, repdir, paths):
     return sorted(inside), sorted(outside)
 
 
-def _unreported_files(repdir, wt, harness_paths, files_written):
+def _unreported_files(repdir, wt, harness_paths, files_written, exempt_dirs,
+                      cond_sha=""):
     """Files the executor left under repdir that it never reported.
 
     Falsifiable freshness tripwire: after the executor exits, every file
-    under repdir must be harness-known (the two home config files, the
-    prompt copy, the transcript itself) or listed in files_written. The
-    worktree is compared via git status (git-ignored droppings excluded,
-    clone metadata never listed) so executor edits there count too.
-    Returns repdir-relative paths, sorted. Executors must report
-    everything they write under repdir; anything else fails the
-    replicate and is recorded in the audit as unreported.
+    under repdir outside the harness-provided home dirs (HOME,
+    CODEX_HOME, CLAUDE_CONFIG_DIR, TMPDIR, XDG_* — benign session/cache
+    state lands there and stays covered by the outside-repdir leak audit)
+    must be harness-known (the prompt copy, the transcript itself) or
+    listed in files_written. The worktree is compared via config-proof
+    `git -c status.showUntrackedFiles=all status --porcelain -uall`
+    (immune to the operator's status config) plus a HEAD-vs-condition-sha
+    comparison that catches committed edits; git-ignored droppings never
+    surface via status and clone metadata is never listed, so executor
+    edits there count too. Returns repdir-relative paths, sorted.
+    Executors must report everything they write under repdir outside the
+    harness homes; anything else fails the replicate and is recorded in
+    the audit as unreported. A nonzero git query raises _RepError instead
+    of silently skipping the check.
     """
     reported = set()
     for raw in files_written:
@@ -131,6 +139,7 @@ def _unreported_files(repdir, wt, harness_paths, files_written):
         if _inside(repdir, norm):
             reported.add(norm)
     expected = set(harness_paths) | reported
+    exempt = {os.path.abspath(str(d)) for d in exempt_dirs}
     found = []
     for root, dirs, files in os.walk(repdir):
         if root == wt or root.startswith(wt + os.sep):
@@ -140,20 +149,49 @@ def _unreported_files(repdir, wt, harness_paths, files_written):
             dirs.remove("wt")
         for leaf in files:
             full = os.path.join(root, leaf)
+            if any(_inside(e, full) for e in exempt):
+                continue
             if full not in expected:
                 found.append(os.path.relpath(full, repdir))
-    status = subprocess.run(["git", "-C", wt, "status", "--porcelain"],
-                            capture_output=True, text=True)
-    if status.returncode == 0:
-        for line in status.stdout.splitlines():
-            entry = line[3:]
-            if " -> " in entry:
-                entry = entry.rsplit(" -> ", 1)[1]
-            entry = entry.strip().strip('"')
-            if entry:
-                full = os.path.normpath(os.path.join(wt, entry))
-                if full not in reported:
-                    found.append(os.path.relpath(full, repdir))
+    status = subprocess.run(
+        ["git", "-C", wt, "-c", "status.showUntrackedFiles=all",
+         "status", "--porcelain", "-uall"],
+        capture_output=True, text=True)
+    if status.returncode != 0:
+        raise _RepError("git status failed in worktree: %s" % (
+            (status.stderr or status.stdout).strip()[-300:]))
+    for line in status.stdout.splitlines():
+        entry = line[3:]
+        if " -> " in entry:
+            entry = entry.rsplit(" -> ", 1)[1]
+        entry = entry.strip().strip('"')
+        if entry:
+            full = os.path.normpath(os.path.join(wt, entry))
+            if full not in reported:
+                found.append(os.path.relpath(full, repdir))
+    if cond_sha:
+        head = subprocess.run(["git", "-C", wt, "rev-parse", "HEAD"],
+                              capture_output=True, text=True)
+        if head.returncode != 0:
+            raise _RepError("git rev-parse HEAD failed in worktree: %s" % (
+                (head.stderr or head.stdout).strip()[-300:]))
+        if head.stdout.strip() != cond_sha:
+            diff = subprocess.run(
+                ["git", "-C", wt, "diff", "--name-only", cond_sha, "HEAD"],
+                capture_output=True, text=True)
+            if diff.returncode != 0:
+                raise _RepError("git diff %s..HEAD failed: %s" % (
+                    cond_sha[:8],
+                    (diff.stderr or diff.stdout).strip()[-300:]))
+            names = [n.strip() for n in diff.stdout.splitlines() if n.strip()]
+            if not names:
+                names = ["HEAD moved from %s (empty commit?)" % cond_sha[:8]]
+            for name in names:
+                if name.startswith("HEAD moved"):
+                    found.append(name)
+                else:
+                    found.append(os.path.relpath(
+                        os.path.normpath(os.path.join(wt, name)), repdir))
     return sorted(found)
 
 
@@ -182,8 +220,9 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
 
     Executor errors raise _RepError after the failed replicate is
     recorded; the repdir is removed unless keep_tmp is set. After the
-    executor exits, files it left under repdir but never reported in
-    files_written also raise _RepError, naming them.
+    executor exits, files it left under repdir outside the harness homes
+    but never reported in files_written — loose, staged, or committed
+    (HEAD-vs-condition-sha) — also raise _RepError, naming them.
     """
     repdir = tempfile.mkdtemp(prefix="replay-ablate-")
     unreported = []
@@ -192,8 +231,16 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
         codex_home = os.path.join(repdir, "codex-home")
         claude_dir = os.path.join(repdir, "claude-home")
         tmpdir = os.path.join(repdir, "tmp")
+        xdg_data = os.path.join(repdir, "xdg-data")
+        xdg_config = os.path.join(repdir, "xdg-config")
+        xdg_cache = os.path.join(repdir, "xdg-cache")
         for path in (home, codex_home, claude_dir, tmpdir):
             os.makedirs(path, exist_ok=True)
+        # Homes the harness points the executor at: benign session/cache
+        # writes land here, so the unreported-file scan exempts them (the
+        # outside-repdir leak audit stays the contract for these paths).
+        exempt_dirs = {home, codex_home, claude_dir, tmpdir,
+                       xdg_data, xdg_config, xdg_cache}
         # Real harness config files (not self-attested markers). Claude:
         # settings.json "hooks" map is the format install-hooks merges
         # into (see install-hooks-global-claude.sh); empty disables
@@ -227,9 +274,9 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
                if k in PASSTHROUGH_ENV}
         env.update({
             "HOME": home,
-            "XDG_DATA_HOME": os.path.join(repdir, "xdg-data"),
-            "XDG_CONFIG_HOME": os.path.join(repdir, "xdg-config"),
-            "XDG_CACHE_HOME": os.path.join(repdir, "xdg-cache"),
+            "XDG_DATA_HOME": xdg_data,
+            "XDG_CONFIG_HOME": xdg_config,
+            "XDG_CACHE_HOME": xdg_cache,
             "TMPDIR": tmpdir,
             "CODEX_HOME": codex_home,
             "CLAUDE_CONFIG_DIR": claude_dir,
@@ -278,7 +325,8 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
         harness_paths = {settings_path, codex_config_path,
                          prompt_copy, traj_path}
         unreported = _unreported_files(repdir, wt, harness_paths,
-                                       traj.get("files_written", []))
+                                       traj.get("files_written", []),
+                                       exempt_dirs, cond["sha"])
         if unreported:
             raise _RepError(
                 "executor left unreported files for %s rep %d: %s" % (

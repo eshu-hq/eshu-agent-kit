@@ -85,12 +85,21 @@ re-running `materialize` after doc edits refreshes the orphan commits.
   project-layer `.codex/` stays untrusted), and a per-replicate transcript
   leak audit separating reads from writes.
 - After the executor exits, the harness scans the replicate dir for files
-  the transcript never reported in `files_written` (worktree changes via
-  `git status`, git-ignored droppings excluded; everywhere else by file
-  set against the harness-known files) and fails the replicate naming
-  them, recording the offenders in the audit's `unreported` list (`[]` on
-  success). Executors must report everything they write under the
-  replicate dir.
+  the transcript never reported in `files_written` and fails the
+  replicate naming them, recording the offenders in the audit's
+  `unreported` list (`[]` on success; a failed `git` query fails the
+  replicate instead of skipping the check). Worktree edits are caught via
+  config-proof `git status --porcelain -uall` (plus a HEAD-vs-condition-sha
+  comparison that catches committed edits; git-ignored droppings excluded)
+  and everywhere else by file set against the harness-known files.
+  Writes inside the harness-provided homes (`HOME`/`CODEX_HOME`/
+  `CLAUDE_CONFIG_DIR`/`TMPDIR`/`XDG_*` under the replicate dir) are
+  exempt from this scan — benign session/cache state lands there — and
+  stay covered by the outside-repdir leak audit instead. Executors must
+  report everything else they write under the replicate dir. (The suite's
+  clone-content assertions inspect the preserved worktrees and so run
+  under `--keep-tmp`; the unreported-file gate itself runs inline on
+  every replicate with or without `--keep-tmp`.)
 - Residuals (not enforced, stated honestly): no repo-documented config key
   disables Codex memories, so none is claimed; Muse/Agy have no
   repo-documented config-file format (the runner passes CLI flags instead),
