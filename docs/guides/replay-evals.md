@@ -34,3 +34,83 @@ Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and
 ## Blindness And Strip-Proof Gate
 
 `blind_traj` strips `skill_count`, `skills`/`mode`/`arm` fields, and arm tokens (`with-skill`, `without-skill`, underscore forms) before pairing. `judge` runs a strip-proof taint scan over the full pair package and refuses tainted input. Arm labels live only in `seal.json`.
+
+## Ablate (N-Condition Orphan-Commit Ablations, Issue #186)
+
+`bash scripts/replay-eval.sh ablate <materialize|run|strip|decide>` runs
+multi-condition (e.g. `A` full / `B` domain-only / `C` minimal root) doc
+ablations over `AGENTS.md`, `docs/`, `rules/`, and `skills/`, with
+cross-family blinded judging. Condition specs live in `evals/` (see
+[evals/ablate-conditions.example.json](../../evals/ablate-conditions.example.json));
+re-running `materialize` after doc edits refreshes the orphan commits.
+
+1. `materialize --repo PATH --spec FILE --out MANIFEST` overlays each
+   condition onto HEAD as a root (orphan) commit and asserts pairwise that
+   only `.md` files differ (naming the offender otherwise).
+2. `run --repo PATH --manifest FILE --executor CMD --prompt-file FILE
+   --exec-family FAMILY --replicates N --out RUNS --audit AUDIT` executes one
+   prompt per condition per replicate, each inside its own ref-scrubbed clone
+   and failing on any read/write outside the clone and replicate homes.
+3. `strip --repo PATH --manifest FILE [--ref NAME] [--context N]
+   [--redact GLOB ...] --out PKG --seal SEAL` emits `-U0` blinded diffs (full
+   SHAs stripped everywhere, abbreviated SHAs stripped in `index`/`commit`
+   identifier lines, condition names scrubbed with per-name counts in the
+   seal, registry/index hunks redacted with `+N/-M` counts, empty blinded
+   diffs refused as identical conditions) as a shuffled blinded package
+   plus a seal mapping blind ids back to directions. `--redact` globs
+   extend the always-on `skills/registry.md` default redaction (deduped);
+   the seal records the effective list.
+4. `decide --pkg PKG --seal SEAL --exec-family FAMILY --judge-family FAMILY
+   --judge-cmd CMD --ref NAME --threshold FLOAT --judge-repeats N
+   [--timeout SECS] --out FILE`
+   refuses same-family judging, scores each blinded diff (each `--judge-cmd`
+   call is bounded by `--timeout` seconds, default 180, honored exactly as
+   given — a judge that overruns it fails the run instead of scoring), and
+   reports per-condition median fwd/rev deltas against the pre-registered
+   threshold with a prune-safe recommendation.
+
+### Isolation model (what is enforced, and the residuals)
+
+- Each replicate clones exactly one condition commit (`git init` + `git fetch
+  <sha>` + detached checkout): no other refs, no remotes, no reflog
+  reachability to siblings or base history. `git log --all`, `git branch`,
+  `git show <other-ref>:<path>`, and `git cat-file` on sibling/base SHAs all
+  fail inside the clone (covered adversarially in `test-replay-ablate.sh`).
+  Residual: the source repo still holds every condition branch by design.
+- Each replicate gets fresh `HOME`/`CODEX_HOME`/`CLAUDE_CONFIG_DIR`/`TMPDIR`
+  homes, an allowlisted env (`PATH` plus locale/`TZ`/`TERM` only — no token,
+  `GIT_*`, or parent-tmpdir inheritance), real harness files (Claude
+  `settings.json` with empty `hooks`, Codex `config.toml` with
+  `approval_policy = "on-request"` and no `trust_level` entries so
+  project-layer `.codex/` stays untrusted), and a per-replicate transcript
+  leak audit separating reads from writes.
+- After the executor exits, the harness scans the replicate dir for files
+  the transcript never reported in `files_written` and fails the
+  replicate naming them, recording the offenders in the audit's
+  `unreported` list (`[]` on success; a failed `git` query fails the
+  replicate instead of skipping the check). Worktree edits are caught via
+  config-proof `git status --porcelain -uall` (plus a HEAD-vs-condition-sha
+  comparison that catches committed edits; git-ignored droppings excluded)
+  and everywhere else by file set against the harness-known files.
+  Writes inside the harness-provided homes (`HOME`/`CODEX_HOME`/
+  `CLAUDE_CONFIG_DIR`/`TMPDIR`/`XDG_*` under the replicate dir) are
+  exempt from this scan — benign session/cache state lands there — and
+  stay covered by the outside-repdir leak audit instead. Executors must
+  report everything else they write under the replicate dir. (The suite's
+  clone-content assertions inspect the preserved worktrees and so run
+  under `--keep-tmp`; the unreported-file gate itself runs inline on
+  every replicate with or without `--keep-tmp`.)
+- Residuals (not enforced, stated honestly): no repo-documented config key
+  disables Codex memories, so none is claimed; Muse/Agy have no
+  repo-documented config-file format (the runner passes CLI flags instead),
+  so no file is written for them; single uppercase letters in prose matching
+  a condition name are over-redacted and counted in the seal's
+  `scrub_counts`; lowercase single-char condition names are left unblinded
+  and listed in the seal's `unscrubbed_names`.
+
+### Verdict
+
+`decide` scores each direction over `--judge-repeats`, takes the median (not
+the mean), and marks a condition `prune-safe` when `median_fwd -
+median_rev >= --threshold`, else `regressed`. The recommendation is the
+highest-ranked prune-safe condition, or null when all regressed.
