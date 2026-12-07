@@ -6,7 +6,9 @@ and asserts pairwise that only .md files differ. run executes one prompt per
 condition per replicate in a ref-scrubbed clone carrying only that
 condition's commit (no other refs, remotes, or reflog reachability to
 siblings or base history) with fresh harness homes and audits files read vs
-written for leaks outside them. Residual: the SOURCE repo still holds all
+written for leaks outside them, plus a post-executor scan that fails
+replicates leaving files the transcript never reported. Residual: the
+SOURCE repo still holds all
 condition branches by design; each clone fetches exactly one commit, so
 objects unreachable from any ref are never copied and sibling commits are
 not enumerable from inside the clone.
@@ -111,6 +113,50 @@ def _audit_paths(wt, repdir, paths):
     return sorted(inside), sorted(outside)
 
 
+def _unreported_files(repdir, wt, harness_paths, files_written):
+    """Files the executor left under repdir that it never reported.
+
+    Falsifiable freshness tripwire: after the executor exits, every file
+    under repdir must be harness-known (the two home config files, the
+    prompt copy, the transcript itself) or listed in files_written. The
+    worktree is compared via git status (git-ignored droppings excluded,
+    clone metadata never listed) so executor edits there count too.
+    Returns repdir-relative paths, sorted. Executors must report
+    everything they write under repdir; anything else fails the
+    replicate and is recorded in the audit as unreported.
+    """
+    reported = set()
+    for raw in files_written:
+        norm = os.path.abspath(str(raw))
+        if _inside(repdir, norm):
+            reported.add(norm)
+    expected = set(harness_paths) | reported
+    found = []
+    for root, dirs, files in os.walk(repdir):
+        if root == wt or root.startswith(wt + os.sep):
+            dirs[:] = []
+            continue
+        if root == repdir and "wt" in dirs:
+            dirs.remove("wt")
+        for leaf in files:
+            full = os.path.join(root, leaf)
+            if full not in expected:
+                found.append(os.path.relpath(full, repdir))
+    status = subprocess.run(["git", "-C", wt, "status", "--porcelain"],
+                            capture_output=True, text=True)
+    if status.returncode == 0:
+        for line in status.stdout.splitlines():
+            entry = line[3:]
+            if " -> " in entry:
+                entry = entry.rsplit(" -> ", 1)[1]
+            entry = entry.strip().strip('"')
+            if entry:
+                full = os.path.normpath(os.path.join(wt, entry))
+                if full not in reported:
+                    found.append(os.path.relpath(full, repdir))
+    return sorted(found)
+
+
 class _RepError(Exception):
     """Per-replicate executor failure, raised so cmd_run can audit first."""
 
@@ -135,9 +181,12 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
     """Run one replicate and append its runs/reps records.
 
     Executor errors raise _RepError after the failed replicate is
-    recorded; the repdir is removed unless keep_tmp is set.
+    recorded; the repdir is removed unless keep_tmp is set. After the
+    executor exits, files it left under repdir but never reported in
+    files_written also raise _RepError, naming them.
     """
     repdir = tempfile.mkdtemp(prefix="replay-ablate-")
+    unreported = []
     try:
         home = os.path.join(repdir, "home")
         codex_home = os.path.join(repdir, "codex-home")
@@ -165,13 +214,6 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
                      "# .codex/ is untrusted by default; no repo-documented\n"
                      "# key disables memories (not claimed).\n"
                      'approval_policy = "on-request"\n')
-        known = {settings_path, codex_config_path}
-        preexisting = []
-        for root, _, files in os.walk(repdir):
-            for leaf in files:
-                full = os.path.join(root, leaf)
-                if full not in known:
-                    preexisting.append(os.path.relpath(full, repdir))
         wt = os.path.join(repdir, "wt")
         _isolated_clone(repo, cond["sha"], wt)
         prompt_copy = os.path.join(repdir, "prompt.txt")
@@ -233,11 +275,19 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
         writes_in, writes_out = _audit_paths(
             wt, repdir, traj.get("files_written", []))
         leaked = bool(reads_out or writes_out)
+        harness_paths = {settings_path, codex_config_path,
+                         prompt_copy, traj_path}
+        unreported = _unreported_files(repdir, wt, harness_paths,
+                                       traj.get("files_written", []))
+        if unreported:
+            raise _RepError(
+                "executor left unreported files for %s rep %d: %s" % (
+                    cond["name"], rep, ", ".join(unreported)))
         reps.append({
             "condition": cond["name"], "replicate": rep,
             "reads": {"inside": reads_in, "outside": reads_out},
             "writes": {"inside": writes_in, "outside": writes_out},
-            "leaked": leaked, "preexisting": sorted(preexisting),
+            "leaked": leaked, "unreported": unreported,
             "harness_config": harness,
         })
         runs.append({"condition": cond["name"], "replicate": rep,
@@ -248,7 +298,7 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
             "condition": cond["name"], "replicate": rep,
             "reads": {"inside": [], "outside": []},
             "writes": {"inside": [], "outside": []},
-            "leaked": False, "preexisting": sorted(preexisting),
+            "leaked": False, "unreported": sorted(unreported),
             "harness_config": harness,
             "error": exc.msg,
         })

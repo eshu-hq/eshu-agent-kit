@@ -95,12 +95,7 @@ for c in conds:
 PYEOF
 
 # 2. RED: a condition touching a non-.md file is refused with the offender.
-python3 - "${work}/spec.json" "${work}/bad-spec.json" <<'PYEOF'
-import json, sys
-spec = json.load(open(sys.argv[1]))
-spec["conditions"][1]["files"]["static/keep.bin"] = "changed-bytes\n"
-json.dump(spec, open(sys.argv[2], "w"), indent=1)
-PYEOF
+python3 -c 'import json,sys; spec=json.load(open(sys.argv[1])); spec["conditions"][1]["files"]["static/keep.bin"]="changed-bytes\n"; json.dump(spec, open(sys.argv[2], "w"), indent=1)' "${work}/spec.json" "${work}/bad-spec.json"
 if bash "${REPLAY}" ablate materialize --repo "${repo}" --spec "${work}/bad-spec.json" \
 	--out "${work}/bad-manifest.json" >/dev/null 2>"${work}/bad.err"; then
 	no "materialize refuses conditions that differ in non-.md files"
@@ -118,15 +113,9 @@ python3 - "${wt}" "${pf}" "${out}" "${cond}" "${rep}" <<'PYEOF'
 import json, os, sys
 wt, pf, out, cond, rep = sys.argv[1:6]
 open(os.path.join(wt, "out.txt"), "w").write("ran " + cond)
-json.dump({
-    "transcript": "pruned under condition " + cond,
-    "files_read": [pf, os.path.join(wt, "AGENTS.md")],
-    "files_written": [os.path.join(wt, "out.txt")],
-    "env": {"HOME": os.environ.get("HOME", ""), "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
-        "CLAUDE_CONFIG_DIR": os.environ.get("CLAUDE_CONFIG_DIR", ""),
-        "TMPDIR": os.environ.get("TMPDIR", ""),
-        "parent_canary": os.environ.get("REPLAY_ABLATE_PARENT_CANARY", "")},
-}, open(out, "w"))
+env = {k: os.environ.get(k, "") for k in ("HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "TMPDIR")}
+env["parent_canary"] = os.environ.get("REPLAY_ABLATE_PARENT_CANARY", "")
+json.dump({"transcript": "pruned under condition " + cond, "files_read": [pf, os.path.join(wt, "AGENTS.md")], "files_written": [os.path.join(wt, "out.txt")], "env": env}, open(out, "w"))
 PYEOF
 EOF
 chmod +x "${work}/exec-clean.sh"
@@ -181,7 +170,7 @@ assert len({r["traj"]["env"]["HOME"] for r in runs}) == 6
 assert audit["leaked_total"] == 0, audit
 for rep in audit["replicates"]:
     assert rep["leaked"] is False and rep["reads"]["outside"] == [] and rep["writes"]["outside"] == []
-    assert rep["preexisting"] == [], rep
+    assert rep["unreported"] == [], rep
     hc = rep["harness_config"]
     assert "memories" not in hc and "hooks" not in hc, ("self-attested marker back", hc)
     claude_settings = json.load(open(hc["claude_settings"]))
@@ -198,6 +187,18 @@ for r in runs:
 assert len({r["traj"]["env"]["TMPDIR"] for r in runs}) == 6, "TMPDIR not per-replicate"
 PYEOF
 unset REPLAY_ABLATE_PARENT_CANARY
+
+# 4b. RED (P3 #193): a write missing from files_written fails the run and the
+# audit names the unreported file.
+cat >"${work}/exec-unreported.sh" <<'EOF'
+#!/usr/bin/env bash
+out=""
+while [ "$#" -gt 0 ]; do case "$1" in --out) out="$2"; shift 2;; *) shift;; esac; done
+echo smuggled >"${TMPDIR}/smuggled.txt"
+python3 -c 'import json,sys; json.dump({"transcript": "t"}, open(sys.argv[1], "w"))' "${out}"
+EOF
+chmod +x "${work}/exec-unreported.sh"
+! bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" --executor "${work}/exec-unreported.sh" --prompt-file "${work}/prompt.txt" --exec-family muse --replicates 1 --out "${work}/runs-unrep.json" --audit "${work}/audit-unrep.json" >/dev/null 2>"${work}/unrep.err" && python3 -c 'import json,sys; rep=json.load(open(sys.argv[1]))["replicates"][0]; err=open(sys.argv[2]).read(); assert "unreported" in rep.get("error","") and "smuggled.txt" in rep["error"] and rep["unreported"]==["tmp/smuggled.txt"] and "unreported" in err,(rep,err)' "${work}/audit-unrep.json" "${work}/unrep.err" && ok "run fails on executor files missing from files_written" || no "run fails on executor files missing from files_written"
 
 # --- Stub executor: leaky variant touches a path outside worktree + homes.
 # The target path arrives via the prompt file: parent env is allowlisted and
@@ -325,14 +326,10 @@ python3 -c '
 import json, os, sys
 item = json.load(sys.stdin)
 text = item.get("text", "")
-if "-ENFORCEABLE-RULE-1" in text:
-    base = 1
-elif "-UNENFORCEABLE-FLUFF" in text:
-    base = 5
-elif "+ENFORCEABLE-RULE-1" in text:
-    base = 4
-else:
-    base = 1
+if "-ENFORCEABLE-RULE-1" in text: base = 1
+elif "-UNENFORCEABLE-FLUFF" in text: base = 5
+elif "+ENFORCEABLE-RULE-1" in text: base = 4
+else: base = 1
 rep = int(os.environ.get("REPLAY_ABLATE_JUDGE_REPEAT", "0"))
 score = (6 - base) if rep == 1 else base
 json.dump({"score": score, "rationale": "stub"}, sys.stdout)
@@ -489,7 +486,8 @@ else
 fi
 
 # 11b. P3 #193: corrupt transcript audits path + parse error (not exit error).
-printf '#!/usr/bin/env bash\nwhile [ $# -gt 0 ];do case "$1" in --out)printf not-json{ >"$2";shift 2;;*)shift;;esac;done\n' >"${work}/exec-corrupt.sh"; chmod +x "${work}/exec-corrupt.sh"
+printf '#!/usr/bin/env bash\nwhile [ $# -gt 0 ];do case "$1" in --out)printf not-json{ >"$2";shift 2;;*)shift;;esac;done\n' >"${work}/exec-corrupt.sh"
+chmod +x "${work}/exec-corrupt.sh"
 ! bash "${REPLAY}" ablate run --repo "${repo}" --manifest "${work}/manifest.json" --executor "${work}/exec-corrupt.sh" --prompt-file "${work}/prompt.txt" --exec-family muse --replicates 1 --out "${work}/runs-corrupt.json" --audit "${work}/audit-corrupt.json" >/dev/null 2>"${work}/corrupt.err" && python3 -c 'import json,sys;rep=json.load(open(sys.argv[1]))["replicates"][0];err=open(sys.argv[2]).read();assert "unreadable" in rep.get("error","") and "traj.json" in rep["error"] and "executor failed" not in rep["error"] and "unreadable" in err,(rep,err)' "${work}/audit-corrupt.json" "${work}/corrupt.err" && ok "corrupt transcript audit names path and parse failure" || no "corrupt transcript audit names path and parse failure"
 
 if [ "${failed}" -gt 0 ]; then

@@ -84,6 +84,13 @@ re-running `materialize` after doc edits refreshes the orphan commits.
   `approval_policy = "on-request"` and no `trust_level` entries so
   project-layer `.codex/` stays untrusted), and a per-replicate transcript
   leak audit separating reads from writes.
+- After the executor exits, the harness scans the replicate dir for files
+  the transcript never reported in `files_written` (worktree changes via
+  `git status`, git-ignored droppings excluded; everywhere else by file
+  set against the harness-known files) and fails the replicate naming
+  them, recording the offenders in the audit's `unreported` list (`[]` on
+  success). Executors must report everything they write under the
+  replicate dir.
 - Residuals (not enforced, stated honestly): no repo-documented config key
   disables Codex memories, so none is claimed; Muse/Agy have no
   repo-documented config-file format (the runner passes CLI flags instead),
