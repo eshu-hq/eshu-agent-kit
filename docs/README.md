@@ -9,6 +9,7 @@ repos, installed by version instead of copy-pasted per repo.
 | --- | --- |
 | [Install and configure](guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
 | [Pin a product repo](guides/pin-a-product-repo.md) | Pin a kit version and upgrade a repo overlay |
+| [Go repo gates](guides/go-repo-gates.md) | Adopt the shared Go lint, depguard, and dead-code baseline |
 | [Replay evals](guides/replay-evals.md) | Measure whether a loaded skill changes agent outcomes |
 | [Trigger evals](guides/trigger-evals.md) | Measure whether a skill description triggers routing |
 | [Reference](reference/README.md) | Components, harness support, generated files, runtime needs |

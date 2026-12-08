@@ -1,0 +1,77 @@
+# Starter golangci-lint configuration for eshu-hq Go repositories.
+#
+# Copy this file to the root of a Go repository as `.golangci.yml` and adapt
+# the module-prefixed package globs to that repo's module path. It mirrors the
+# baseline enforced in eshu core (`go/.golangci.yml` in eshu-hq/eshu): the same
+# eight Layer 1-2 linters, the same explicit opt-in (`default: none`), and the
+# same strict `nolintlint` posture, minus eshu's repo-specific depguard
+# ownership rules and custom filelength plugin.
+#
+# Pinned to golangci-lint v2 (the `version: "2"` document shape). Install a v2
+# binary (for example `go install
+# github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2`) before
+# running `golangci-lint run ./...`.
+#
+# Adopting repos should read [Go repo gates](../../docs/guides/go-repo-gates.md)
+# for the copy-in steps and for how to extend the starter depguard rule.
+version: "2"
+
+linters:
+  # Explicit opt-in: a vendor default must never silently add a linter the
+  # repo has not signed off on.
+  default: none
+  enable:
+    # govet: the standard library static analyzer.
+    - govet
+    # staticcheck: the large correctness and performance battery.
+    - staticcheck
+    # unused: dead code the compiler does not flag on its own.
+    - unused
+    # errcheck: every returned error must be handled.
+    - errcheck
+    # exhaustive: enum-like switches must list every member.
+    - exhaustive
+    # wrapcheck: errors crossing a package boundary must use %w.
+    - wrapcheck
+    # depguard: the ownership table made executable; extend the starter
+    # rule below with this repo's own layer boundaries.
+    - depguard
+    # nolintlint: every //nolint directive must name its linter(s) and
+    # carry a trailing explanation.
+    - nolintlint
+
+  settings:
+    depguard:
+      rules:
+        # Starter boundary: internal packages are shared domain code and must
+        # not import command entrypoints; cmd/ wires internal, never the
+        # reverse. Replace MODULE with this repo's module path and add the
+        # repo's own layer rules beside this one.
+        internal-no-cmd:
+          files:
+            - "**/internal/**"
+          deny:
+            - pkg: MODULE/go/cmd
+              desc: internal packages must not import cmd entrypoints; cmd wires internal, not the reverse
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+      allow-unused: false
+    exhaustive:
+      default-signifies-exhaustive: true
+    wrapcheck:
+      # Entry points sit at the top of the call stack: they report to the
+      # operator instead of wrapping. Replace MODULE with this repo's module
+      # path.
+      ignore-package-globs:
+        - "MODULE/go/cmd/*"
+        - "MODULE/go/**/testdata/*"
+
+  exclusions:
+    rules:
+      # Table-driven tests and fixture builders are legitimately repetitive;
+      # keep the gates focused on production code.
+      - path: "**/*_test.go"
+        linters:
+          - wrapcheck
+          - exhaustive
