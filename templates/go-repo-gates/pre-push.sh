@@ -37,7 +37,7 @@ if [ ! -f "${deadcode_script}" ]; then
 	fail "verify-go-deadcode.sh (missing ${deadcode_script}; copy it with cp templates/go-repo-gates/scripts/verify-go-deadcode.sh ${deadcode_script} and chmod +x ${deadcode_script})"
 fi
 if ! command -v deadcode >/dev/null 2>&1; then
-	fail "verify-go-deadcode.sh (deadcode analyzer not installed; run go install golang.org/x/tools/cmd/deadcode@latest)"
+	fail "verify-go-deadcode.sh (deadcode analyzer not installed; run go install golang.org/x/tools/cmd/deadcode@v0.53.0)"
 fi
 bash "${deadcode_script}" || fail "verify-go-deadcode.sh"
 

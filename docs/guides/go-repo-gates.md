@@ -33,8 +33,8 @@ shape in `eshu-hq/eshu`.
    analyzer, then run the same sequence the pre-push hook runs:
    ```sh
    go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
-   go install golang.org/x/tools/cmd/deadcode@latest
-   gofmt -l . && go vet ./... && golangci-lint run ./...
+   go install golang.org/x/tools/cmd/deadcode@v0.53.0
+   test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./...
    bash scripts/verify-go-deadcode.sh
    ```
    Done when every command exits 0.
