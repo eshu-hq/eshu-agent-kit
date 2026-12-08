@@ -6,7 +6,7 @@
 # Usage:
 #   scripts/file-papercut.sh file --skill <name> [--title <summary>] \
 #     --tried <text> --expected <text> --happened <text> --fix <text> \
-#     [--repo <owner/repo>] [--dry-run] [--dedupe-file <json>] [--no-dedupe]
+#     [--repo <owner/repo>] [--target-layer L1..L7] [--dry-run] [--dedupe-file <json>] [--no-dedupe]
 #   scripts/file-papercut.sh snapshot --out <file> [--repo <owner/repo>] [--limit <N>]
 set -euo pipefail
 export LC_ALL=C
@@ -32,6 +32,14 @@ GENERIC_WORDS = frozenset({
     "wrong", "skill", "papercut",
 })
 SKILL_RE = re.compile(r"^\s*skill\s*:\s*[`'\"]?([A-Za-z0-9_.:-]+)", re.IGNORECASE | re.MULTILINE)
+VALID_LAYERS = ("L1", "L2", "L3", "L4", "L5", "L6", "L7")
+PUSH_DOWN_GUIDANCE = {
+    "L1": "push-down: L1 Codebase shape is structural — give the state one owner and one supported way so the mistake cannot compile, instead of adding prose or evals.",
+    "L2": "push-down: L2 Static analysis is structural — encode the rule in types or a lint/CI gate whose error names the exact replacement, instead of adding prose or evals.",
+    "L3": "push-down: L3 Testing is structural — add a failing-first behavioral, property/fuzz, or mutation test via /correct, instead of adding prose or evals.",
+    "L4": "push-down: L4 Formal methods are structural — model the ordering-critical path and check traces against the model, instead of adding prose or evals.",
+    "L5": "push-down: L5 Runtime invariants/simulation are structural — assert the invariant and exercise it under deterministic failure simulation, instead of adding prose or evals.",
+}
 
 sys.path.insert(0, os.path.join(KIT_DIR, "scripts", "lib"))
 try:
@@ -95,9 +103,19 @@ def format_title(skill, raw_title, happened):
     return f"[papercut] {skill}: {summary}" if summary else f"[papercut] {skill}"
 
 
-def format_body(skill, tried, expected, happened, fix):
+def norm_layer(raw):
+    s = str(raw or "").strip().upper()
+    if not s:
+        return "unclassified"
+    if s in VALID_LAYERS:
+        return s
+    die(2, f"invalid --target-layer {raw!r} (expected one of {' '.join(VALID_LAYERS)})")
+
+
+def format_body(skill, target_layer, tried, expected, happened, fix):
     return (
-        f"skill: {skill}\n\n"
+        f"skill: {skill}\n"
+        f"target_layer: {target_layer}\n\n"
         f"### What the agent tried\n\n{tried.strip()}\n\n"
         f"### What was expected\n\n{expected.strip()}\n\n"
         f"### What happened instead\n\n{happened.strip()}\n\n"
@@ -160,9 +178,18 @@ def cmd_file(ns):
     skill = canon_skill(ns.skill)
     if not skill:
         die(2, f"--skill {ns.skill!r} produced empty canonical name")
+    layer = norm_layer(ns.target_layer)
+    notices = []
+    if layer == "unclassified":
+        notices.append(
+            "classification required: re-run with --target-layer L1..L7 "
+            "(see the correct skill L1-L7 ladder); recorded as target_layer: unclassified"
+        )
+    elif layer in PUSH_DOWN_GUIDANCE:
+        notices.append(PUSH_DOWN_GUIDANCE[layer])
     repo = (ns.repo or "").strip() or detect_repo()
     title = format_title(skill, ns.title, ns.happened)
-    body = format_body(skill, ns.tried, ns.expected, ns.happened, ns.fix)
+    body = format_body(skill, layer, ns.tried, ns.expected, ns.happened, ns.fix)
 
     dup = None
     if ns.dedupe_file and not ns.no_dedupe:
@@ -182,6 +209,8 @@ def cmd_file(ns):
 
     if dup is not None:
         num, existing_title = dup
+        for note in notices:
+            sys.stdout.write(note + "\n")
         if ns.dry_run:
             sys.stdout.write(f"duplicate: #{num} ({existing_title})\n")
             return
@@ -192,12 +221,16 @@ def cmd_file(ns):
         return
 
     if ns.dry_run:
+        for note in notices:
+            sys.stdout.write(note + "\n")
         sys.stdout.write(f"repo: {repo}\ntitle: {title}\nlabels: papercut\n\n{body}")
         return
 
     out = run_gh(["issue", "create", "--repo", repo, "--label", "papercut", "--title", title, "--body", body])
     if out.strip():
         sys.stdout.write(out if out.endswith("\n") else out + "\n")
+    for note in notices:
+        sys.stdout.write(note + "\n")
 
 
 def cmd_snapshot(ns):
@@ -250,6 +283,7 @@ def build_parser():
         ("--dedupe-file", "Offline JSON array of issues for duplicate check."),
     ):
         pf.add_argument(opt, default="", help=hlp)
+    pf.add_argument("--target-layer", default="", help="Enforcement layer L1..L7 (see the correct skill ladder). Omit to record target_layer: unclassified.")
     pf.add_argument("--dry-run", action="store_true", help="Print formatted issue or offline --dedupe-file hit without calling gh.")
     pf.add_argument("--no-dedupe", action="store_true", help="Skip both live and --dedupe-file duplicate lookup.")
     ps = sub.add_parser("snapshot", help="Export papercut issues atomically for /debrief.")
