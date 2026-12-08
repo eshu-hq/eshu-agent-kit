@@ -238,5 +238,54 @@ else
 	no "trigger mode defaults to L7-only drafts (rc=${rc}: ${trig_out})"
 fi
 
+# 10. --skill/--issue selection applies before the L7-only skip count:
+# a 2-item snapshot (L2 skill=debrief + L7 skill=other) run with --skill other
+# must not report the L2 item as skipped; the unfiltered run still counts it.
+cat >"${work}/sel-skill.json" <<'EOF'
+[
+  {
+    "number": 401,
+    "title": "[papercut] debrief: l2 boundary",
+    "state": "OPEN",
+    "body": "skill: debrief\ntarget_layer: L2\n\n## Tried\nRan aggregate.\n\n## Expected\nExact bucket.\n\n## Happened\nOff by one.\n\n## Smallest fix\nFix the bucket boundary in code."
+  },
+  {
+    "number": 402,
+    "title": "[papercut] other: ambiguous wording",
+    "state": "OPEN",
+    "body": "skill: other\ntarget_layer: L7\n\n## Tried\nRead the guide.\n\n## Expected\nOne clear owner.\n\n## Happened\nTwo owners plausible.\n\n## Smallest fix\nClarify the wording."
+  }
+]
+EOF
+
+sel_out="$(bash "${REPLAY}" from-papercut --papercuts "${work}/sel-skill.json" \
+	--skill other --mode ablation --out "${work}/pc-sel.json" 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && python3 - "${work}/pc-sel.json" <<'PYEOF'; then
+import json, sys
+drafts = json.load(open(sys.argv[1]))
+assert len(drafts) == 1, drafts
+assert drafts[0]["source_issue"] == 402, drafts
+PYEOF
+	ok "--skill other drafts only the selected L7 papercut"
+else
+	no "--skill other drafts only the selected L7 papercut (rc=${rc}: ${sel_out})"
+fi
+
+if ! printf '%s' "${sel_out}" | grep -qi 'skipped'; then
+	ok "--skill other does not report the unselected L2 item as skipped"
+else
+	no "--skill other does not report the unselected L2 item as skipped (${sel_out})"
+fi
+
+unsel_out="$(bash "${REPLAY}" from-papercut --papercuts "${work}/sel-skill.json" \
+	--mode ablation --out "${work}/pc-unsel.json" 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && printf '%s' "${unsel_out}" | grep -q 'L2=1'; then
+	ok "unfiltered run still counts the L2 papercut as skipped"
+else
+	no "unfiltered run still counts the L2 papercut as skipped (rc=${rc}: ${unsel_out})"
+fi
+
 printf '\nfile-papercut-layers: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
