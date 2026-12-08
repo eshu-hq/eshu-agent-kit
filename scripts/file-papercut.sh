@@ -39,6 +39,7 @@ PUSH_DOWN_GUIDANCE = {
     "L3": "push-down: L3 Testing is structural — add a failing-first behavioral, property/fuzz, or mutation test via /correct, instead of adding prose or evals.",
     "L4": "push-down: L4 Formal methods are structural — model the ordering-critical path and check traces against the model, instead of adding prose or evals.",
     "L5": "push-down: L5 Runtime invariants/simulation are structural — assert the invariant and exercise it under deterministic failure simulation, instead of adding prose or evals.",
+    "L6": "push-down: L6 Feedback loop is structural — fix the gate, script, or feedback surface in-repo (error text, one-command repro, local/CI parity) via /correct, instead of drafting an eval.",
 }
 
 sys.path.insert(0, os.path.join(KIT_DIR, "scripts", "lib"))

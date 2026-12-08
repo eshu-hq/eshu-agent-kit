@@ -45,11 +45,34 @@ else
 	no "--target-layer L3 is persisted as target_layer: L3 (rc=${rc}: ${layer_out})"
 fi
 
-# 2. L1-L5 selection prints push-down guidance toward structural /correct fixes.
+# 2. L1-L6 selection prints push-down guidance toward structural /correct fixes.
 if printf '%s' "${layer_out}" | grep -qi 'push-down'; then
 	ok "L3 selection prints push-down guidance"
 else
 	no "L3 selection prints push-down guidance (${layer_out})"
+fi
+
+# 2b. L6 selection persists target_layer: L6 and prints push-down guidance:
+# L6 is structural (fix the gate/script/feedback surface in-repo), not an eval draft.
+l6_out="$(bash "${CLI}" file \
+	--skill "debrief" \
+	--title "slow local hint" \
+	--tried "Ran check." --expected "Fast hint." \
+	--happened "Hint took minutes." --fix "Cache the hint." \
+	--repo "eshu-hq/eshu-agent-kit" \
+	--target-layer L6 \
+	--dry-run --no-dedupe 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && printf '%s' "${l6_out}" | grep -q '^target_layer: L6$' &&
+	printf '%s' "${l6_out}" | grep -qi 'push-down'; then
+	ok "L6 selection persists target_layer: L6 with push-down guidance"
+else
+	no "L6 selection persists target_layer: L6 with push-down guidance (rc=${rc}: ${l6_out})"
+fi
+if printf '%s' "${l6_out}" | grep -qi 'in-repo'; then
+	ok "L6 guidance directs the fix in-repo instead of an eval draft"
+else
+	no "L6 guidance directs the fix in-repo instead of an eval draft (${l6_out})"
 fi
 
 # 3. Lowercase layer input normalizes to uppercase.
@@ -114,7 +137,7 @@ else
 	no "L7 records target_layer without push-down guidance (rc=${rc}: ${l7_out})"
 fi
 
-# 7. from-papercut filters L1-L5 (plus L6/unclassified) by default with a
+# 7. from-papercut filters L1-L6 (plus unclassified) by default with a
 # summary, drafting only L7 eval candidates.
 cat >"${work}/layered.json" <<'EOF'
 [
@@ -169,6 +192,20 @@ if printf '%s' "${filt_out}" | grep -qi 'structural'; then
 	ok "from-papercut prints a structural push-down summary"
 else
 	no "from-papercut prints a structural push-down summary (${filt_out})"
+fi
+
+# 7b. The skip summary names L1-L6+unclassified as skipped and L7-only drafts unchanged.
+if printf '%s' "${filt_out}" | grep -q 'L1-L6+unclassified' &&
+	printf '%s' "${filt_out}" | grep -q 'L7-only drafts unchanged'; then
+	ok "from-papercut skip summary names L1-L6+unclassified skipped, L7-only drafts unchanged"
+else
+	no "from-papercut skip summary names L1-L6+unclassified skipped, L7-only drafts unchanged (${filt_out})"
+fi
+if printf '%s' "${filt_out}" | grep -q 'L6=1' &&
+	printf '%s' "${filt_out}" | grep -q 'unclassified=1'; then
+	ok "from-papercut skip summary counts the skipped L6 and unclassified papercuts"
+else
+	no "from-papercut skip summary counts the skipped L6 and unclassified papercuts (${filt_out})"
 fi
 
 # 8. --include-structural drafts every layer including unclassified.

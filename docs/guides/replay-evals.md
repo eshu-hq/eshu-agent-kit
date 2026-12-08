@@ -7,7 +7,7 @@ Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and
 1. **Mine & prepare suites** (keep mined transcripts local, never commit):
    - `mine`: auto-discovers Muse/Claude/Agy roots (`--sessions-root` to override, `--query REGEX`, `--category golden|production|edge`).
    - `mix`: builds a deterministic 5/80/15 suite (`--suite`, `--mined`, `--target-size`, optional `--skill`; warns and tops up on bucket shortfalls).
-   - `from-papercut`: drafts unreviewed `--mode ablation|trigger` items from a papercut snapshot (curate before committing).
+   - `from-papercut`: drafts unreviewed `--mode ablation|trigger` items from a papercut snapshot — L7-only by default (L1–L6 and unclassified papercuts are skipped for structural `/correct` fixes; pass `--include-structural` to draft them too; curate before committing).
    - `calibrate`: reports judge agreement, decisive accuracy, and verbosity bias (`--verdict`, `--runs`, optional `--truth`, `--json-out`).
 
 2. **Replay in isolated workspaces** (`replay --evals ... --skill ... --harness claude|agy|muse --workspace ... --repeats N --out /tmp/pairs.json --seal /tmp/seal.json`):

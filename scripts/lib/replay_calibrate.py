@@ -190,7 +190,7 @@ def cmd_from_papercut(args):
             include_structural = True
         elif key == "--help":
             print("from-papercut: draft candidate eval cases from a papercut snapshot.\n"
-                  "Only L7 (agent judgment) papercuts become eval drafts by default; L1-L5\n"
+                  "Only L7 (agent judgment) papercuts become eval drafts by default; L1-L6\n"
                   "belong in structural /correct fixes and are skipped with a summary.\n"
                   "Options: --papercuts FILE [--issue N] [--skill NAME] [--mode ablation|trigger]\n"
                   "         [--include-structural] --out FILE")
@@ -262,8 +262,8 @@ def cmd_from_papercut(args):
     if skipped:
         order = ("L1", "L2", "L3", "L4", "L5", "L6", "unclassified")
         detail = ", ".join("%s=%d" % (layer, skipped[layer]) for layer in order if layer in skipped)
-        print("from-papercut: skipped %d structural papercut(s) for /correct push-down (%s); "
-              "only L7 drafts become eval candidates without --include-structural"
+        print("from-papercut: skipped %d structural (L1-L6+unclassified) papercut(s) for /correct push-down (%s); "
+              "L7-only drafts unchanged without --include-structural"
               % (sum(skipped.values()), detail))
 
 

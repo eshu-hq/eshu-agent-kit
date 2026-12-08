@@ -22,7 +22,7 @@ Human review is not on this list. Always fix at the highest layer that works, an
 6. **L6 Feedback loop:** make the fast local signal unmissable — an error that names the exact fix, a one-command repro, and local/CI parity so the agent learns in seconds instead of after a review round.
 7. **L7 Agent judgment (last resort, docs or prose):** nothing fails when an agent skips a prose rule. Only add prose for judgment calls that layers L1–L6 cannot encode.
 
-Push-down rule: a papercut triaged to L1–L5 is a structural defect — fix it with `/correct` at that layer instead of expanding prose rules or eval suites. Only L7 papercuts may become eval candidates.
+Push-down rule: a papercut triaged to L1–L6 is a structural defect — fix it with `/correct` at that layer instead of expanding prose rules or eval suites (L6 means fixing the gate, script, or feedback surface in-repo so the fast local signal is unmissable, not drafting an eval). Only L7 papercuts may become eval candidates.
 
 ## Workflow
 
