@@ -4,9 +4,9 @@
 #
 # Starter dead-code gate for eshu-hq Go repositories.
 #
-# Fails when unreachable Go code ships: runs `go vet` on unreachable-function
-# candidates reported by the `deadcode` analyzer, so a violation names the
-# file and line to remove. Install the analyzer once with
+# Fails when unreachable Go code ships: runs the `deadcode` static analyzer
+# over the given packages, so a violation names the file and line to remove.
+# Install the analyzer once with
 # `go install golang.org/x/tools/cmd/deadcode@latest`.
 #
 # Usage: scripts/verify-go-deadcode.sh [PKG...]

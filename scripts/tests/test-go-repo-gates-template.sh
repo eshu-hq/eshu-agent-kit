@@ -7,6 +7,8 @@
 #     golangci-lint v2 schema, and enables the documented linter set
 #   - every template shell script passes bash -n (and shellcheck when installed)
 #   - hermetic RED/GREEN probes fail on broken YAML and pass on the template
+#   - a real golangci-lint binary loads the starter config on a probe module
+#     (skipped when golangci-lint or go is absent, mirroring shellcheck)
 set -uo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -122,6 +124,27 @@ if python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' "${work}/brok
 	no "RED: broken YAML fails the parse probe"
 else
 	ok "RED: broken YAML fails the parse probe"
+fi
+
+# 8. Starter config loads in a real golangci-lint binary when installed.
+if command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
+	probe="$(mktemp -d)"
+	sed 's|MODULE|example.com/probe|g' "${CONFIG}" >"${probe}/.golangci.yml"
+	(
+		cd "${probe}" &&
+			go mod init example.com/probe >/dev/null 2>&1 &&
+			printf 'package main\n\nfunc main() {}\n' >main.go &&
+			golangci-lint run ./... >/dev/null 2>&1
+	)
+	code=$?
+	rm -rf "${probe}"
+	if [ "${code}" = "0" ]; then
+		ok "golangci-lint run loads the starter config on a probe module"
+	else
+		no "golangci-lint run loads the starter config on a probe module (exit ${code})"
+	fi
+else
+	printf 'skip - golangci-lint or go not installed on PATH\n'
 fi
 
 printf '\ngo-repo-gates-template: %s passed, %s failed\n' "${passed}" "${failed}"

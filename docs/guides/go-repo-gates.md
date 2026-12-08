@@ -32,7 +32,7 @@ shape in `eshu-hq/eshu`.
 3. **Run the gates.** Install a golangci-lint v2 binary and the dead-code
    analyzer, then run the same sequence the pre-push hook runs:
    ```sh
-   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
    go install golang.org/x/tools/cmd/deadcode@latest
    gofmt -l . && go vet ./... && golangci-lint run ./...
    bash scripts/verify-go-deadcode.sh
@@ -62,5 +62,6 @@ bash scripts/tests/test-go-repo-gates-template.sh
 ```
 
 The suite checks the starter YAML parses, the enabled set still matches the
-documented eight linters, and every template script passes `bash -n` (plus
-`shellcheck`, when installed).
+documented eight linters, every template script passes `bash -n` (plus
+`shellcheck`, when installed), and a real `golangci-lint run` loads the
+starter config on a probe module (skipped when `golangci-lint` is absent).
