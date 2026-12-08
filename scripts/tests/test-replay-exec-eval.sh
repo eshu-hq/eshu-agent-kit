@@ -178,6 +178,37 @@ else
 	ok "missing patch binary has no traceback"
 fi
 
+# timeout_s must be a positive int (bools rejected): loud _fail with a FIX
+# hint naming timeout_s, no bare traceback.
+m4="${work}/malformed-timeout-tmpl"
+mkdir -p "${m4}/base"
+touch "${m4}/c.patch" "${m4}/v.patch"
+n=0
+for bad in '"foo"' '0' '-1' 'true'; do
+	n=$((n + 1))
+	m4case="${work}/malformed-timeout-${n}"
+	rm -rf "${m4case}"
+	cp -r "${m4}" "${m4case}"
+	cat >"${m4case}/case.json" <<EOF
+{"id": "malformed-timeout", "base": "base", "patches": {"compliant": "c.patch", "violating": "v.patch"}, "verifiers": [{"name": "go-test", "run": ["go", "test", "./..."]}], "timeout_s": ${bad}}
+EOF
+	if bash "${REPLAY}" exec --case "${m4case}" --patch compliant --json-out "${work}/m4-${n}.json" >/dev/null 2>"${work}/m4-${n}.err"; then
+		no "bad timeout_s ${bad} exits nonzero"
+	else
+		ok "bad timeout_s ${bad} exits nonzero"
+	fi
+	if grep -q "FIX:" "${work}/m4-${n}.err" 2>/dev/null && grep -q "timeout_s" "${work}/m4-${n}.err" 2>/dev/null; then
+		ok "bad timeout_s ${bad} prints a FIX hint naming timeout_s"
+	else
+		no "bad timeout_s ${bad} prints a FIX hint naming timeout_s"
+	fi
+	if grep -qi "traceback" "${work}/m4-${n}.err" 2>/dev/null; then
+		no "bad timeout_s ${bad} has no traceback"
+	else
+		ok "bad timeout_s ${bad} has no traceback"
+	fi
+done
+
 # Sweep: --all runs every case GREEN on its compliant patch.
 if bash "${REPLAY}" exec --all --exec-root "${EXEC_ROOT}" --json-out "${work}/all.json" >/dev/null 2>&1; then
 	ok "exec --all exits zero"

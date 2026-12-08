@@ -75,6 +75,14 @@ def _load_case(case_dir):
                      if isinstance(verifier, dict) else "unnamed"),
                   "give verifier #%d a run list like [\"go\", \"test\", \"./...\"] "
                   "in %s" % (i, os.path.join(case_dir, "case.json")))
+    if "timeout_s" in case:
+        timeout_s = case["timeout_s"]
+        if (isinstance(timeout_s, bool) or not isinstance(timeout_s, int)
+                or timeout_s <= 0):
+            _fail("case %s has invalid timeout_s %r"
+                  % (case.get("id", case_dir), timeout_s),
+                  "set timeout_s to a positive integer number of seconds in %s"
+                  % os.path.join(case_dir, "case.json"))
     return case
 
 
@@ -149,7 +157,7 @@ def run_case(case_dir, patch_choice):
                 return {"id": case_id, "patch": patch_choice, "pass": False,
                         "error": "patch failed to apply: %s" % proc.stderr.strip(),
                         "verifiers": []}
-        timeout_s = int(case.get("timeout_s", 180))
+        timeout_s = case.get("timeout_s", 180)
         runs = []
         for verifier in case["verifiers"]:
             runs.append(_run_verifier(

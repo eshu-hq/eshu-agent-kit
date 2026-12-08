@@ -10,7 +10,9 @@
 # `trigger` scores description trigger precision/recall (docs/guides/trigger-evals.md).
 # `ablate` runs N-condition orphan-commit doc ablations with cross-family judging.
 # `exec` runs hermetic execution-graded fixture cases (evals/exec/, issue #196).
-# Nothing in this harness runs in CI by design.
+# Credential-dependent harnesses (mine/replay/judge) run outside CI by design;
+# the exec self-test (scripts/tests/test-replay-exec-eval.sh) runs in CI via
+# scripts/run-tests.sh.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
