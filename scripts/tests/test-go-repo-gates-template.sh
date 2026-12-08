@@ -257,5 +257,36 @@ else
 	no "exclusion path pins _test.go semantics (${excl_out})"
 fi
 
+# 10. Deadcode install strings stay pinned to a single expected version.
+deadcode_expected="v0.53.0"
+deadcode_files=(
+	"${KIT_DIR}/docs/guides/go-repo-gates.md"
+	"${GATES_DIR}/pre-push.sh"
+	"${GATES_DIR}/scripts/verify-go-deadcode.sh"
+)
+deadcode_bad=""
+if rg -q 'deadcode@latest' "${deadcode_files[@]}" 2>/dev/null; then
+	deadcode_bad="deadcode@latest found (must stay pinned to ${deadcode_expected})"
+else
+	deadcode_versions="$(rg -o --no-filename 'deadcode@[A-Za-z0-9._-]+' "${deadcode_files[@]}" 2>/dev/null || true)"
+	if [ -z "${deadcode_versions}" ]; then
+		deadcode_bad="no deadcode@ install string found (want deadcode@${deadcode_expected})"
+	else
+		while IFS= read -r token; do
+			[ -z "${token}" ] && continue
+			ver="${token#deadcode@}"
+			if [ "${ver}" != "${deadcode_expected}" ]; then
+				deadcode_bad="unpinned ${token} (want deadcode@${deadcode_expected})"
+				break
+			fi
+		done <<<"${deadcode_versions}"
+	fi
+fi
+if [ -z "${deadcode_bad}" ]; then
+	ok "deadcode install strings stay pinned to ${deadcode_expected}"
+else
+	no "deadcode install strings stay pinned to ${deadcode_expected} (${deadcode_bad})"
+fi
+
 printf '\ngo-repo-gates-template: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
