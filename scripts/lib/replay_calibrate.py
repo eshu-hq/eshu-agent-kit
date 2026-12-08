@@ -212,11 +212,11 @@ def cmd_from_papercut(args):
         sk = _skill_from_issue(iss)
         if not sk:
             continue
+        if skill_opt and sk != skill_opt:
+            continue
         layer = _target_layer_from_issue(iss)
         if layer != "L7" and not include_structural:
             skipped[layer] = skipped.get(layer, 0) + 1
-            continue
-        if skill_opt and sk != skill_opt:
             continue
         body = str(iss.get("body") or "")
         tried = _extract_section(body, "Tried")
