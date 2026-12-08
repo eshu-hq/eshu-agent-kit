@@ -287,5 +287,47 @@ else
 	no "unfiltered run still counts the L2 papercut as skipped (rc=${rc}: ${unsel_out})"
 fi
 
+# 10b. --issue selection also applies before the L7-only skip count: --issue 401
+# explicitly selects the structural L2 item, so it is still counted as skipped.
+iss401_out="$(bash "${REPLAY}" from-papercut --papercuts "${work}/sel-skill.json" \
+	--issue 401 --mode ablation --out "${work}/pc-iss401.json" 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && python3 - "${work}/pc-iss401.json" <<'PYEOF'; then
+import json, sys
+drafts = json.load(open(sys.argv[1]))
+assert len(drafts) == 0, drafts
+PYEOF
+	ok "--issue 401 drafts nothing for the explicitly selected L2 papercut"
+else
+	no "--issue 401 drafts nothing for the explicitly selected L2 papercut (rc=${rc}: ${iss401_out})"
+fi
+
+if [ "${rc}" -eq 0 ] && printf '%s' "${iss401_out}" | grep -q 'L2=1'; then
+	ok "--issue 401 still counts the explicitly selected L2 item as skipped"
+else
+	no "--issue 401 still counts the explicitly selected L2 item as skipped (rc=${rc}: ${iss401_out})"
+fi
+
+# 10c. --issue 402 selects the L7 item and drafts it without skip noise.
+iss402_out="$(bash "${REPLAY}" from-papercut --papercuts "${work}/sel-skill.json" \
+	--issue 402 --mode ablation --out "${work}/pc-iss402.json" 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && python3 - "${work}/pc-iss402.json" <<'PYEOF'; then
+import json, sys
+drafts = json.load(open(sys.argv[1]))
+assert len(drafts) == 1, drafts
+assert drafts[0]["source_issue"] == 402, drafts
+PYEOF
+	ok "--issue 402 drafts the selected L7 papercut"
+else
+	no "--issue 402 drafts the selected L7 papercut (rc=${rc}: ${iss402_out})"
+fi
+
+if ! printf '%s' "${iss402_out}" | grep -qi 'skipped'; then
+	ok "--issue 402 drafts without skip noise"
+else
+	no "--issue 402 drafts without skip noise (${iss402_out})"
+fi
+
 printf '\nfile-papercut-layers: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
