@@ -120,8 +120,9 @@ def _unreported_files(repdir, wt, harness_paths, files_written, exempt_dirs,
     Falsifiable freshness tripwire: after the executor exits, every file
     under repdir outside the harness-provided home dirs (HOME,
     CODEX_HOME, CLAUDE_CONFIG_DIR, TMPDIR, XDG_* — benign session/cache
-    state lands there and stays covered by the outside-repdir leak audit)
-    must be harness-known (the prompt copy, the transcript itself) or
+    state lands there; the scan exempts these dirs, so an unreported
+    home write is not detected) must be harness-known (the prompt copy,
+    the transcript itself) or
     listed in files_written. The worktree is compared via config-proof
     `git -c status.showUntrackedFiles=all status --porcelain -uall`
     (immune to the operator's status config) plus a HEAD-vs-condition-sha
@@ -130,8 +131,10 @@ def _unreported_files(repdir, wt, harness_paths, files_written, exempt_dirs,
     edits there count too. Returns repdir-relative paths, sorted.
     Executors must report everything they write under repdir outside the
     harness homes; anything else fails the replicate and is recorded in
-    the audit as unreported. A nonzero git query raises _RepError instead
-    of silently skipping the check.
+    the audit as unreported. Homes are fresh per-replicate sandboxes
+    discarded after the run; only reported paths are leak-audited. A
+    nonzero git query raises _RepError instead of silently skipping the
+    check.
     """
     reported = set()
     for raw in files_written:
@@ -237,8 +240,10 @@ def _run_replicate(repo, cond, rep, executor, prompt_file, exec_family,
         for path in (home, codex_home, claude_dir, tmpdir):
             os.makedirs(path, exist_ok=True)
         # Homes the harness points the executor at: benign session/cache
-        # writes land here, so the unreported-file scan exempts them (the
-        # outside-repdir leak audit stays the contract for these paths).
+        # writes land here, so the unreported-file scan exempts them.
+        # Unreported home writes are not detected (accepted: fresh
+        # per-replicate sandboxes discarded after the run); only
+        # reported paths are leak-audited.
         exempt_dirs = {home, codex_home, claude_dir, tmpdir,
                        xdg_data, xdg_config, xdg_cache}
         # Real harness config files (not self-attested markers). Claude:

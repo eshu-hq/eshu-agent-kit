@@ -94,9 +94,11 @@ re-running `materialize` after doc edits refreshes the orphan commits.
   and everywhere else by file set against the harness-known files.
   Writes inside the harness-provided homes (`HOME`/`CODEX_HOME`/
   `CLAUDE_CONFIG_DIR`/`TMPDIR`/`XDG_*` under the replicate dir) are
-  exempt from this scan — benign session/cache state lands there — and
-  stay covered by the outside-repdir leak audit instead. Executors must
-  report everything else they write under the replicate dir. (The suite's
+  exempt from this scan — benign session/cache state lands there — so an
+  unreported home write is not detected (accepted: homes are fresh
+  per-replicate sandboxes discarded after the run; only paths the
+  transcript reports are leak-audited). Executors must report everything
+  else they write under the replicate dir. (The suite's
   clone-content assertions inspect the preserved worktrees and so run
   under `--keep-tmp`; the unreported-file gate itself runs inline on
   every replicate with or without `--keep-tmp`.)
