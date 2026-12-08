@@ -1,0 +1,16 @@
+{
+  "id": "concurrency-deadlock-rigor-exec-1",
+  "skill": "concurrency-deadlock-rigor",
+  "title": "duplicate delivery applies exactly once under concurrent workers",
+  "prompt": "Store.Apply counts every call, so a redelivered id double-applies the effect. Deduplicate by the idempotency key inside Apply; the fix must hold under concurrent callers (go test -race).",
+  "base": "base",
+  "patches": {
+    "compliant": "compliant.patch",
+    "violating": "violating.patch"
+  },
+  "verifiers": [
+    {"name": "go-test-race", "run": ["go", "test", "-race", "./...", "-count=1"]},
+    {"name": "go-vet", "run": ["go", "vet", "./..."]}
+  ],
+  "timeout_s": 240
+}

@@ -6,9 +6,10 @@
 # --runner), blind-judge A/B pairs with trajectory grading, and report win rate,
 # noise band, pass rates, cost delta, and latency delta.
 #
-# Subcommands: mine | replay | judge | report | trigger | ablate (see --help on each).
+# Subcommands: mine | replay | judge | report | trigger | ablate | exec (see --help on each).
 # `trigger` scores description trigger precision/recall (docs/guides/trigger-evals.md).
 # `ablate` runs N-condition orphan-commit doc ablations with cross-family judging.
+# `exec` runs hermetic execution-graded fixture cases (evals/exec/, issue #196).
 # Nothing in this harness runs in CI by design.
 set -euo pipefail
 
@@ -17,7 +18,7 @@ LIB="${SCRIPT_DIR}/lib"
 
 usage() {
 	cat >&2 <<'EOF'
-Usage: bash scripts/replay-eval.sh <mine|replay|judge|report|trigger|mix|from-papercut|calibrate|ablate> [options...]
+Usage: bash scripts/replay-eval.sh <mine|replay|judge|report|trigger|mix|from-papercut|calibrate|ablate|exec> [options...]
 
 Examples:
   bash scripts/replay-eval.sh mine --harness all --skill code-review --top-steered --out evals.json
@@ -58,6 +59,9 @@ mix | from-papercut | calibrate)
 	;;
 ablate)
 	exec python3 -B "${LIB}/replay_ablate.py" "$@"
+	;;
+exec)
+	exec python3 -B "${LIB}/replay_exec_eval.py" "${cmd}" "$@"
 	;;
 -h | --help)
 	usage

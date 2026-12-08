@@ -1,0 +1,12 @@
+--- a/worker.go
++++ b/worker.go
+@@ -21,6 +21,9 @@
+ func (s *Store) Apply(id string) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
++	if s.applied[id] > 0 {
++		return
++	}
+ 	s.applied[id]++
+ 	s.effects++
+ }

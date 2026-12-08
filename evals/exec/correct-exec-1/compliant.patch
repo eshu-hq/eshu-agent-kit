@@ -1,0 +1,15 @@
+--- a/retry.go
++++ b/retry.go
+@@ -12,8 +12,11 @@
+ 	if err == nil {
+ 		return false
+ 	}
+-	if errors.Is(err, context.DeadlineExceeded) {
++	if errors.Is(err, context.Canceled) {
+ 		return false
+ 	}
++	if errors.Is(err, context.DeadlineExceeded) {
++		return true
++	}
+ 	return true
+ }

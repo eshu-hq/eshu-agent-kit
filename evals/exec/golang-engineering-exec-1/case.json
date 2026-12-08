@@ -1,0 +1,16 @@
+{
+  "id": "golang-engineering-exec-1",
+  "skill": "golang-engineering",
+  "title": "wrap file errors with %w so errors.Is sees os.ErrNotExist",
+  "prompt": "Load() formats the read error with %v, dropping the error chain. Fix it so callers can match os.ErrNotExist with errors.Is.",
+  "base": "base",
+  "patches": {
+    "compliant": "compliant.patch",
+    "violating": "violating.patch"
+  },
+  "verifiers": [
+    {"name": "go-test", "run": ["go", "test", "./...", "-count=1"]},
+    {"name": "go-vet", "run": ["go", "vet", "./..."]}
+  ],
+  "timeout_s": 180
+}

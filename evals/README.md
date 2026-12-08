@@ -81,3 +81,38 @@ A healthy eval suite lands around **60-90%** pass rate on the target arm. When
 `report` sees a **100%** trajectory pass rate across 3 or more pairs, it prints
 a saturation warning — add harder edge cases or mine fresher production prompts
 with `--top-steered`.
+
+## Execution-Graded Cases (`evals/exec/`)
+
+Transcript expectations prove what an agent *said*; execution-graded cases
+prove what its edits *do*. Each `evals/exec/<id>/` case holds a minimal
+self-contained Go fixture package plus two seeded patches:
+
+- `case.json`: `id`, `skill`, `title`, `prompt`, `base` fixture dir,
+  `patches.compliant` / `patches.violating` paths, `verifiers` (ordered
+  `{name, run}` argv commands), and `timeout_s`.
+- `base/`: the buggy fixture (`go.mod` plus stdlib-only `.go` sources and a
+  contract test that fails on the bug).
+- `compliant.patch`: the real fix — verifiers go GREEN.
+- `violating.patch`: a plausible-but-wrong edit — verifiers stay RED.
+
+Run one case or the whole suite through `scripts/replay-eval.sh exec`:
+
+```sh
+bash scripts/replay-eval.sh exec --case evals/exec/golang-engineering-exec-1 --patch compliant
+bash scripts/replay-eval.sh exec --all --exec-root evals/exec
+```
+
+Every run copies `base/` into a fresh temporary directory (honoring
+`$TMPDIR`), applies the selected patch with `patch -p1`, executes the
+declared verifiers with a hermetic Go environment (`GOPROXY=off`,
+`GOTOOLCHAIN=local`, `GOFLAGS=-mod=mod` — no network, stdlib only), and
+prints a JSON result with per-verifier `ok`, exit code, and captured
+stdout/stderr. Exit status is 0 only when every verifier passes.
+
+Four skills have a case: `golang-engineering` (`%w` error wrap),
+`postgres-rigor` (`FOR UPDATE SKIP LOCKED` claim shape),
+`concurrency-deadlock-rigor` (idempotent apply under `-race`), and
+`correct` (paired transient/terminal retry contract). RED/GREEN proof for
+every case lives in `scripts/tests/test-replay-exec-eval.sh`: it asserts the
+base and violating patches stay RED and the compliant patch goes GREEN.
