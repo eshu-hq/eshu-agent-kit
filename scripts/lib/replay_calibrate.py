@@ -128,6 +128,19 @@ def _extract_section(body, heading):
     return truncate_text(m.group(1), 320) if m else ""
 
 
+TARGET_LAYER_RE = re.compile(r"^\s*target[_-]?layer\s*:\s*([A-Za-z0-9]+)", re.MULTILINE | re.IGNORECASE)
+
+
+def _target_layer_from_issue(issue):
+    """Return the papercut's triaged enforcement layer (L1..L7) or unclassified."""
+    m = TARGET_LAYER_RE.search(str(issue.get("body") or ""))
+    if m:
+        layer = m.group(1).strip().upper()
+        if layer in ("L1", "L2", "L3", "L4", "L5", "L6", "L7"):
+            return layer
+    return "unclassified"
+
+
 def _skill_from_issue(issue):
     body = str(issue.get("body") or "")
     m = re.search(r"^\s*skill\s*:\s*([A-Za-z0-9._:/-]+)", body, re.MULTILINE | re.IGNORECASE)
@@ -152,12 +165,13 @@ def _keywords(text, limit=3):
 
 def cmd_from_papercut(args):
     try:
-        opts, _ = getopt.getopt(args, "", ["papercuts=", "issue=", "skill=", "mode=", "out=", "help"])
+        opts, _ = getopt.getopt(args, "", ["papercuts=", "issue=", "skill=", "mode=", "out=", "include-structural", "help"])
     except getopt.GetoptError as exc:
         _fail(str(exc), 2)
     pc_path = skill_opt = out = ""
     issue_num = None
     mode = "ablation"
+    include_structural = False
     for key, val in opts:
         if key == "--papercuts":
             pc_path = val
@@ -172,9 +186,14 @@ def cmd_from_papercut(args):
             mode = val.strip().lower()
         elif key == "--out":
             out = val
+        elif key == "--include-structural":
+            include_structural = True
         elif key == "--help":
             print("from-papercut: draft candidate eval cases from a papercut snapshot.\n"
-                  "Options: --papercuts FILE [--issue N] [--skill NAME] [--mode ablation|trigger] --out FILE")
+                  "Only L7 (agent judgment) papercuts become eval drafts by default; L1-L6\n"
+                  "belong in structural /correct fixes and are skipped with a summary.\n"
+                  "Options: --papercuts FILE [--issue N] [--skill NAME] [--mode ablation|trigger]\n"
+                  "         [--include-structural] --out FILE")
             return
     if not pc_path or not out:
         _fail("from-papercut needs --papercuts and --out", 2)
@@ -183,6 +202,7 @@ def cmd_from_papercut(args):
 
     issues = _load_items(pc_path)
     drafts = []
+    skipped = {}
     for iss in issues:
         if not isinstance(iss, dict):
             continue
@@ -191,6 +211,10 @@ def cmd_from_papercut(args):
             continue
         sk = _skill_from_issue(iss)
         if not sk:
+            continue
+        layer = _target_layer_from_issue(iss)
+        if layer != "L7" and not include_structural:
+            skipped[layer] = skipped.get(layer, 0) + 1
             continue
         if skill_opt and sk != skill_opt:
             continue
@@ -235,6 +259,12 @@ def cmd_from_papercut(args):
         json.dump(payload, fh, indent=2)
         fh.write("\n")
     print("from-papercut: %d %s draft(s) -> %s" % (len(drafts), mode, out))
+    if skipped:
+        order = ("L1", "L2", "L3", "L4", "L5", "L6", "unclassified")
+        detail = ", ".join("%s=%d" % (layer, skipped[layer]) for layer in order if layer in skipped)
+        print("from-papercut: skipped %d structural (L1-L6+unclassified) papercut(s) for /correct push-down (%s); "
+              "L7-only drafts unchanged without --include-structural"
+              % (sum(skipped.values()), detail))
 
 
 def _norm_side(val):

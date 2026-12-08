@@ -47,6 +47,7 @@ suites=(
 	scripts/tests/test-install-uninstall.sh
 	scripts/tests/test-versioned-install.sh
 	scripts/tests/test-papercut-cli.sh
+	scripts/tests/test-file-papercut-layers.sh
 	scripts/tests/test-replay-eval.sh
 	scripts/tests/test-replay-codex-opencode.sh
 	scripts/tests/test-replay-ablate.sh

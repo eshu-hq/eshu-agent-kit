@@ -59,7 +59,7 @@ cat >"${work}/papercuts.json" <<'EOF'
   {
     "number": 108,
     "title": "[papercut] issue-driver: docs CI runs skill-lint without ripgrep",
-    "body": "skill: issue-driver\n\n## Tried\nRan docs CI on a runner without rg.\n\n## Expected\nskill-lint.sh should pass with POSIX grep -E.\n\n## Happened\nCommand failed with rg: not found.\n\n## Smallest fix\nReplace rg calls with POSIX grep -E in skill-lint.sh."
+    "body": "skill: issue-driver\ntarget_layer: L7\n\n## Tried\nRan docs CI on a runner without rg.\n\n## Expected\nskill-lint.sh should pass with POSIX grep -E.\n\n## Happened\nCommand failed with rg: not found.\n\n## Smallest fix\nReplace rg calls with POSIX grep -E in skill-lint.sh."
   }
 ]
 EOF

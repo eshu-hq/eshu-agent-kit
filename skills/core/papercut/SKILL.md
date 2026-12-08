@@ -13,7 +13,7 @@ Scope: portable `core` layer across Claude, Codex, Muse, Antigravity, and OpenCo
 ## Workflow
 
 1. Confirm the report belongs in a papercut: one concrete friction event where a skill, hook, script, or doc misled the session, failed silently, or contradicted reality. Done when you can state the canonical skill name plus what was tried, expected, happened, and the smallest fix.
-2. Dry-run the CLI to verify the canonical `skill: <name>` join-key line and the formatted four-section body before touching GitHub. Done when `--dry-run` exits 0 and prints the expected `skill:` line and `papercut` title.
+2. Dry-run the CLI to verify the canonical `skill: <name>` join-key line and the formatted four-section body before touching GitHub. Triage the enforcement layer with `--target-layer L1..L7` (see the `correct` skill ladder): L1–L6 routes the report to a structural `/correct` fix, L7 marks it an eval candidate. Omitting the flag records `target_layer: unclassified`, which `from-papercut` skips — an untriaged papercut starves the eval flywheel, so always triage before filing. Done when `--dry-run` exits 0 and prints the expected `skill:` line and `papercut` title.
 
 ```bash
 bash "$KIT/scripts/file-papercut.sh" file \
@@ -23,6 +23,7 @@ bash "$KIT/scripts/file-papercut.sh" file \
   --expected "<documented or promised behavior>" \
   --happened "<observed failure or mismatch>" \
   --fix "<smallest change that removes the friction>" \
+  --target-layer L7 \
   --dry-run --no-dedupe
 ```
 
@@ -35,7 +36,8 @@ bash "$KIT/scripts/file-papercut.sh" file \
   --tried "<concrete command or step>" \
   --expected "<documented or promised behavior>" \
   --happened "<observed failure or mismatch>" \
-  --fix "<smallest change that removes the friction>"
+  --fix "<smallest change that removes the friction>" \
+  --target-layer L7
 ```
 
 4. When preparing inputs for standalone `/debrief` (`debrief aggregate --papercuts FILE`, passing `DEBRIEF_DATA_DIR`, `--log`, and `--aliases` as needed), export a fresh papercut snapshot atomically so filed-vs-fixed counts can be joined offline. Done when `snapshot` exits 0 and reports the written issue count.
