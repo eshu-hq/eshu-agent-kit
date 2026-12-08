@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 
-CASE_SCHEMA_KEYS = ("id", "base", "verifiers")
+CASE_SCHEMA_KEYS = ("id", "base", "patches", "verifiers")
 PATCH_CHOICES = ("base", "compliant", "violating")
 OUTPUT_CAP = 8000
 
@@ -50,6 +50,31 @@ def _load_case(case_dir):
     if not isinstance(case["verifiers"], list) or not case["verifiers"]:
         _fail("case %s declares no verifiers" % case.get("id", case_dir),
               "declare at least one verifier {name, run} in case.json")
+    if not isinstance(case["patches"], dict):
+        _fail("case %s has a non-object patches map" % case.get("id", case_dir),
+              "declare patches as {compliant: <file>, violating: <file>} in %s"
+              % os.path.join(case_dir, "case.json"))
+    for choice in ("compliant", "violating"):
+        rel = case["patches"].get(choice)
+        if not isinstance(rel, str) or not rel:
+            _fail("case %s patches misses %r" % (case.get("id", case_dir), choice),
+                  "add a %r patch file path to patches in %s"
+                  % (choice, os.path.join(case_dir, "case.json")))
+        full = os.path.join(case_dir, rel)
+        if not os.path.isfile(full):
+            _fail("case %s patches[%r] file missing: %s"
+                  % (case.get("id", case_dir), choice, full),
+                  "add the %s patch file under %s" % (rel, case_dir))
+    for i, verifier in enumerate(case["verifiers"]):
+        run = verifier.get("run") if isinstance(verifier, dict) else None
+        if (not isinstance(run, list) or not run
+                or any(not isinstance(a, str) or not a for a in run)):
+            _fail("case %s verifier #%d (%s) misses a non-empty run argv"
+                  % (case.get("id", case_dir), i,
+                     verifier.get("name", "unnamed")
+                     if isinstance(verifier, dict) else "unnamed"),
+                  "give verifier #%d a run list like [\"go\", \"test\", \"./...\"] "
+                  "in %s" % (i, os.path.join(case_dir, "case.json")))
     return case
 
 
@@ -109,6 +134,10 @@ def run_case(case_dir, patch_choice):
             else:
                 shutil.copy2(src, dst)
         if patch_choice != "base":
+            if shutil.which("patch") is None:
+                _fail("patch binary not found on PATH",
+                      "install the patch utility (e.g. sudo apt-get install patch "
+                      "or brew install patch) and retry")
             patch_file = os.path.join(case_dir, case["patches"][patch_choice])
             if not os.path.isfile(patch_file):
                 return {"id": case_id, "patch": patch_choice, "pass": False,

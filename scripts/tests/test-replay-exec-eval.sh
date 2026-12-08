@@ -113,6 +113,71 @@ else
 	no "unknown case prints a FIX hint"
 fi
 
+# Malformed shapes: loud _fail with a FIX hint, no bare traceback.
+m1="${work}/malformed-no-patches"
+mkdir -p "${m1}/base"
+cat >"${m1}/case.json" <<'EOF'
+{"id": "malformed-no-patches", "base": "base", "verifiers": [{"name": "go-test", "run": ["go", "test", "./..."]}]}
+EOF
+if bash "${REPLAY}" exec --case "${m1}" --patch compliant --json-out "${work}/m1.json" >/dev/null 2>"${work}/m1.err"; then
+	no "missing patches key exits nonzero"
+else
+	ok "missing patches key exits nonzero"
+fi
+if grep -q "FIX:" "${work}/m1.err" 2>/dev/null; then
+	ok "missing patches key prints a FIX hint"
+else
+	no "missing patches key prints a FIX hint"
+fi
+if grep -qi "traceback" "${work}/m1.err" 2>/dev/null; then
+	no "missing patches key has no traceback"
+else
+	ok "missing patches key has no traceback"
+fi
+
+m2="${work}/malformed-no-run"
+mkdir -p "${m2}/base"
+touch "${m2}/c.patch" "${m2}/v.patch"
+cat >"${m2}/case.json" <<'EOF'
+{"id": "malformed-no-run", "base": "base", "patches": {"compliant": "c.patch", "violating": "v.patch"}, "verifiers": [{"name": "go-test"}]}
+EOF
+if bash "${REPLAY}" exec --case "${m2}" --patch compliant --json-out "${work}/m2.json" >/dev/null 2>"${work}/m2.err"; then
+	no "verifier without run exits nonzero"
+else
+	ok "verifier without run exits nonzero"
+fi
+if grep -q "FIX:" "${work}/m2.err" 2>/dev/null; then
+	ok "verifier without run prints a FIX hint"
+else
+	no "verifier without run prints a FIX hint"
+fi
+if grep -qi "traceback" "${work}/m2.err" 2>/dev/null; then
+	no "verifier without run has no traceback"
+else
+	ok "verifier without run has no traceback"
+fi
+
+# Missing patch binary: hide it behind a PATH shim (python3+dirname present, patch absent).
+mkdir -p "${work}/nopatc/bin"
+ln -sf "$(command -v python3)" "${work}/nopatc/bin/python3"
+ln -sf "$(command -v dirname)" "${work}/nopatc/bin/dirname"
+bash_bin="$(command -v bash)"
+if PATH="${work}/nopatc/bin" "${bash_bin}" "${REPLAY}" exec --case "${d0}" --patch compliant --json-out "${work}/m3.json" >/dev/null 2>"${work}/m3.err"; then
+	no "missing patch binary exits nonzero"
+else
+	ok "missing patch binary exits nonzero"
+fi
+if grep -q "FIX:" "${work}/m3.err" 2>/dev/null && grep -qi "install" "${work}/m3.err" 2>/dev/null; then
+	ok "missing patch binary prints a FIX hint naming the install step"
+else
+	no "missing patch binary prints a FIX hint naming the install step"
+fi
+if grep -qi "traceback" "${work}/m3.err" 2>/dev/null; then
+	no "missing patch binary has no traceback"
+else
+	ok "missing patch binary has no traceback"
+fi
+
 # Sweep: --all runs every case GREEN on its compliant patch.
 if bash "${REPLAY}" exec --all --exec-root "${EXEC_ROOT}" --json-out "${work}/all.json" >/dev/null 2>&1; then
 	ok "exec --all exits zero"
