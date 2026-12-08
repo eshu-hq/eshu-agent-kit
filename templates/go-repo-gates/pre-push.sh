@@ -33,10 +33,12 @@ go vet ./... || fail "go vet"
 golangci-lint run ./... || fail "golangci-lint run"
 
 deadcode_script="scripts/verify-go-deadcode.sh"
-if [ -x "${deadcode_script}" ]; then
-	bash "${deadcode_script}" || fail "verify-go-deadcode.sh"
-else
-	printf 'pre-push go gates: SKIP verify-go-deadcode.sh (missing %s)\n' "${deadcode_script}"
+if [ ! -f "${deadcode_script}" ]; then
+	fail "verify-go-deadcode.sh (missing ${deadcode_script}; copy it with cp templates/go-repo-gates/scripts/verify-go-deadcode.sh ${deadcode_script} and chmod +x ${deadcode_script})"
 fi
+if ! command -v deadcode >/dev/null 2>&1; then
+	fail "verify-go-deadcode.sh (deadcode analyzer not installed; run go install golang.org/x/tools/cmd/deadcode@latest)"
+fi
+bash "${deadcode_script}" || fail "verify-go-deadcode.sh"
 
 printf 'pre-push go gates: PASS\n'

@@ -42,7 +42,8 @@ for member in ".golangci.yml" "scripts/verify-go-deadcode.sh" "pre-push.sh" "REA
 done
 
 # 2. Starter config parses as YAML with the golangci-lint v2 schema.
-out="$(python3 - "${CONFIG}" <<'EOF' 2>&1
+out="$(
+	python3 - "${CONFIG}" <<'EOF' 2>&1
 import sys
 import yaml
 path = sys.argv[1]
@@ -143,8 +144,117 @@ if command -v golangci-lint >/dev/null 2>&1 && command -v go >/dev/null 2>&1; th
 	else
 		no "golangci-lint run loads the starter config on a probe module (exit ${code})"
 	fi
+	probe_test="$(mktemp -d)"
+	sed 's|MODULE|example.com/probe|g' "${CONFIG}" >"${probe_test}/.golangci.yml"
+	(
+		cd "${probe_test}" &&
+			go mod init example.com/probe >/dev/null 2>&1 &&
+			printf 'package main\n\nfunc main() {}\n' >main.go &&
+			cat >exhaustive_test.go <<'GOEOF'
+package main
+
+import "testing"
+
+type Direction string
+
+const (
+	North Direction = "north"
+	South Direction = "south"
+)
+
+func describe(d Direction) int {
+	switch d {
+	case North:
+		return 1
+	}
+	return 0
+}
+
+func TestDescribe(t *testing.T) {
+	if describe(North) != 1 {
+		t.Fail()
+	}
+}
+GOEOF
+		golangci-lint run ./... >/dev/null 2>&1
+	)
+	code=$?
+	rm -rf "${probe_test}"
+	if [ "${code}" = "0" ]; then
+		ok "golangci-lint run stays green on an exhaustive violation in _test.go (excluded)"
+	else
+		no "golangci-lint run stays green on an exhaustive violation in _test.go (excluded) (exit ${code})"
+	fi
+	probe_nontest="$(mktemp -d)"
+	sed 's|MODULE|example.com/probe|g' "${CONFIG}" >"${probe_nontest}/.golangci.yml"
+	(
+		cd "${probe_nontest}" &&
+			go mod init example.com/probe >/dev/null 2>&1 &&
+			printf 'package main\n\nfunc main() {}\n' >main.go &&
+			cat >exhaustive_bad.go <<'GOEOF'
+package main
+
+type Direction string
+
+const (
+	North Direction = "north"
+	South Direction = "south"
+)
+
+func describe(d Direction) int {
+	switch d {
+	case North:
+		return 1
+	}
+	return 0
+}
+
+var _ = describe
+GOEOF
+		golangci-lint run ./... >/dev/null 2>&1
+	)
+	code=$?
+	rm -rf "${probe_nontest}"
+	if [ "${code}" != "0" ]; then
+		ok "golangci-lint run flags the same exhaustive violation in a non-test .go file"
+	else
+		no "golangci-lint run flags the same exhaustive violation in a non-test .go file (exit ${code})"
+	fi
 else
 	printf 'skip - golangci-lint or go not installed on PATH\n'
+fi
+
+# 9. Exclusion path pins test-file semantics (hermetic, no binary needed).
+excl_out="$(
+	python3 - "${CONFIG}" <<'EOF' 2>&1
+import re
+import sys
+import yaml
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    cfg = yaml.safe_load(fh)
+rules = cfg.get("linters", {}).get("exclusions", {}).get("rules", [])
+assert isinstance(rules, list) and rules, "exclusions.rules must be a non-empty list"
+paths = [
+    r.get("path")
+    for r in rules
+    if isinstance(r, dict)
+    and "wrapcheck" in (r.get("linters") or [])
+    and "exhaustive" in (r.get("linters") or [])
+]
+assert paths, "exclusions.rules must pin a path for wrapcheck+exhaustive"
+for p in paths:
+    rx = re.compile(p)
+    assert rx.search("a/b/x_test.go"), "exclusion path %r must match a/b/x_test.go" % p
+    assert not rx.search("a/b/x.go"), "exclusion path %r must not match a/b/x.go" % p
+print("exclusion-ok:" + ",".join(paths))
+EOF
+)"
+code=$?
+if [ "${code}" = "0" ]; then
+	ok "exclusion path pins _test.go semantics (${excl_out})"
+else
+	no "exclusion path pins _test.go semantics (${excl_out})"
 fi
 
 printf '\ngo-repo-gates-template: %s passed, %s failed\n' "${passed}" "${failed}"
