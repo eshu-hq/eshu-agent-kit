@@ -1,0 +1,16 @@
+{
+  "id": "correct-exec-1",
+  "skill": "correct",
+  "title": "retry classifier passes a paired transient/terminal contract test",
+  "prompt": "Transient() marks DeadlineExceeded terminal, so timed-out work never retries. Fix the classification so the paired contract test (transient DeadlineExceeded, terminal Canceled) passes; a fix that flips Canceled instead still fails.",
+  "base": "base",
+  "patches": {
+    "compliant": "compliant.patch",
+    "violating": "violating.patch"
+  },
+  "verifiers": [
+    {"name": "go-test", "run": ["go", "test", "./...", "-count=1"]},
+    {"name": "go-vet", "run": ["go", "vet", "./..."]}
+  ],
+  "timeout_s": 180
+}

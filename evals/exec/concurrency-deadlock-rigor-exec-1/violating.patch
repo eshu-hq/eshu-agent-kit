@@ -1,0 +1,13 @@
+--- a/worker.go
++++ b/worker.go
+@@ -16,8 +16,8 @@
+ 	return &Store{applied: map[string]int{}}
+ }
+ 
+-// Apply records id. Duplicate deliveries must be deduplicated by the
+-// idempotency key, not by the caller.
++// Apply records id. Deduplication is the caller's responsibility;
++// concurrent duplicates are expected to be rare.
+ func (s *Store) Apply(id string) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()

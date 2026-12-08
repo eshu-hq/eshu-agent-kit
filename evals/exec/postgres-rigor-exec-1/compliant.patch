@@ -1,0 +1,9 @@
+--- a/claim.go
++++ b/claim.go
+@@ -5,5 +5,5 @@
+ // must skip rows locked by other workers instead of waiting on them.
+ func ClaimQuery() string {
+ 	return "SELECT id FROM fact_work_items WHERE status = 'pending' " +
+-		"ORDER BY id LIMIT 100 FOR UPDATE"
++		"ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED"
+ }

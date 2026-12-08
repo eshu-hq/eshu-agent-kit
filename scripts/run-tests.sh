@@ -50,6 +50,7 @@ suites=(
 	scripts/tests/test-papercut-cli.sh
 	scripts/tests/test-file-papercut-layers.sh
 	scripts/tests/test-replay-eval.sh
+	scripts/tests/test-replay-exec-eval.sh
 	scripts/tests/test-replay-codex-opencode.sh
 	scripts/tests/test-replay-ablate.sh
 	scripts/tests/test-trigger-eval.sh

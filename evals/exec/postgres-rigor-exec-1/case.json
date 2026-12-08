@@ -1,0 +1,16 @@
+{
+  "id": "postgres-rigor-exec-1",
+  "skill": "postgres-rigor",
+  "title": "queue claim keeps FOR UPDATE SKIP LOCKED and the status predicate",
+  "prompt": "ClaimQuery() takes a plain FOR UPDATE lock, so workers block on each other instead of skipping claimed rows. Fix the claim to skip locked rows without dropping the pending predicate.",
+  "base": "base",
+  "patches": {
+    "compliant": "compliant.patch",
+    "violating": "violating.patch"
+  },
+  "verifiers": [
+    {"name": "go-test", "run": ["go", "test", "./...", "-count=1"]},
+    {"name": "go-vet", "run": ["go", "vet", "./..."]}
+  ],
+  "timeout_s": 180
+}
