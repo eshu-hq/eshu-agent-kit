@@ -54,6 +54,10 @@ installs skills, bare --global installs skills and agents. --rules only
 works with --repo. --hooks --global needs exactly one harness
 (muse|claude|opencode|agy). --uninstall stays exclusive and cannot be combined.
 Upgrading global agents preserves existing per-agent model choices.
+Interactive agent installs discover available models per harness (live via
+`opencode models` on OpenCode, `~/.codex/models_cache.json` on Codex, and
+harness aliases/tiers elsewhere), warn when defaults are unavailable, and
+support tier or per-role picking by number, `N#variant`, or `/query` search.
 
 Versioned & diagnostic flags:
   --version TAG        stage and install an immutable version into

@@ -131,25 +131,7 @@ opencode_config_value() { # $1 config path, $2 mode, [$3 role]
 	fi
 }
 
-# Global opencode agents: ask a model per role, then sync the config section.
+# Global opencode agents: discover available models, prompt, and sync config.
 install_opencode_agents() {
-	local config="$HOME/.config/opencode/opencode.jsonc"
-	local current_main="" main f role model cfg
-	current_main="$(opencode_config_value "$config" model)"
-	main="$(ask_model "the main model" "${current_main:-}")"
-	local -a pairs=()
-	local file
-	for file in "$KIT_DIR"/.opencode/agent/*.md; do
-		[ -f "$file" ] || continue
-		f="$(basename "$file" .md)"
-		model="$(agent_model_default opencode "$f")"
-		cfg="$(opencode_config_value "$config" get "$f")"
-		[ -n "$cfg" ] && model="$cfg"
-		model="$(ask_model "$f" "$model")"
-		write_agent_file "$file" "$HOME/.config/opencode/agents" "$model"
-		pairs+=("$f" "$model")
-	done
-	merge_opencode_config "$main" "${pairs[@]}"
-	prune_dir "$HOME/.config/opencode/agents" "$KIT_DIR/.opencode/agent/*.md"
-	echo "installed kit agents for opencode (model choices recorded in $config)"
+	configure_harness_models opencode
 }

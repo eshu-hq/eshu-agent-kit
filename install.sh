@@ -189,41 +189,6 @@ agents_dir_for() {
 	esac
 }
 
-# Kit default model for one role, read from that harness's own mirror file.
-agent_model_default() {
-	local harness="$1" role="$2" f
-	for f in $(agents_src_for "$harness"); do
-		case "$f" in
-		*/"$role".md | */"$role".toml)
-			sed -n 's/^model[ ]*[:=][ ]*"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | head -1
-			return 0
-			;;
-		esac
-	done
-	printf 'inherit\n'
-}
-
-# Existing per-role model choice from an already-installed regular agent file,
-# so upgrades preserve custom models while ignoring legacy symlinks or 0-byte files.
-agent_installed_model() {
-	local harness="$1" role="$2" dir f
-	dir="$(agents_dir_for "$harness")"
-	for f in "$dir/$role.md" "$dir/$role.toml"; do
-		if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then
-			sed -n 's/^model[ ]*[:=][ ]*"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | head -1
-			return 0
-		fi
-	done
-}
-
-# One prompt line; EOF or empty input keeps the default, so it is scriptable.
-ask_model() {
-	local label="$1" def="$2" ans=""
-	printf '%s [%s]: ' "$label" "$def" >&2
-	read -r ans || true
-	printf '%s\n' "${ans:-$def}"
-}
-
 # Rewrite the model line of one agent file into the global directory.
 write_agent_file() {
 	local src="$1" dest="$2" model="$3" base out tmp
@@ -266,19 +231,9 @@ write_agent_file() {
 }
 
 install_agents_for() {
-	local harness="$1" f role model
+	local harness="$1"
 	[ "$harness" = muse ] && [ -d "$HOME/.agents/agents" ] && printf 'note: muse agents now install to %s; model choices under ~/.agents/agents are no longer read\n' "$(agents_dir_for muse)" >&2
-	for f in $(agents_src_for "$harness"); do
-		[ -f "$f" ] || continue
-		role="$(basename "$f")"
-		role="${role%.*}"
-		model="$(agent_installed_model "$harness" "$role")"
-		[ -n "$model" ] || model="$(agent_model_default "$harness" "$role")"
-		model="$(ask_model "$role" "$model")"
-		write_agent_file "$f" "$(agents_dir_for "$harness")" "$model"
-	done
-	prune_dir "$(agents_dir_for "$harness")" "$(agents_src_for "$harness")"
-	echo "installed kit agents for $harness"
+	configure_harness_models "$harness"
 }
 
 install_agents_global() {
@@ -371,6 +326,8 @@ source "$KIT_DIR/scripts/lib/install-hooks-agy.sh"
 source "$KIT_DIR/scripts/lib/install-uninstall.sh"
 # shellcheck source=scripts/lib/install-select.sh
 source "$KIT_DIR/scripts/lib/install-select.sh"
+# shellcheck source=scripts/lib/install-models.sh
+source "$KIT_DIR/scripts/lib/install-models.sh"
 # shellcheck source=scripts/lib/install-opencode.sh
 source "$KIT_DIR/scripts/lib/install-opencode.sh"
 # shellcheck source=scripts/lib/install-version.sh
