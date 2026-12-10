@@ -45,6 +45,7 @@ suites=(
 	scripts/tests/test-repo-alias-install.sh
 	scripts/tests/test-install-prune.sh
 	scripts/tests/test-install-ux.sh
+	scripts/tests/test-install-models.sh
 	scripts/tests/test-install-uninstall.sh
 	scripts/tests/test-versioned-install.sh
 	scripts/tests/test-papercut-cli.sh
