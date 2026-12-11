@@ -144,10 +144,7 @@ with tempfile.TemporaryDirectory() as td:
     )
 
 # Build output must not be tracked: bytecode caches are recreated by every test run.
-tracked_bytecode = [
-    f for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.splitlines()
-    if f.endswith(".pyc") or "/__pycache__/" in f
-]
+tracked_bytecode = [f for f in tracked_all if f.endswith(".pyc") or "/__pycache__/" in f]
 report(
     tracked_bytecode == [],
     "no Python bytecode cache is tracked",
