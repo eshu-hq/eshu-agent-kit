@@ -5,3 +5,7 @@
 # checkout as cwd (see hooks/README.md: consumers ignore active-goal*
 # wherever they keep goal files; the kit ignores its own copies here).
 .claude/active-goal*
+
+# Python bytecode caches are recreated by every test run.
+__pycache__/
+*.pyc

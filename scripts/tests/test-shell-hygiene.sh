@@ -143,6 +143,17 @@ with tempfile.TemporaryDirectory() as td:
         f"RED/GREEN: AI attribution self-check failed (red={red_hits}, green={green_hits})",
     )
 
+# Build output must not be tracked: bytecode caches are recreated by every test run.
+tracked_bytecode = [
+    f for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.splitlines()
+    if f.endswith(".pyc") or "/__pycache__/" in f
+]
+report(
+    tracked_bytecode == [],
+    "no Python bytecode cache is tracked",
+    "tracked bytecode:\n" + "\n".join(tracked_bytecode),
+)
+
 print(f"\nshell-hygiene: {passed} passed, {failed} failed, {skipped} skipped")
 sys.exit(0 if failed == 0 else 1)
 EOF
