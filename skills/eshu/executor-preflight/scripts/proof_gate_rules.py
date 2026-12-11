@@ -96,7 +96,8 @@ CHECK_REMEDIATION = {
     ),
     "proof-rows": (
         "Account for every triggered proof requirement in ## Proof with executed command/result, "
-        "numeric before/after metrics, or an explicit not_applicable reason."
+        "numeric before/after metrics, an explicit not_applicable reason, or an honest "
+        "`<req>: not_run (<what stopped it and where it runs instead>)`."
     ),
 }
 
@@ -363,20 +364,20 @@ def _evidence_satisfied(req_id, proof_text):
             return True, ""
         if re.search(r"(?i)\brace\b[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*\brace\b", proof_text):
             return True, ""
-        return False, "cite `-race` test run or explicit `race: not_applicable (<reason>)` in ## Proof"
+        return False, "cite `-race` test run, explicit `race: not_applicable (<reason>)`, or `race: not_run (<reason>)` in ## Proof"
     if req_id == "scaled-perf":
         nums = RE_PERF_NUM.findall(proof_text)
         if len(nums) >= 2 or (len(nums) >= 1 and RE_PERF_COMPARE.search(proof_text)):
             return True, ""
         if re.search(r"(?i)(?:scaled-perf|perf|scale)[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*(?:scaled-perf|perf|scale)", proof_text):
             return True, ""
-        return False, "cite numeric before/after measurements with units (or `scaled-perf: not_applicable (<reason>)`) in ## Proof"
+        return False, "cite numeric before/after measurements with units (or `scaled-perf: not_applicable (<reason>)` / `scaled-perf: not_run (<reason>)`) in ## Proof"
     pat = REQ_EVIDENCE_RES.get(req_id)
     if pat and pat.search(proof_text):
         return True, ""
     if re.search(rf"(?i)\b{re.escape(req_id)}\b", proof_text) and RE_NOT_APPLICABLE.search(proof_text):
         return True, ""
-    return False, f"account for `{req_id}` with proof evidence or `not_applicable` reason in ## Proof"
+    return False, f"account for `{req_id}` with proof evidence, a `not_applicable` reason, or `{req_id}: not_run (<reason>)` in ## Proof"
 
 
 def check_proof_rows(req_ids, req_triggers, proof_text):
