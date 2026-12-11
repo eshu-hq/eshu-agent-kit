@@ -388,6 +388,69 @@ Refs #180.
 EOF
 expect_allow "gh pr create GREEN: valid PR body with proof rows and HEAD SHA" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-good.md"
 expect_allow "gh pr edit GREEN: body-editing with valid body" "${R_PR}" "gh pr edit 42 --body-file ${WORK}/pr-good.md"
+cat >"${WORK}/pr-not-run.md" <<EOF
+Refs #180.
+
+**Updates reducer step logic for deterministic batching.**
+
+| At a glance | |
+|---|---|
+| Scope | Reducer step logic and unit test |
+| Proof | Verified at \`${HEAD_SHA}\` |
+
+## Proof
+
+- focused-tests: \`go test ./go/internal/reducer/...\` PASS at \`${HEAD_SHA}\`
+- race: not_run (needs the full race lane; CI go-race runs it)
+- scaled-perf: not_run (no QA corpus until this is deployed; owed after deploy)
+- contention: not_run (needs a live Postgres, not available locally)
+- producer-consumer: not_run (replay needs the deployed pipeline)
+- flow-diagram: topology unchanged (work stays inside reducer stage)
+
+**NOT_CHECKED:** live cluster run.
+EOF
+expect_allow "gh pr create GREEN: honest not_run rows with a reason are accepted" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-not-run.md"
+
+cat >"${WORK}/pr-not-run-bare.md" <<EOF
+Refs #180.
+
+**Updates reducer step logic for deterministic batching.**
+
+| At a glance | |
+|---|---|
+| Scope | Reducer step logic and unit test |
+
+## Proof
+
+- focused-tests: \`go test ./go/internal/reducer/...\` PASS at \`${HEAD_SHA}\`
+- race: not_run
+- scaled-perf: not_run
+- contention: not_run
+- producer-consumer: not_run
+- flow-diagram: topology unchanged
+
+**NOT_CHECKED:** live cluster run.
+EOF
+expect_block "gh pr create RED: not_run without a reason is not accepted" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-not-run-bare.md" "needs a reason"
+
+cat >"${WORK}/pr-not-run-one.md" <<EOF
+Refs #180.
+
+**Updates reducer step logic for deterministic batching.**
+
+| At a glance | |
+|---|---|
+| Scope | Reducer step logic and unit test |
+
+## Proof
+
+- focused-tests: \`go test ./go/internal/reducer/...\` PASS at \`${HEAD_SHA}\`
+- race: not_run (needs the full race lane; CI go-race runs it)
+
+**NOT_CHECKED:** live cluster run.
+EOF
+expect_block "gh pr create RED: a not_run row for race does not cover scaled-perf" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-not-run-one.md" "scaled-perf"
+
 expect_allow "gh pr edit GREEN: non-body edit (--add-label) ignored" "${R_PR}" "gh pr edit 42 --add-label bug"
 expect_allow "gh pr create GREEN: cross-repo unrelated org fails open" "${R_PR}" "gh pr create --repo other-org/other --title 't' --body-file ${WORK}/pr-bad-shape.md"
 

@@ -44,6 +44,10 @@ RE_PERF_NUM = re.compile(
 )
 RE_PERF_COMPARE = re.compile(r"(?i)\b(?:benchstat|before|after|baseline|delta|budget)\b|->|→")
 RE_NOT_APPLICABLE = re.compile(r"(?i)\bnot[_ ]applicable\b|\bN/A\b")
+# An honest "this proof was not run" row. Proof that cannot exist before the
+# change is deployed (live data, a browser run, scaled load) is stated, never
+# invented. reviewd lists such rows as "not shown" and does not fail on them.
+RE_NOT_RUN = re.compile(r"(?i)\bnot[_ ]run\b|\bowed after deploy\b")
 
 PROOF_REREAD = {
     "focused-tests": [
@@ -319,9 +323,37 @@ def extract_proof_section(body_text):
     return "\n".join(line for line in lines if re.match(r"^\s*\|\s*Proof\s*\|", line, re.IGNORECASE))
 
 
+def not_run_row(req_id, proof_text):
+    """Return (found, has_reason) for a `<req_id>: not_run (<reason>)` line.
+
+    A reason is at least three words once the id and the marker are removed, so
+    `race: not_run` is found but has no reason.
+    """
+    id_re = re.compile(rf"(?i)\b{re.escape(req_id)}\b")
+    found = False
+    for line in proof_text.splitlines():
+        if not id_re.search(line) or not RE_NOT_RUN.search(line):
+            continue
+        found = True
+        rest = RE_NOT_RUN.sub(" ", id_re.sub(" ", line))
+        if len(re.findall(r"[A-Za-z]{3,}", rest)) >= 3:
+            return True, True
+    return found, False
+
+
 def requirement_satisfied(req_id, proof_text):
     if not proof_text.strip():
         return False, "missing ## Proof section"
+    found, has_reason = not_run_row(req_id, proof_text)
+    if has_reason:
+        return True, ""
+    ok, why = _evidence_satisfied(req_id, proof_text)
+    if not ok and found:
+        return False, f"`{req_id}` is marked not_run but needs a reason: say what stopped it and where it runs instead (CI lane, or owed after deploy)"
+    return ok, why
+
+
+def _evidence_satisfied(req_id, proof_text):
     if req_id == "focused-tests":
         if RE_TEST_CMD.search(proof_text) or RE_FOCUSED_EVIDENCE.search(proof_text):
             return True, ""
