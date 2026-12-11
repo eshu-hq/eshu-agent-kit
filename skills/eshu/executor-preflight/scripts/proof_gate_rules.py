@@ -325,31 +325,35 @@ def extract_proof_section(body_text):
 
 
 def not_run_row(req_id, proof_text):
-    """Return (found, has_reason) for a `<req_id>: not_run (<reason>)` line.
+    """Return (has_reason, bare_lines) for `<req_id>: not_run (<reason>)` lines.
 
     A reason is at least three words once the id and the marker are removed, so
-    `race: not_run` is found but has no reason.
+    `race: not_run` is a bare line. The bare lines are returned so the caller can
+    take them out of the text it searches for evidence: a row that only names
+    the requirement must not count as evidence for it.
     """
     id_re = re.compile(rf"(?i)\b{re.escape(req_id)}\b")
-    found = False
+    bare = []
     for line in proof_text.splitlines():
         if not id_re.search(line) or not RE_NOT_RUN.search(line):
             continue
-        found = True
         rest = RE_NOT_RUN.sub(" ", id_re.sub(" ", line))
         if len(re.findall(r"[A-Za-z]{3,}", rest)) >= 3:
-            return True, True
-    return found, False
+            return True, []
+        bare.append(line)
+    return False, bare
 
 
 def requirement_satisfied(req_id, proof_text):
     if not proof_text.strip():
         return False, "missing ## Proof section"
-    found, has_reason = not_run_row(req_id, proof_text)
+    has_reason, bare = not_run_row(req_id, proof_text)
     if has_reason:
         return True, ""
+    if bare:
+        proof_text = "\n".join(ln for ln in proof_text.splitlines() if ln not in bare)
     ok, why = _evidence_satisfied(req_id, proof_text)
-    if not ok and found:
+    if not ok and bare:
         return False, f"`{req_id}` is marked not_run but needs a reason: say what stopped it and where it runs instead (CI lane, or owed after deploy)"
     return ok, why
 

@@ -74,3 +74,21 @@ expect_block "gh pr create RED: a not_run row for race does not cover scaled-per
 expect_block "gh pr create RED: race hint offers not_run" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-missing-race-perf.md" "race: not_run ("
 expect_block "gh pr create RED: scaled-perf hint offers not_run" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-missing-race-perf.md" "scaled-perf: not_run ("
 expect_block "gh pr create RED: generic remediation offers not_run" "${R_PR}" "gh pr create --title 't' --body-file ${WORK}/pr-ui-missing.md" "not_run ("
+
+# A bare not_run row must block for EVERY requirement, not only the ones with a
+# stricter evidence check: the requirement's own name in the row must not count
+# as evidence.
+bare_accepted="$(
+	PYTHONDONTWRITEBYTECODE=1 python3 -I - "${KIT}/skills/eshu/executor-preflight/scripts" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import proof_gate_rules as r
+bad = [i for i in sorted(r.PROOF_REREAD) if r.requirement_satisfied(i, f"- {i}: not_run\n")[0]]
+print(" ".join(bad))
+PYEOF
+)"
+if [ -z "${bare_accepted}" ]; then
+	ok "bare not_run row is rejected for every requirement"
+else
+	no "bare not_run row accepted for: ${bare_accepted}"
+fi
