@@ -458,6 +458,8 @@ fi
 
 # shellcheck source=hooks/tests/proof-gate-extra-cases.sh
 . "${KIT}/hooks/tests/proof-gate-extra-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-not-run-cases.sh
+. "${KIT}/hooks/tests/proof-gate-not-run-cases.sh"
 
 printf '\ntest-proof-gate: %d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

@@ -44,6 +44,10 @@ RE_PERF_NUM = re.compile(
 )
 RE_PERF_COMPARE = re.compile(r"(?i)\b(?:benchstat|before|after|baseline|delta|budget)\b|->|→")
 RE_NOT_APPLICABLE = re.compile(r"(?i)\bnot[_ ]applicable\b|\bN/A\b")
+# An honest "this proof was not run" row. Proof that cannot exist before the
+# change is deployed (live data, a browser run, scaled load) is stated, never
+# invented. reviewd lists such rows as "not shown" and does not fail on them.
+RE_NOT_RUN = re.compile(r"(?i)\bnot[_ ]run\b|\bowed after deploy\b")
 
 PROOF_REREAD = {
     "focused-tests": [
@@ -92,7 +96,8 @@ CHECK_REMEDIATION = {
     ),
     "proof-rows": (
         "Account for every triggered proof requirement in ## Proof with executed command/result, "
-        "numeric before/after metrics, or an explicit not_applicable reason."
+        "numeric before/after metrics, an explicit not_applicable reason, or an honest "
+        "`<req>: not_run (<what stopped it and where it runs instead>)`."
     ),
 }
 
@@ -319,9 +324,41 @@ def extract_proof_section(body_text):
     return "\n".join(line for line in lines if re.match(r"^\s*\|\s*Proof\s*\|", line, re.IGNORECASE))
 
 
+def not_run_row(req_id, proof_text):
+    """Return (has_reason, bare_lines) for `<req_id>: not_run (<reason>)` lines.
+
+    A reason is at least three words once the id and the marker are removed, so
+    `race: not_run` is a bare line. The bare lines are returned so the caller can
+    take them out of the text it searches for evidence: a row that only names
+    the requirement must not count as evidence for it.
+    """
+    id_re = re.compile(rf"(?i)\b{re.escape(req_id)}\b")
+    bare = []
+    for line in proof_text.splitlines():
+        if not id_re.search(line) or not RE_NOT_RUN.search(line):
+            continue
+        rest = RE_NOT_RUN.sub(" ", id_re.sub(" ", line))
+        if len(re.findall(r"[A-Za-z]{3,}", rest)) >= 3:
+            return True, []
+        bare.append(line)
+    return False, bare
+
+
 def requirement_satisfied(req_id, proof_text):
     if not proof_text.strip():
         return False, "missing ## Proof section"
+    has_reason, bare = not_run_row(req_id, proof_text)
+    if has_reason:
+        return True, ""
+    if bare:
+        proof_text = "\n".join(ln for ln in proof_text.splitlines() if ln not in bare)
+    ok, why = _evidence_satisfied(req_id, proof_text)
+    if not ok and bare:
+        return False, f"`{req_id}` is marked not_run but needs a reason: say what stopped it and where it runs instead (CI lane, or owed after deploy)"
+    return ok, why
+
+
+def _evidence_satisfied(req_id, proof_text):
     if req_id == "focused-tests":
         if RE_TEST_CMD.search(proof_text) or RE_FOCUSED_EVIDENCE.search(proof_text):
             return True, ""
@@ -331,20 +368,20 @@ def requirement_satisfied(req_id, proof_text):
             return True, ""
         if re.search(r"(?i)\brace\b[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*\brace\b", proof_text):
             return True, ""
-        return False, "cite `-race` test run or explicit `race: not_applicable (<reason>)` in ## Proof"
+        return False, "cite `-race` test run, explicit `race: not_applicable (<reason>)`, or `race: not_run (<reason>)` in ## Proof"
     if req_id == "scaled-perf":
         nums = RE_PERF_NUM.findall(proof_text)
         if len(nums) >= 2 or (len(nums) >= 1 and RE_PERF_COMPARE.search(proof_text)):
             return True, ""
         if re.search(r"(?i)(?:scaled-perf|perf|scale)[^\n]*(?:not[_ ]applicable|n/a)|(?:not[_ ]applicable|n/a)[^\n]*(?:scaled-perf|perf|scale)", proof_text):
             return True, ""
-        return False, "cite numeric before/after measurements with units (or `scaled-perf: not_applicable (<reason>)`) in ## Proof"
+        return False, "cite numeric before/after measurements with units (or `scaled-perf: not_applicable (<reason>)` / `scaled-perf: not_run (<reason>)`) in ## Proof"
     pat = REQ_EVIDENCE_RES.get(req_id)
     if pat and pat.search(proof_text):
         return True, ""
     if re.search(rf"(?i)\b{re.escape(req_id)}\b", proof_text) and RE_NOT_APPLICABLE.search(proof_text):
         return True, ""
-    return False, f"account for `{req_id}` with proof evidence or `not_applicable` reason in ## Proof"
+    return False, f"account for `{req_id}` with proof evidence, a `not_applicable` reason, or `{req_id}: not_run (<reason>)` in ## Proof"
 
 
 def check_proof_rows(req_ids, req_triggers, proof_text):
