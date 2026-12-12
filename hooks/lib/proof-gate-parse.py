@@ -5,8 +5,16 @@
 
 Runs in a single Python process to stay well under 1s: parses the shell command
 (reusing `gh-issue-parse.py`'s shell tokenizer), checks Eshu-family scope
-without executing target-repo code, invokes `proof_gate.evaluate()` in-process,
-and runs `check-shape.sh --pr` on PR bodies. Exit 0 on allow, 2 on block.
+without executing target-repo code, invokes `proof_gate.evaluate()` in-process
+(which delegates by extracting regular non-symlink `scripts/dev/prepush-proof-gate.py`
+and `scripts/lib/prepush_proof_gate*.{py,mjs}` blobs from the trusted remote default
+branch — `refs/remotes/origin/HEAD` -> `origin/main` or `origin/master`, never
+`--base <parent>` and never the working tree — into an isolated temp directory and
+running `python3 -I -B`, only when `KIT_GLOBAL_HOOK` is unset/empty, the target
+matches the trusted session root or a verified linked worktree of it with a
+`github.com/eshu-hq/*` origin, and no `node_modules/` path is tracked in `HEAD` or
+the index; otherwise runs built-in checks only), and runs `check-shape.sh --pr` on
+PR bodies. Exit 0 on allow, 2 on block.
 """
 import importlib.util
 import json
@@ -292,7 +300,7 @@ def collect_matches(mod, cmd, initial_dir="", inherited_env=None, depth=0):
 
 
 def _with_seg_env(seg_env, fn):
-    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF",)
+    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF", "KIT_PROOF_GATE_SKIP")
     saved = {k: os.environ.get(k) for k in keys}
     try:
         for k in keys:
@@ -352,6 +360,7 @@ def main():
     checker = os.path.join(kit_root, "skills", "eshu", "publish", "scripts", "check-shape.sh")
     blocks = []
 
+    trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or cwd
     with tempfile.TemporaryDirectory() as tmp_dir:
         for idx, m in enumerate(matches):
             env = m.get("env") or {}
@@ -363,7 +372,10 @@ def main():
 
             if m["kind"] == "git-push":
                 if os.path.isdir(target_dir):
-                    rc, _, err = _with_seg_env(env, lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "push", ""))
+                    rc, _, err = _with_seg_env(
+                        env,
+                        lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "push", "", trusted_root=trusted_root),
+                    )
                     if rc == 1 and err:
                         blocks.append(err)
                 continue
@@ -378,7 +390,9 @@ def main():
                 if os.path.isfile(cand):
                     body_file = cand
 
-            if body_file and not m.get("skip_body_shape") and os.path.isfile(checker):
+            skip_raw = env.get("KIT_PROOF_GATE_SKIP", os.environ.get("KIT_PROOF_GATE_SKIP", ""))
+            skip_shape = pg_mod.gate_parity.is_check_skipped("pr-shape", pg_mod.gate_parity.parse_skip_checks(skip_raw))
+            if body_file and not m.get("skip_body_shape") and not skip_shape and os.path.isfile(checker):
                 sh = subprocess.run(["bash", checker, "--pr", body_file], capture_output=True, text=True, errors="replace", check=False)
                 if sh.returncode != 0:
                     combined = (sh.stdout + "\n" + sh.stderr).strip()
@@ -403,7 +417,10 @@ def main():
                     blocks.append(msg)
 
             if os.path.isdir(target_dir):
-                rc, _, err = _with_seg_env(env, lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file))
+                rc, _, err = _with_seg_env(
+                    env,
+                    lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file, trusted_root=trusted_root),
+                )
                 if rc == 1 and err:
                     blocks.append(err)
 
@@ -411,7 +428,7 @@ def main():
         if sid:
             sys.stdout.write(sid + "\n")
         sys.stderr.write("\n".join(blocks) + "\n")
-        sys.stderr.write("Override with KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 only if intentional.\n")
+        sys.stderr.write("Override per check with KIT_PROOF_GATE_SKIP=<check> or disable with KIT_PROOF_GATE_OFF=1 / CLAUDE_HOOK_ALLOW=1 only if intentional.\n")
         return 2
     return 0
 

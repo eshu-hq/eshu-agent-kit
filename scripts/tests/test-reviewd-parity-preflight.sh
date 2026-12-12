@@ -199,6 +199,80 @@ rc=$?
 assert_eq "${rc}" "0" "pr-live-enrollment: readiness.json with reducerFairnessProofOptIn exits 0"
 assert_contains "${out}" "pr-live-enrollment | PASS |" "pr-live-enrollment: PASS when using reducerFairnessProofOptIn"
 
+# 1g. Enrolled via specs/live-tests.d/live-tests-readiness*.generated.yaml (runner: live-postgres-readiness) -> PASS
+mkdir -p "${r_enr}/specs/live-tests.d"
+cat >"${r_enr}/specs/live-tests.d/live-tests-readiness-01.generated.yaml" <<'EOF'
+tests:
+  - file: go/internal/storage/postgres/gamma_live_test.go
+    runner: live-postgres-readiness
+EOF
+cat >"${r_enr}/go/internal/storage/postgres/gamma_live_test.go" <<'EOF'
+package postgres
+import "testing"
+func TestGammaLive(t *testing.T) {}
+EOF
+git -C "${r_enr}" add -A && git -C "${r_enr}" commit -q -m "add readiness-runner enrolled live test"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "pr-live-enrollment: readiness-runner generated YAML enrollment exits 0"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "pr-live-enrollment: PASS via live-tests-readiness*.generated.yaml"
+
+# 1h. Enrolled via scripts/lib/reducer_contention_inventory.json -> PASS
+cat >"${r_enr}/scripts/lib/reducer_contention_inventory.json" <<'EOF'
+{
+  "go/internal/storage/postgres/delta_live_test.go": {"group": "contention"}
+}
+EOF
+cat >"${r_enr}/go/internal/storage/postgres/delta_live_test.go" <<'EOF'
+package postgres
+import "testing"
+func TestDeltaLive(t *testing.T) {}
+EOF
+git -C "${r_enr}" add -A && git -C "${r_enr}" commit -q -m "add contention-inventory enrolled live test"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "pr-live-enrollment: reducer_contention_inventory.json enrollment exits 0"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "pr-live-enrollment: PASS via reducer_contention_inventory.json"
+
+# 1i. Explicit --base main prefers origin/main when local main is stale behind origin/main
+r_stale_pf="$(make_repo stale-base-preflight)"
+mkdir -p "${r_stale_pf}/scripts/lib/postgres_scheduled_inventory.d" \
+	"${r_stale_pf}/specs/ci-pr-workflows.d" \
+	"${r_stale_pf}/go/internal/storage/postgres"
+printf '{}\n' >"${r_stale_pf}/scripts/lib/postgres_scheduled_inventory.d/claim.json"
+cat >"${r_stale_pf}/specs/ci-pr-workflows.d/postgres-scheduled-live.yml" <<'EOF'
+schema_version: 1
+workflows:
+- file: postgres-scheduled-live.yml
+  paths:
+  - go/go.mod
+EOF
+git -C "${r_stale_pf}" add -A && git -C "${r_stale_pf}" commit -q -m "seed specs on local main"
+git -C "${r_stale_pf}" checkout -q -b tmp-origin
+printf 'package postgres\nimport "testing"\nfunc TestOldLive(t *testing.T) {}\n' >"${r_stale_pf}/go/internal/storage/postgres/old_live_test.go"
+git -C "${r_stale_pf}" add -A && git -C "${r_stale_pf}" commit -q -m "merged on origin/main"
+origin_sha="$(git -C "${r_stale_pf}" rev-parse HEAD)"
+git -C "${r_stale_pf}" update-ref refs/remotes/origin/main "${origin_sha}"
+git -C "${r_stale_pf}" checkout -q -b feat/docs "${origin_sha}"
+git -C "${r_stale_pf}" branch -D -q tmp-origin
+printf 'doc update\n' >>"${r_stale_pf}/README.md"
+git -C "${r_stale_pf}" add README.md && git -C "${r_stale_pf}" commit -q -m "doc change"
+out="$(bash "${PREFLIGHT}" --repo "${r_stale_pf}" --base main 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --base main: prefers origin/main over stale local main"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base main: PASS without re-flagging already-merged origin/main live test"
+
+# 1j. Revision expressions (--base HEAD~1, --base HEAD) are NOT rewritten to origin/HEAD~1 even when origin/HEAD exists
+git -C "${r_stale_pf}" update-ref refs/remotes/origin/HEAD "${origin_sha}"
+out="$(bash "${PREFLIGHT}" --repo "${r_stale_pf}" --base HEAD~1 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --base HEAD~1: stays HEAD~1 when origin/HEAD exists"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base HEAD~1: does not rewrite to origin/HEAD~1"
+out="$(bash "${PREFLIGHT}" --repo "${r_stale_pf}" --base HEAD 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --base HEAD: stays HEAD when origin/HEAD exists"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base HEAD: does not rewrite to origin/HEAD"
+
 # ============================================================================
 # 2. cited-shas
 # ============================================================================

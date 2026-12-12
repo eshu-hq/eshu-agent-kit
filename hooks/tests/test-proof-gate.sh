@@ -8,7 +8,7 @@
 set -uo pipefail
 
 export ESHU_SKILLS_TELEMETRY_OFF=1
-unset KIT_PROOF_GATE_OFF CLAUDE_HOOK_ALLOW ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF \
+unset KIT_PROOF_GATE_OFF KIT_PROOF_GATE_SKIP CLAUDE_HOOK_ALLOW ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF \
 	KIT_GLOBAL_HOOK KIT_HARNESS
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -460,6 +460,18 @@ fi
 . "${KIT}/hooks/tests/proof-gate-extra-cases.sh"
 # shellcheck source=hooks/tests/proof-gate-not-run-cases.sh
 . "${KIT}/hooks/tests/proof-gate-not-run-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-parity-cases.sh
+. "${KIT}/hooks/tests/proof-gate-parity-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-security-cases.sh
+. "${KIT}/hooks/tests/proof-gate-security-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-r3-cases.sh
+. "${KIT}/hooks/tests/proof-gate-r3-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-r4-cases.sh
+. "${KIT}/hooks/tests/proof-gate-r4-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-r5-cases.sh
+. "${KIT}/hooks/tests/proof-gate-r5-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-isolation-cases.sh
+. "${KIT}/hooks/tests/proof-gate-isolation-cases.sh"
 
 printf '\ntest-proof-gate: %d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

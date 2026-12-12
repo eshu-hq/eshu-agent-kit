@@ -87,13 +87,27 @@ if ! head_sha="$(git_repo rev-parse --verify HEAD 2>/dev/null)"; then
 	exit 2
 fi
 
+is_plain_branch_name() {
+	local ref="$1"
+	[[ -n "${ref}" && "${ref}" != "HEAD" && "${ref}" != refs/* && "${ref}" != origin/* ]] || return 1
+	case "${ref}" in
+	*'~'* | *'^'* | *':'* | *'..'* | *'@{'*) return 1 ;;
+	esac
+	return 0
+}
+
 base_resolved=""
 if [[ -n "${base_ref}" ]]; then
-	if ! git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
+	if is_plain_branch_name "${base_ref}" &&
+		git_repo show-ref --verify --quiet "refs/remotes/origin/${base_ref}" &&
+		{ git_repo show-ref --verify --quiet "refs/heads/${base_ref}" || ! git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; }; then
+		base_resolved="origin/${base_ref}"
+	elif git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
+		base_resolved="${base_ref}"
+	else
 		echo "error: base ref not found: ${base_ref}" >&2
 		exit 2
 	fi
-	base_resolved="${base_ref}"
 elif git_repo rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null; then
 	base_resolved="origin/main"
 elif git_repo rev-parse --verify --quiet 'main^{commit}' >/dev/null; then

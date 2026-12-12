@@ -26,16 +26,10 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import preflight_reviewd_parity as parity  # noqa: E402
+import proof_gate_parity as gate_parity  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
 PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
-DEFAULT_PG_LIVE_ENVS = (
-    "ESHU_POSTGRES_DSN",
-    "ESHU_POSTGRES_TEST_DSN",
-    "ESHU_POSTGRES_DISPOSABLE",
-    "ESHU_PROJECTOR_CLAIM_DEADLOCK_PROOF_DSN",
-    "ESHU_REDUCER_FAIRNESS_PROOF_DSN",
-)
 RE_STRING_LIT = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|\'(?:\\.|[^\'\\])*\'')
 RE_T_SKIP = re.compile(r"\bt\.Skipf?\s*\(")
 RE_TIME_SLEEP = re.compile(r"\btime\.Sleep\s*\(")
@@ -44,13 +38,21 @@ RE_NOSEC = re.compile(r"(?://|/\*)\s*#nosec\b")
 
 
 def run_git(repo_dir, *args):
-    return subprocess.run(
-        ["git", "-C", repo_dir, "-c", "core.fsmonitor=false", *args],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
+    res = subprocess.run(
+        ["git", "-C", repo_dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+        capture_output=True, check=False,
     )
+    return subprocess.CompletedProcess(
+        res.args, res.returncode, res.stdout.decode("utf-8", errors="replace"), res.stderr.decode("utf-8", errors="replace"),
+    )
+
+
+def _split_lf(text):
+    """Split strictly on LF (matching git line numbering), stripping trailing CR per line."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
 
 
 def _ref_exists_fast(common_dir, full_ref):
@@ -70,6 +72,9 @@ def _ref_exists_fast(common_dir, full_ref):
 
 def resolve_base_ref(repo_dir, common_dir, explicit_base):
     if explicit_base:
+        ref_exists = (lambda r: _ref_exists_fast(common_dir, r)) if common_dir else None
+        if gate_parity.should_prefer_origin_base(repo_dir, explicit_base, run_git, ref_exists):
+            return f"origin/{explicit_base}"
         return explicit_base
     for short_ref, full_ref in (
         ("origin/main", "refs/remotes/origin/main"),
@@ -93,7 +98,7 @@ def _read_head_file(repo_dir, rel):
 
 def _load_pg_live_env_regex(repo_dir):
     """Build os.Getenv/os.LookupEnv regex from default + contract DSNS/ADMIN_ENVS via static AST."""
-    envs = set(DEFAULT_PG_LIVE_ENVS)
+    envs = set(gate_parity.DEFAULT_PG_LIVE_ENVS)
     raw = _read_head_file(repo_dir, PG_CONTRACT_PATH)
     if raw:
         try:
@@ -135,14 +140,18 @@ def check_live_enrollment(repo_dir, am_files):
     for rel in test_go_files:
         content = _read_head_file(repo_dir, rel) or ""
         is_pg_live = rel.startswith(parity.POSTGRES_STORAGE_PREFIX) and rel.endswith("_live_test.go")
-        if is_pg_live or (pg_live_gate_re and pg_live_gate_re.search(content)):
+        has_live_gate = bool(
+            gate_parity.RE_TEST_FUNC.search(content)
+            and ((pg_live_gate_re and pg_live_gate_re.search(content)) or gate_parity.RE_LIVE_HELPER.search(content))
+        )
+        if is_pg_live or has_live_gate:
             gated_files[rel] = content
 
     if not gated_files:
         return {"name": "pr-live-enrollment", "status": "PASS", "detail": "no Postgres DSN/live-gated *_test.go added or modified"}
 
     ls_res = run_git(repo_dir, "ls-tree", "--name-only", "HEAD", f"{parity.INVENTORY_DIR}/")
-    inv_files = sorted(line.strip() for line in ls_res.stdout.splitlines() if line.strip().endswith(".json"))
+    inv_files = sorted(line.strip() for line in _split_lf(ls_res.stdout) if line.strip().endswith(".json"))
     enrolled_all, enrolled_readiness, violations, bad_files = set(), set(), [], set()
 
     for inv_rel in inv_files:
@@ -165,13 +174,17 @@ def check_live_enrollment(repo_dir, am_files):
     if wf_raw is None:
         violations.append(f"{parity.PR_WORKFLOW_SPEC}: unreadable at HEAD")
 
+    enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, _read_head_file)
+    violations.extend(canonical_violations)
+
     for rel, content in gated_files.items():
-        if rel not in enrolled_all:
-            violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
-            bad_files.add(rel)
-        if rel not in workflow_paths:
-            violations.append(f"{rel}: not listed in {parity.PR_WORKFLOW_SPEC}")
-            bad_files.add(rel)
+        if rel not in enrolled_canonical:
+            if rel not in enrolled_all:
+                violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
+                bad_files.add(rel)
+            if rel not in workflow_paths:
+                violations.append(f"{rel}: not listed in {parity.PR_WORKFLOW_SPEC}")
+                bad_files.add(rel)
         if rel in enrolled_readiness:
             if parity.RE_DIRECT_DISPOSABLE.search(content) and not parity.RE_FAIRNESS_OPT_IN.search(content):
                 violations.append(
@@ -198,7 +211,7 @@ def check_live_enrollment(repo_dir, am_files):
 
 def split_diff_by_file(diff_text):
     sections, cur_file, buf = {}, None, []
-    for line in diff_text.splitlines():
+    for line in _split_lf(diff_text):
         if line.startswith("diff --git "):
             if cur_file and buf:
                 sections[cur_file] = "\n".join(buf)
@@ -233,7 +246,7 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
         return {"name": "removed-sql-refs", "status": "FAIL", "detail": f"git grep failed: {gres.stderr.strip()}", "files": [], "reread": []}
 
     hits, bad_files = [], set()
-    for line in gres.stdout.splitlines():
+    for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
         parts = line[5:].split(":", 2)
@@ -259,14 +272,14 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
     return {"name": "removed-sql-refs", "status": "PASS", "detail": "no untouched *_test.go references to removed CTEs"}
 
 
-def check_escape_hatches_from_diff(file_diffs):
-    hits, bad_files, has_nosec = [], set(), False
+def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
+    hits, bad_files, has_nosec, head_cache = [], set(), False, {}
     for rel, fdiff in file_diffs.items():
         low = rel.lower()
         if not low.endswith(".go") or "testdata/" in low or low.startswith("testdata/"):
             continue
         cur_line = 0
-        for raw in fdiff.splitlines():
+        for raw in _split_lf(fdiff):
             if raw.startswith("@@ "):
                 m = re.search(r"\+(\d+)", raw)
                 cur_line = int(m.group(1)) if m else 0
@@ -281,10 +294,14 @@ def check_escape_hatches_from_diff(file_diffs):
             line, lineno = raw[1:], cur_line
             cur_line += 1
             no_str = RE_STRING_LIT.sub('""', line)
-            code_only = no_str.split("//", 1)[0]
+            code_only = RE_STRING_LIT.sub('""', gate_parity.strip_go_line_comments(line))
             found = []
-            if RE_T_SKIP.search(code_only):
-                found.append("t.Skip(")
+            if RE_T_SKIP.search(line):
+                if rel not in head_cache:
+                    raw_head = _read_head_file(repo_dir, rel) if repo_dir else None
+                    head_cache[rel] = _split_lf(raw_head) if raw_head is not None else None
+                if gate_parity.line_has_unwaived_t_skip(line, rel, lineno, head_cache[rel]):
+                    found.append("t.Skip(")
             if RE_TIME_SLEEP.search(code_only):
                 found.append("time.Sleep(")
             if RE_NOLINT.search(no_str):
@@ -342,8 +359,10 @@ def check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text):
     return {"name": "cited-shas", "status": "PASS", "detail": "all cited commit SHAs are ancestors of HEAD"}
 
 
-def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
+def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=None):
     """Run all static proof-gate checks and return (rc, report_dict, stderr_text)."""
+    if trusted_root is None:
+        trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     repo_abs = os.path.realpath(repo_arg)
     rev = run_git(repo_abs, "rev-parse", "--show-toplevel", "--git-common-dir", "HEAD")
     if rev.returncode != 0:
@@ -351,7 +370,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
             return 2, None, f"proof-gate: not a git repository: {repo_arg}"
         return 0, {"ok": True, "mode": mode, "skipped": "no HEAD commit"}, ""
 
-    rev_lines = [line.strip() for line in rev.stdout.splitlines() if line.strip()]
+    rev_lines = [line.strip() for line in _split_lf(rev.stdout) if line.strip()]
     if len(rev_lines) < 3:
         return 0, {"ok": True, "mode": mode, "skipped": "incomplete git state"}, ""
     repo_dir, common_raw, head_sha = rev_lines[0], rev_lines[1], rev_lines[2]
@@ -366,9 +385,9 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         return 0, {"ok": True, "mode": mode, "skipped": f"no merge-base with {base_ref}"}, ""
     merge_base = mb_res.stdout.strip()
 
-    ns_res = run_git(repo_dir, "diff", "--name-status", merge_base, "HEAD")
-    changed_files, am_files = [], []
-    for line in ns_res.stdout.splitlines():
+    ns_res = run_git(repo_dir, "-c", "core.quotepath=false", "diff", "--name-status", merge_base, "HEAD")
+    changed_files, am_files, modified_same_path = [], [], set()
+    for line in _split_lf(ns_res.stdout):
         if not line.strip():
             continue
         parts = line.split("\t")
@@ -378,6 +397,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         changed_files.append(rel)
         if st.startswith(("A", "M", "R", "C")):
             am_files.append(rel)
+        if st == "M":
+            modified_same_path.add(rel)
 
     req_ids, req_triggers = rules.compute_proof_requirements(changed_files)
     body_text, proof_text = "", ""
@@ -386,22 +407,49 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
             body_text = fh.read()
         proof_text = rules.extract_proof_section(body_text)
 
-    go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
-    file_diffs = {}
-    if go_sql_files:
-        dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_sql_files)
-        if dres.returncode == 0:
-            file_diffs = split_diff_by_file(dres.stdout)
-
-    checks = [
-        check_live_enrollment(repo_dir, am_files),
-        check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
-        rules.check_untested_source(changed_files, mode, proof_text),
-        check_escape_hatches_from_diff(file_diffs),
-    ]
+    delegated_gate, checks = "", None
+    default_ref = gate_parity.resolve_delegation_ref(repo_dir, trusted_root=trusted_root, run_git_fn=run_git)
+    if default_ref:
+        checks = gate_parity.run_repo_gate(
+            repo_dir,
+            base_ref,
+            mode,
+            proof_text,
+            rules.RE_TEST_CMD,
+            default_ref=default_ref,
+            run_git_fn=run_git,
+        )
+        if checks is not None:
+            delegated_gate = gate_parity.REPO_GATE_REL
+            go_files = [f for f in changed_files if f.endswith(".go")]
+            file_diffs = {}
+            if go_files:
+                dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_files)
+                if dres.returncode == 0:
+                    file_diffs = split_diff_by_file(dres.stdout)
+            checks.append(check_escape_hatches_from_diff(file_diffs, repo_dir=repo_dir))
+    if checks is None:
+        go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
+        file_diffs = {}
+        if go_sql_files:
+            dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_sql_files)
+            if dres.returncode == 0:
+                file_diffs = split_diff_by_file(dres.stdout)
+        checks = [
+            check_live_enrollment(repo_dir, am_files),
+            check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
+            rules.check_untested_source(
+                am_files, mode, proof_text,
+                repo_dir=repo_dir, merge_base=merge_base,
+                modified_same_path=modified_same_path, run_git_fn=run_git,
+            ),
+            check_escape_hatches_from_diff(file_diffs, repo_dir=repo_dir),
+        ]
     if mode == "pr" and body_file and os.path.isfile(body_file):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
         checks.append(rules.check_proof_rows(req_ids, req_triggers, proof_text))
+
+    gate_parity.apply_skip_waivers(checks)
 
     for chk in checks:
         if chk["status"] == "FAIL":
@@ -419,6 +467,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         "merge_base": merge_base, "head": head_sha, "changed_files": changed_files,
         "proof_requirements": req_ids, "checks": checks, "failures": failures,
     }
+    if delegated_gate:
+        doc["delegated_repo_gate"] = delegated_gate
     err = "" if ok else rules.format_failure_report(mode, req_ids, failures, repo_dir=repo_dir)
     return (0 if ok else 1), doc, err
 
@@ -432,7 +482,8 @@ def main():
     parser.add_argument("--json", action="store_true", help="emit JSON report on stdout")
     args = parser.parse_args()
 
-    rc, doc, err = evaluate(args.repo, args.base, args.mode, args.body)
+    trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or args.repo
+    rc, doc, err = evaluate(args.repo, args.base, args.mode, args.body, trusted_root=trusted_root)
     if args.json and doc is not None:
         print(json.dumps(doc, indent=2))
     elif err:

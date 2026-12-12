@@ -16,6 +16,13 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+_SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import proof_gate_parity as gate_parity  # noqa: E402
+
 INVENTORY_DIR = "scripts/lib/postgres_scheduled_inventory.d"
 READINESS_INVENTORY = f"{INVENTORY_DIR}/readiness.json"
 PR_WORKFLOW_SPEC = "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"
@@ -48,18 +55,32 @@ RE_BACKTICK_HEX = re.compile(r"`([0-9a-f]{7,40})`")
 
 
 def run_git(repo_dir, *args):
-    return subprocess.run(
+    res = subprocess.run(
         ["git", "-C", repo_dir, *args],
         capture_output=True,
-        text=True,
-        errors="replace",
         check=False,
     )
+    return subprocess.CompletedProcess(
+        res.args,
+        res.returncode,
+        res.stdout.decode("utf-8", errors="replace"),
+        res.stderr.decode("utf-8", errors="replace"),
+    )
+
+
+def _split_lf(text):
+    """Split strictly on LF (matching git line numbering), stripping trailing CR per line."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
 
 
 def resolve_merge_base(repo_dir, base_ref):
     if not base_ref:
         return None, "pass --base (neither origin/main nor main resolves)"
+    if gate_parity.should_prefer_origin_base(repo_dir, base_ref, run_git):
+        base_ref = f"origin/{base_ref}"
     res = run_git(repo_dir, "merge-base", "HEAD", base_ref)
     if res.returncode != 0 or not res.stdout.strip():
         return None, f"pass --base (no merge-base with {base_ref})"
@@ -77,7 +98,7 @@ def parse_workflow_paths(yaml_text):
     paths = set()
     in_paths = False
     paths_indent = 0
-    for raw in yaml_text.splitlines():
+    for raw in _split_lf(yaml_text):
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -116,7 +137,7 @@ def check_pr_live_enrollment(repo_dir, base_ref):
 
     live_files = sorted(
         line.strip()
-        for line in diff_res.stdout.splitlines()
+        for line in _split_lf(diff_res.stdout)
         if line.strip().startswith(POSTGRES_STORAGE_PREFIX) and line.strip().endswith("_live_test.go")
     )
     if not live_files:
@@ -130,7 +151,7 @@ def check_pr_live_enrollment(repo_dir, base_ref):
     ls_res = run_git(repo_dir, "ls-tree", "--name-only", "HEAD", f"{INVENTORY_DIR}/")
     inv_files = sorted(
         line.strip()
-        for line in ls_res.stdout.splitlines()
+        for line in _split_lf(ls_res.stdout)
         if line.strip().endswith(".json")
     )
 
@@ -161,11 +182,15 @@ def check_pr_live_enrollment(repo_dir, base_ref):
     else:
         workflow_paths = parse_workflow_paths(wf_raw)
 
+    enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, git_show_head)
+    violations.extend(canonical_violations)
+
     for rel in live_files:
-        if rel not in enrolled_all:
-            violations.append(f"{rel}: not enrolled in {INVENTORY_DIR}/*.json")
-        if rel not in workflow_paths:
-            violations.append(f"{rel}: not listed in {PR_WORKFLOW_SPEC}")
+        if rel not in enrolled_canonical:
+            if rel not in enrolled_all:
+                violations.append(f"{rel}: not enrolled in {INVENTORY_DIR}/*.json")
+            if rel not in workflow_paths:
+                violations.append(f"{rel}: not listed in {PR_WORKFLOW_SPEC}")
         if rel in enrolled_readiness:
             content = git_show_head(repo_dir, rel) or ""
             if RE_DIRECT_DISPOSABLE.search(content) and not RE_FAIRNESS_OPT_IN.search(content):
@@ -290,7 +315,7 @@ def extract_removed_ctes_for_file(diff_text):
     added_lines = []
     prev_context_comma = False
 
-    for line in diff_text.splitlines():
+    for line in _split_lf(diff_text):
         if line.startswith("@@"):
             if current_removed:
                 removed_hunks.append(current_removed)
@@ -345,7 +370,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
     if diff_names.returncode != 0:
         return ("removed-sql-refs", "FAIL", f"git diff failed: {diff_names.stderr.strip()}", diff_names.stderr.strip())
 
-    changed_files = {line.strip() for line in diff_names.stdout.splitlines() if line.strip()}
+    changed_files = {line.strip() for line in _split_lf(diff_names.stdout) if line.strip()}
     target_files = sorted(
         f for f in changed_files if f.endswith(".sql") or (f.endswith(".go") and not f.endswith("_test.go"))
     )
@@ -378,7 +403,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
 
     hits = []
     hit_locs = []
-    for line in gres.stdout.splitlines():
+    for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
         rest = line[len("HEAD:") :]

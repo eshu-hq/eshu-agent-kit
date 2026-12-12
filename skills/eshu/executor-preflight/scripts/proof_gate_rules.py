@@ -7,6 +7,13 @@
 
 import os
 import re
+import sys
+
+_SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import proof_gate_parity as gate_parity  # noqa: E402
 
 PROOF_CATALOG = [
     "focused-tests",
@@ -264,12 +271,19 @@ def _test_covers_source(src_low, test_low):
     return False
 
 
-def check_untested_source(changed_files, mode, proof_text):
+def _is_js_test_support(lower):
+    _, ext = os.path.splitext(lower)
+    return ext in JS_EXTS and (lower.startswith("test/") or "/test/" in lower)
+
+
+def check_untested_source(changed_files, mode, proof_text, repo_dir="", merge_base="", modified_same_path=None, run_git_fn=None):
     source_files, test_files = [], []
     for f in changed_files:
         lower = f.lower()
         if is_test(lower, allow_dash_prefix=True):
             test_files.append(f)
+            continue
+        if _is_js_test_support(lower) or gate_parity.RE_GEN_READINESS_LIB.fullmatch(f):
             continue
         _, ext = os.path.splitext(lower)
         if ext in UNTESTED_SOURCE_EXTS:
@@ -277,9 +291,20 @@ def check_untested_source(changed_files, mode, proof_text):
 
     if not source_files:
         return {"name": "untested-source-diff", "status": "PASS", "detail": f"0 source, {len(test_files)} test file(s)"}
+    changed_set = set(changed_files)
+    lockstep_paired = (gate_parity.LOCKSTEP_MANIFEST_TXT in changed_set) and (
+        gate_parity.LOCKSTEP_GENERATOR_SH not in changed_set
+        or any(_test_covers_source(gate_parity.LOCKSTEP_GENERATOR_SH.lower(), tst.lower()) for tst in test_files)
+    )
     uncovered = [
-        src for src in source_files if not any(_test_covers_source(src.lower(), tst.lower()) for tst in test_files)
+        src for src in source_files
+        if not any(_test_covers_source(src.lower(), tst.lower()) for tst in test_files)
+        and not (src == gate_parity.LOCKSTEP_GENERATED_GO and lockstep_paired)
     ]
+    if uncovered and repo_dir and merge_base and modified_same_path and run_git_fn:
+        uncovered = gate_parity.filter_non_behavioral_uncovered(
+            repo_dir, merge_base, uncovered, modified_same_path, run_git_fn
+        )
     if not uncovered:
         return {"name": "untested-source-diff", "status": "PASS", "detail": f"{len(source_files)} source, {len(test_files)} matching test file(s)"}
     if os.environ.get("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF") == "1":
