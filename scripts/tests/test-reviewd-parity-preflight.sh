@@ -262,6 +262,17 @@ rc=$?
 assert_eq "${rc}" "0" "preflight --base main: prefers origin/main over stale local main"
 assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base main: PASS without re-flagging already-merged origin/main live test"
 
+# 1j. Revision expressions (--base HEAD~1, --base HEAD) are NOT rewritten to origin/HEAD~1 even when origin/HEAD exists
+git -C "${r_stale_pf}" update-ref refs/remotes/origin/HEAD "${origin_sha}"
+out="$(bash "${PREFLIGHT}" --repo "${r_stale_pf}" --base HEAD~1 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --base HEAD~1: stays HEAD~1 when origin/HEAD exists"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base HEAD~1: does not rewrite to origin/HEAD~1"
+out="$(bash "${PREFLIGHT}" --repo "${r_stale_pf}" --base HEAD 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --base HEAD: stays HEAD when origin/HEAD exists"
+assert_contains "${out}" "pr-live-enrollment | PASS |" "preflight --base HEAD: does not rewrite to origin/HEAD"
+
 # ============================================================================
 # 2. cited-shas
 # ============================================================================

@@ -67,9 +67,8 @@ def run_git(repo_dir, *args):
 def resolve_merge_base(repo_dir, base_ref):
     if not base_ref:
         return None, "pass --base (neither origin/main nor main resolves)"
-    if not base_ref.startswith(("origin/", "refs/")):
-        if run_git(repo_dir, "rev-parse", "--verify", "--quiet", f"origin/{base_ref}^{{commit}}").returncode == 0:
-            base_ref = f"origin/{base_ref}"
+    if gate_parity.should_prefer_origin_base(repo_dir, base_ref, run_git):
+        base_ref = f"origin/{base_ref}"
     res = run_git(repo_dir, "merge-base", "HEAD", base_ref)
     if res.returncode != 0 or not res.stdout.strip():
         return None, f"pass --base (no merge-base with {base_ref})"

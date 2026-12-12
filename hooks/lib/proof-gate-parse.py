@@ -5,8 +5,13 @@
 
 Runs in a single Python process to stay well under 1s: parses the shell command
 (reusing `gh-issue-parse.py`'s shell tokenizer), checks Eshu-family scope
-without executing target-repo code, invokes `proof_gate.evaluate()` in-process,
-and runs `check-shape.sh --pr` on PR bodies. Exit 0 on allow, 2 on block.
+without executing target-repo code, invokes `proof_gate.evaluate()` in-process
+(which delegates to a target repo's `scripts/dev/prepush-proof-gate.py` only
+when `KIT_GLOBAL_HOOK` is unset/empty, the target matches the trusted session
+root or a verified linked worktree of it with a `github.com/eshu-hq/*` origin,
+and the gate plus its imported `scripts/lib/` helpers are tracked and unmodified
+relative to the resolved base ref; otherwise runs built-in checks only), and
+runs `check-shape.sh --pr` on PR bodies. Exit 0 on allow, 2 on block.
 """
 import importlib.util
 import json
@@ -352,6 +357,7 @@ def main():
     checker = os.path.join(kit_root, "skills", "eshu", "publish", "scripts", "check-shape.sh")
     blocks = []
 
+    trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or cwd
     with tempfile.TemporaryDirectory() as tmp_dir:
         for idx, m in enumerate(matches):
             env = m.get("env") or {}
@@ -363,7 +369,10 @@ def main():
 
             if m["kind"] == "git-push":
                 if os.path.isdir(target_dir):
-                    rc, _, err = _with_seg_env(env, lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "push", ""))
+                    rc, _, err = _with_seg_env(
+                        env,
+                        lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "push", "", trusted_root=trusted_root),
+                    )
                     if rc == 1 and err:
                         blocks.append(err)
                 continue
@@ -405,7 +414,10 @@ def main():
                     blocks.append(msg)
 
             if os.path.isdir(target_dir):
-                rc, _, err = _with_seg_env(env, lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file))
+                rc, _, err = _with_seg_env(
+                    env,
+                    lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file, trusted_root=trusted_root),
+                )
                 if rc == 1 and err:
                     blocks.append(err)
 

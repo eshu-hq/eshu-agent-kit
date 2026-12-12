@@ -87,9 +87,20 @@ if ! head_sha="$(git_repo rev-parse --verify HEAD 2>/dev/null)"; then
 	exit 2
 fi
 
+is_plain_branch_name() {
+	local ref="$1"
+	[[ -n "${ref}" && "${ref}" != "HEAD" && "${ref}" != refs/* && "${ref}" != origin/* ]] || return 1
+	case "${ref}" in
+	*'~'* | *'^'* | *':'* | *'..'* | *'@{'*) return 1 ;;
+	esac
+	return 0
+}
+
 base_resolved=""
 if [[ -n "${base_ref}" ]]; then
-	if [[ "${base_ref}" != refs/* && "${base_ref}" != origin/* ]] && git_repo rev-parse --verify --quiet "origin/${base_ref}^{commit}" >/dev/null; then
+	if is_plain_branch_name "${base_ref}" &&
+		git_repo show-ref --verify --quiet "refs/remotes/origin/${base_ref}" &&
+		{ git_repo show-ref --verify --quiet "refs/heads/${base_ref}" || ! git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; }; then
 		base_resolved="origin/${base_ref}"
 	elif git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
 		base_resolved="${base_ref}"

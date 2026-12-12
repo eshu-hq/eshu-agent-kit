@@ -39,7 +39,7 @@ RE_NOSEC = re.compile(r"(?://|/\*)\s*#nosec\b")
 
 def run_git(repo_dir, *args):
     return subprocess.run(
-        ["git", "-C", repo_dir, "-c", "core.fsmonitor=false", *args],
+        ["git", "-C", repo_dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
         capture_output=True,
         text=True,
         errors="replace",
@@ -64,14 +64,9 @@ def _ref_exists_fast(common_dir, full_ref):
 
 def resolve_base_ref(repo_dir, common_dir, explicit_base):
     if explicit_base:
-        if not explicit_base.startswith(("origin/", "refs/")):
-            origin_short = f"origin/{explicit_base}"
-            origin_full = f"refs/remotes/origin/{explicit_base}"
-            if common_dir and _ref_exists_fast(common_dir, origin_full):
-                return origin_short
-            res = run_git(repo_dir, "rev-parse", "--verify", "--quiet", f"{origin_short}^{{commit}}")
-            if res.returncode == 0:
-                return origin_short
+        ref_exists = (lambda r: _ref_exists_fast(common_dir, r)) if common_dir else None
+        if gate_parity.should_prefer_origin_base(repo_dir, explicit_base, run_git, ref_exists):
+            return f"origin/{explicit_base}"
         return explicit_base
     for short_ref, full_ref in (
         ("origin/main", "refs/remotes/origin/main"),
@@ -269,8 +264,8 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
     return {"name": "removed-sql-refs", "status": "PASS", "detail": "no untouched *_test.go references to removed CTEs"}
 
 
-def check_escape_hatches_from_diff(file_diffs):
-    hits, bad_files, has_nosec = [], set(), False
+def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
+    hits, bad_files, has_nosec, head_cache = [], set(), False, {}
     for rel, fdiff in file_diffs.items():
         low = rel.lower()
         if not low.endswith(".go") or "testdata/" in low or low.startswith("testdata/"):
@@ -291,10 +286,14 @@ def check_escape_hatches_from_diff(file_diffs):
             line, lineno = raw[1:], cur_line
             cur_line += 1
             no_str = RE_STRING_LIT.sub('""', line)
-            code_only = no_str.split("//", 1)[0]
+            code_only = RE_STRING_LIT.sub('""', gate_parity.strip_go_line_comments(line))
             found = []
-            if RE_T_SKIP.search(code_only) and not (low.endswith("_test.go") and gate_parity.RE_DSN_SKIP_GUARD.search(line)):
-                found.append("t.Skip(")
+            if RE_T_SKIP.search(code_only):
+                if rel not in head_cache:
+                    raw_head = _read_head_file(repo_dir, rel) if repo_dir else None
+                    head_cache[rel] = raw_head.splitlines() if raw_head is not None else None
+                if gate_parity.line_has_unwaived_t_skip(line, rel, lineno, head_cache[rel]):
+                    found.append("t.Skip(")
             if RE_TIME_SLEEP.search(code_only):
                 found.append("time.Sleep(")
             if RE_NOLINT.search(no_str):
@@ -352,8 +351,10 @@ def check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text):
     return {"name": "cited-shas", "status": "PASS", "detail": "all cited commit SHAs are ancestors of HEAD"}
 
 
-def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
+def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=None):
     """Run all static proof-gate checks and return (rc, report_dict, stderr_text)."""
+    if trusted_root is None:
+        trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     repo_abs = os.path.realpath(repo_arg)
     rev = run_git(repo_abs, "rev-parse", "--show-toplevel", "--git-common-dir", "HEAD")
     if rev.returncode != 0:
@@ -398,18 +399,19 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
             body_text = fh.read()
         proof_text = rules.extract_proof_section(body_text)
 
-    delegated_gate = ""
-    if gate_parity.can_delegate_repo_gate(repo_dir):
-        delegated_gate = gate_parity.REPO_GATE_REL
+    delegated_gate, checks = "", None
+    if gate_parity.can_delegate_repo_gate(repo_dir, base_ref, trusted_root, run_git):
         checks = gate_parity.run_repo_gate(repo_dir, base_ref, mode, proof_text, rules.RE_TEST_CMD)
-        go_files = [f for f in changed_files if f.endswith(".go")]
-        file_diffs = {}
-        if go_files:
-            dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_files)
-            if dres.returncode == 0:
-                file_diffs = split_diff_by_file(dres.stdout)
-        checks.append(check_escape_hatches_from_diff(file_diffs))
-    else:
+        if checks is not None:
+            delegated_gate = gate_parity.REPO_GATE_REL
+            go_files = [f for f in changed_files if f.endswith(".go")]
+            file_diffs = {}
+            if go_files:
+                dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_files)
+                if dres.returncode == 0:
+                    file_diffs = split_diff_by_file(dres.stdout)
+            checks.append(check_escape_hatches_from_diff(file_diffs, repo_dir=repo_dir))
+    if checks is None:
         go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
         file_diffs = {}
         if go_sql_files:
@@ -424,7 +426,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
                 repo_dir=repo_dir, merge_base=merge_base,
                 modified_same_path=modified_same_path, run_git_fn=run_git,
             ),
-            check_escape_hatches_from_diff(file_diffs),
+            check_escape_hatches_from_diff(file_diffs, repo_dir=repo_dir),
         ]
     if mode == "pr" and body_file and os.path.isfile(body_file):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
@@ -463,7 +465,8 @@ def main():
     parser.add_argument("--json", action="store_true", help="emit JSON report on stdout")
     args = parser.parse_args()
 
-    rc, doc, err = evaluate(args.repo, args.base, args.mode, args.body)
+    trusted_root = os.environ.get("CLAUDE_PROJECT_DIR") or args.repo
+    rc, doc, err = evaluate(args.repo, args.base, args.mode, args.body, trusted_root=trusted_root)
     if args.json and doc is not None:
         print(json.dumps(doc, indent=2))
     elif err:
