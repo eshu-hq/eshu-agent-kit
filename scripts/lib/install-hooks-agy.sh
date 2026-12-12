@@ -243,6 +243,13 @@ agy_uninstall_json() {
 			uninstall_keeping "$1" "${res#KEPT:}"
 		fi
 		;;
+	NONE)
+		if [ "$2" = repo ] && agy_repo_blob_owned "$1"; then
+			uninstall_remove "$1"
+		elif [ "$2" = repo ]; then
+			uninstall_keeping "$1" "no ${key_name} key found; remove by hand"
+		fi
+		;;
 	esac
 }
 

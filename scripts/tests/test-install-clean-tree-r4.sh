@@ -245,5 +245,17 @@ PATH="${work}/nopybin" "${work}/kit-agy-nopy/install.sh" --uninstall --repo "${r
 check "no-python3 uninstall removes kit-only hooks.json" test ! -e "${r}/.agents/hooks.json"
 check "no-python3 uninstall leaves git status clean" is_clean "${r}"
 
+# KIT_HOOK_KEY mismatch on uninstall: Python returns NONE because the
+# default key is absent, so repo scope falls back to the recorded blob
+# and removes the kit-only file instead of leaving a hidden orphan.
+r="${work}/agy-hook-key-mismatch"
+new_repo "${r}"
+git -C "${r}" rm -q .agent-kit-version && git -C "${r}" commit -qm drop-ver
+KIT_HOOK_KEY=custom "${kit}/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+"${kit}/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "KIT_HOOK_KEY mismatch uninstall removes kit-only hooks.json" test ! -e "${r}/.agents/hooks.json"
+check "KIT_HOOK_KEY mismatch uninstall leaves path unhidden" is_visible "${r}" .agents/hooks.json
+check "KIT_HOOK_KEY mismatch uninstall leaves git status clean" is_clean "${r}"
+
 printf '\ninstall-clean-tree-r4: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

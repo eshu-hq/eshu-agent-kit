@@ -485,6 +485,9 @@ conc16_rc=0
 for pid in "${pids[@]}"; do wait "${pid}" || conc16_rc=1; done
 for t16 in "${work}"/wt16-*; do is_clean "${t16}" || conc16_rc=1; done
 if [ "${conc16_rc}" = 0 ] && [ "${#pids[@]}" = 16 ] && is_clean "${repo16}"; then ok "16 parallel install.sh across 16 worktrees all exit 0 and stay clean ($((SECONDS - start16))s)"; else no "16 parallel install.sh across 16 worktrees all exit 0 and stay clean (rc=${conc16_rc} n=${#pids[@]} $((SECONDS - start16))s)"; fi
+s16_start="${SECONDS}"
+"${kit}/install.sh" --skills --repo "${repo16}" >/dev/null 2>&1 && s16_el=$((SECONDS - s16_start)) || s16_el=999
+if [ "${s16_el}" -lt 15 ]; then ok "single reinstall with 16 worktrees stays bounded (${s16_el}s < 15s)"; else no "single reinstall with 16 worktrees stays bounded (${s16_el}s >= 15s)"; fi
 repoE="${work}/repoE"
 new_repo "${repoE}"
 excludeE="$(exclude_of "${repoE}")"
