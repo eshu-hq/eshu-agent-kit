@@ -38,13 +38,21 @@ RE_NOSEC = re.compile(r"(?://|/\*)\s*#nosec\b")
 
 
 def run_git(repo_dir, *args):
-    return subprocess.run(
+    res = subprocess.run(
         ["git", "-C", repo_dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
+        capture_output=True, check=False,
     )
+    return subprocess.CompletedProcess(
+        res.args, res.returncode, res.stdout.decode("utf-8", errors="replace"), res.stderr.decode("utf-8", errors="replace"),
+    )
+
+
+def _split_lf(text):
+    """Split strictly on LF (matching git line numbering), stripping trailing CR per line."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
 
 
 def _ref_exists_fast(common_dir, full_ref):
@@ -143,7 +151,7 @@ def check_live_enrollment(repo_dir, am_files):
         return {"name": "pr-live-enrollment", "status": "PASS", "detail": "no Postgres DSN/live-gated *_test.go added or modified"}
 
     ls_res = run_git(repo_dir, "ls-tree", "--name-only", "HEAD", f"{parity.INVENTORY_DIR}/")
-    inv_files = sorted(line.strip() for line in ls_res.stdout.splitlines() if line.strip().endswith(".json"))
+    inv_files = sorted(line.strip() for line in _split_lf(ls_res.stdout) if line.strip().endswith(".json"))
     enrolled_all, enrolled_readiness, violations, bad_files = set(), set(), [], set()
 
     for inv_rel in inv_files:
@@ -203,7 +211,7 @@ def check_live_enrollment(repo_dir, am_files):
 
 def split_diff_by_file(diff_text):
     sections, cur_file, buf = {}, None, []
-    for line in diff_text.splitlines():
+    for line in _split_lf(diff_text):
         if line.startswith("diff --git "):
             if cur_file and buf:
                 sections[cur_file] = "\n".join(buf)
@@ -238,7 +246,7 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
         return {"name": "removed-sql-refs", "status": "FAIL", "detail": f"git grep failed: {gres.stderr.strip()}", "files": [], "reread": []}
 
     hits, bad_files = [], set()
-    for line in gres.stdout.splitlines():
+    for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
         parts = line[5:].split(":", 2)
@@ -271,7 +279,7 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
         if not low.endswith(".go") or "testdata/" in low or low.startswith("testdata/"):
             continue
         cur_line = 0
-        for raw in fdiff.splitlines():
+        for raw in _split_lf(fdiff):
             if raw.startswith("@@ "):
                 m = re.search(r"\+(\d+)", raw)
                 cur_line = int(m.group(1)) if m else 0
@@ -291,7 +299,7 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
             if RE_T_SKIP.search(line):
                 if rel not in head_cache:
                     raw_head = _read_head_file(repo_dir, rel) if repo_dir else None
-                    head_cache[rel] = raw_head.splitlines() if raw_head is not None else None
+                    head_cache[rel] = _split_lf(raw_head) if raw_head is not None else None
                 if gate_parity.line_has_unwaived_t_skip(line, rel, lineno, head_cache[rel]):
                     found.append("t.Skip(")
             if RE_TIME_SLEEP.search(code_only):
@@ -362,7 +370,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
             return 2, None, f"proof-gate: not a git repository: {repo_arg}"
         return 0, {"ok": True, "mode": mode, "skipped": "no HEAD commit"}, ""
 
-    rev_lines = [line.strip() for line in rev.stdout.splitlines() if line.strip()]
+    rev_lines = [line.strip() for line in _split_lf(rev.stdout) if line.strip()]
     if len(rev_lines) < 3:
         return 0, {"ok": True, "mode": mode, "skipped": "incomplete git state"}, ""
     repo_dir, common_raw, head_sha = rev_lines[0], rev_lines[1], rev_lines[2]
@@ -379,7 +387,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
 
     ns_res = run_git(repo_dir, "-c", "core.quotepath=false", "diff", "--name-status", merge_base, "HEAD")
     changed_files, am_files, modified_same_path = [], [], set()
-    for line in ns_res.stdout.splitlines():
+    for line in _split_lf(ns_res.stdout):
         if not line.strip():
             continue
         parts = line.split("\t")

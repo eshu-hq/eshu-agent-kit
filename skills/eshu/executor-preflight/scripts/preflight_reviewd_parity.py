@@ -303,7 +303,8 @@ def extract_removed_ctes_for_file(diff_text):
     added_lines = []
     prev_context_comma = False
 
-    for line in diff_text.splitlines():
+    for raw in diff_text.split("\n"):
+        line = raw[:-1] if raw.endswith("\r") else raw
         if line.startswith("@@"):
             if current_removed:
                 removed_hunks.append(current_removed)
