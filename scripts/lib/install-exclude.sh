@@ -98,7 +98,8 @@ kit_exclude_validate() {
 }
 
 # Print file without the legacy block and without the block for <key>.
-# Key "." also strips the pre-fix "root" block (its legacy spelling).
+# Keys match exactly: "root" is a real root/ subdirectory install, so
+# key "." (repo root) must never strip or absorb its block.
 kit_exclude_strip_key() {
 	[ -f "$1" ] || return 0
 	KIT_EXCLUDE_BEGIN="$KIT_EXCLUDE_BEGIN" KIT_EXCLUDE_END="$KIT_EXCLUDE_END" \
@@ -111,7 +112,7 @@ kit_exclude_strip_key() {
 		$0 == sb { skip = 1; next }
 		$0 == se { skip = 0; next }
 		index($0, sp) == 1 { k = substr($0, length(sp) + 1)
-			if (k == key || (key == "." && k == "root")) skip = 2
+			if (k == key) skip = 2
 			if (skip) next; print; next }
 		index($0, ep) == 1 { if (skip == 2) { skip = 0; next }
 			if (!skip) print; next }
@@ -126,7 +127,7 @@ kit_exclude_block_entries() {
 		BEGIN { inside = 0; sp = ENVIRON["KIT_EXCLUDE_START"]
 			ep = ENVIRON["KIT_EXCLUDE_STOP"]; key = ENVIRON["KIT_EXCLUDE_KEY"] }
 		index($0, sp) == 1 { k = substr($0, length(sp) + 1)
-			inside = (k == key || (key == "." && k == "root")); next }
+			inside = (k == key); next }
 		index($0, ep) == 1 { inside = 0; next }
 		inside { print }
 	' "$1"
@@ -259,53 +260,115 @@ kit_resolve_gitdir_worktree() {
 	kit_canon_dir "$wt"
 }
 
-kit_scan_candidate() { # <root> <sub> <prefix> -- each candidate once
-	local cand="$1"
-	[ -n "$2" ] && cand="$1/$2"
-	cand="$(kit_canon_dir "$cand" 2>/dev/null || printf '%s' "$cand")"
-	case " ${KIT_SEEN_CANDIDATES:-} " in *" $cand "*) return 0 ;; esac
-	KIT_SEEN_CANDIDATES="${KIT_SEEN_CANDIDATES:-} $cand"
-	kit_installed_entries "$cand" all | kit_exclude_patterns "$3"
+# Newline-delimited dedupe: worktree paths may contain spaces ("wt 2"
+# must not shadow "wt"), so a space-delimited seen-list is unsafe.
+kit_candidate_seen() {
+	if [ -n "${KIT_SEEN_CANDIDATES:-}" ] && printf '%s' "$KIT_SEEN_CANDIDATES" | grep -F -x -q -- "$1"; then
+		return 0
+	fi
+	KIT_SEEN_CANDIDATES="${KIT_SEEN_CANDIDATES:-}$1
+"
+	return 1
 }
 
-# kit_remaining_patterns <target> <prefix> [exclude-file] [key] -- patterns
-# still kit-owned in the target or any sibling worktree. A sibling whose
-# worktree cannot be enumerated (bare gitdir for main under a submodule or
-# --separate-git-dir) preserves its existing block entries instead of
-# dropping them and dirtying that checkout.
-kit_remaining_patterns() {
-	local target="$1" prefix="$2" file="${3:-}" key="${4:-}"
-	local sub top tgd wt line wtop resolved bare
-	sub="${prefix%/}"
+# Undo kit_escape_path for one stored pattern.
+kit_unescape_path() {
+	local s="$1" out="" i=0 c
+	while [ "$i" -lt "${#s}" ]; do
+		c="${s:i:1}"
+		if [ "$c" = "\\" ] && [ "$((i + 1))" -lt "${#s}" ]; then
+			i=$((i + 1))
+			c="${s:i:1}"
+		fi
+		out="${out}${c}"
+		i=$((i + 1))
+	done
+	printf '%s' "$out"
+}
+
+# Set KIT_ROOTS to canonical roots of every enumerable worktree of
+# <target>'s repo (its own root first, each once). A worktree git
+# reports only as a gitdir (main under --separate-git-dir) with no
+# core.worktree cannot be enumerated; unless it is the target's own
+# placeholder, also set KIT_PRESERVE_UNSEEN=1. Globals, not stdout:
+# command substitution would lose the flag in a subshell.
+kit_worktree_roots() {
+	local target="$1" top tgd wt line wtop resolved bare cand
+	KIT_ROOTS=""
+	KIT_PRESERVE_UNSEEN=0
+	KIT_SEEN_CANDIDATES=""
 	top="$(kit_git -C "$target" rev-parse --show-toplevel 2>/dev/null || true)"
 	tgd="$(kit_git -C "$target" rev-parse --absolute-git-dir 2>/dev/null || true)"
-	{
-		preserve=0
-		KIT_SEEN_CANDIDATES=""
-		kit_scan_candidate "$target" "" "$prefix"
-		[ -n "$top" ] && kit_scan_candidate "$top" "$sub" "$prefix"
-		while IFS= read -r line || [ -n "$line" ]; do
-			case "$line" in
-			worktree\ *)
-				wt="${line#worktree }"
-				wtop="$(kit_git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
-				if [ -n "$wtop" ] && [ "$(kit_canon_dir "$wtop" 2>/dev/null)" = "$(kit_canon_dir "$wt" 2>/dev/null)" ]; then
-					kit_scan_candidate "$wt" "$sub" "$prefix"
-				elif resolved="$(kit_resolve_gitdir_worktree "$wt" 2>/dev/null)"; then
-					kit_scan_candidate "$resolved" "$sub" "$prefix"
-				else
-					bare="$(kit_git --git-dir="$wt" config --get core.bare 2>/dev/null || true)"
-					if [ -d "$wt" ] && [ "$bare" != true ] && { [ -z "$tgd" ] || [ "$(kit_canon_dir "$wt" 2>/dev/null)" != "$(kit_canon_dir "$tgd" 2>/dev/null)" ]; }; then
-						preserve=1
-					fi
+	if [ -n "$top" ]; then
+		cand="$(kit_canon_dir "$top" 2>/dev/null || printf '%s' "$top")"
+		kit_candidate_seen "$cand" || KIT_ROOTS="${cand}
+"
+	fi
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		worktree\ *)
+			wt="${line#worktree }"
+			wtop="$(kit_git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
+			resolved=""
+			if [ -n "$wtop" ] && [ "$(kit_canon_dir "$wtop" 2>/dev/null)" = "$(kit_canon_dir "$wt" 2>/dev/null)" ]; then
+				resolved="$wt"
+			else
+				resolved="$(kit_resolve_gitdir_worktree "$wt" 2>/dev/null || true)"
+			fi
+			if [ -n "$resolved" ]; then
+				cand="$(kit_canon_dir "$resolved" 2>/dev/null || printf '%s' "$resolved")"
+				kit_candidate_seen "$cand" || KIT_ROOTS="${KIT_ROOTS}${cand}
+"
+			else
+				bare="$(kit_git --git-dir="$wt" config --get core.bare 2>/dev/null || true)"
+				if [ -d "$wt" ] && [ "$bare" != true ] && { [ -z "$tgd" ] || [ "$(kit_canon_dir "$wt" 2>/dev/null)" != "$(kit_canon_dir "$tgd" 2>/dev/null)" ]; }; then
+					KIT_PRESERVE_UNSEEN=1
 				fi
-				;;
-			esac
-		done < <(kit_git -C "$target" worktree list --porcelain 2>/dev/null)
-		if [ "$preserve" = 1 ] && [ -n "$file" ] && [ -n "$key" ]; then
-			kit_exclude_block_entries "$file" "$key"
+			fi
+			;;
+		esac
+	done < <(kit_git -C "$target" worktree list --porcelain 2>/dev/null)
+}
+
+# kit_remaining_patterns <target> <prefix> <old-file> -- of the block's
+# patterns, print those still kit-owned in target or a sibling. Only
+# each entry's own path is probed, so this stays fast inside the lock.
+# A consumer replacement in any enumerable tree drops the entry even
+# when an unseen worktree exists; absence everywhere keeps it then.
+kit_remaining_patterns() {
+	local target="$1" prefix="$2" old="$3" roots pat repo_rel trel root p kept replaced
+	[ -s "$old" ] || return 0
+	kit_worktree_roots "$target"
+	roots="${KIT_ROOTS:-}"
+	[ -n "$roots" ] || roots="$(kit_canon_dir "$target" 2>/dev/null || printf '%s' "$target")"
+	while IFS= read -r pat || [ -n "$pat" ]; do
+		[ -n "$pat" ] || continue
+		repo_rel="$(kit_unescape_path "${pat#/}")"
+		repo_rel="${repo_rel%/}"
+		case "$repo_rel" in
+		"$prefix"*) trel="${repo_rel#"$prefix"}" ;;
+		*)
+			printf '%s\n' "$pat"
+			continue
+			;;
+		esac
+		kept=0
+		replaced=0
+		while IFS= read -r root; do
+			[ -n "$root" ] || continue
+			p="$root/$repo_rel"
+			if [ -e "$p" ] || [ -L "$p" ]; then
+				if kit_owned_at "$p" "$trel"; then
+					kept=1
+					break
+				fi
+				replaced=1
+			fi
+		done < <(printf '%s' "$roots")
+		if [ "$kept" = 1 ] || { [ "${KIT_PRESERVE_UNSEEN:-0}" = 1 ] && [ "$replaced" = 0 ]; }; then
+			printf '%s\n' "$pat"
 		fi
-	} | LC_ALL=C sort -u
+	done <"$old" | LC_ALL=C sort -u
 }
 
 # Locked read-modify-write of one prefix block. With <target> given, all
@@ -322,11 +385,16 @@ kit_exclude_update_block() {
 		workdir=""
 		# shellcheck disable=SC2329 # invoked via the traps below
 		cleanup() {
+			# Clear state at once: a signal trap runs cleanup and
+			# then the EXIT trap runs it again, and a second rmdir
+			# could remove a lock another process just acquired.
 			if [ "$acquired" = 1 ]; then
+				acquired=0
 				rmdir "$lock" 2>/dev/null || true
 			fi
 			if [ -n "$workdir" ]; then
 				rm -rf "$workdir"
+				workdir=""
 			fi
 		}
 		trap cleanup EXIT
@@ -352,21 +420,26 @@ kit_exclude_update_block() {
 		kit_exclude_strip_key "$dest" "$key" >"$workdir/content"
 		kit_exclude_block_entries "$dest" "$key" >"$workdir/old"
 		if [ -n "$target" ]; then
-			kit_remaining_patterns "$target" "$prefix" "$dest" "$key" >"$workdir/allowed"
-		fi
-		if [ "$mode" = install ]; then
-			if [ -n "$target" ]; then
+			kit_remaining_patterns "$target" "$prefix" "$workdir/old" >"$workdir/allowed"
+			# Intersect with the old block (an empty -f file is
+			# undefined on BSD grep, so guard it): neither mode may
+			# keep or add a pattern that was not already excluded.
+			if [ -s "$workdir/allowed" ]; then
 				grep -F -x -f "$workdir/allowed" "$workdir/old" >"$workdir/kept" || true
 			else
-				cp "$workdir/old" "$workdir/kept"
+				: >"$workdir/kept"
 			fi
+		else
+			cp "$workdir/old" "$workdir/kept"
+		fi
+		if [ "$mode" = install ]; then
 			if [ -n "$patterns" ] && [ -f "$patterns" ]; then
 				cat "$workdir/kept" "$patterns" | LC_ALL=C sort -u >"$workdir/merged"
 			else
 				LC_ALL=C sort -u "$workdir/kept" >"$workdir/merged"
 			fi
 		elif [ -n "$target" ]; then
-			LC_ALL=C sort -u "$workdir/allowed" >"$workdir/merged"
+			LC_ALL=C sort -u "$workdir/kept" >"$workdir/merged"
 		else
 			LC_ALL=C sort -u "$patterns" >"$workdir/merged"
 		fi

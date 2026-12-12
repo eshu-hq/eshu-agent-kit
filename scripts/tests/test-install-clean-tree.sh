@@ -377,12 +377,10 @@ mkdir "${race_exclude}.kit-lock"
 KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; unexclude_installed_paths "$2"' _ "${kit}" "${repoRace}" >/dev/null 2>&1 &
 race_pid=$!
 sleep 2
-rule_name="$(basename "$(printf '%s\n' "${kit}"/rules/*.md | rg -v 'README' | head -n 1)")"
-mkdir -p "${linkedRace}/.claude/rules"
-ln -sfn "${kit}/rules/${rule_name}" "${linkedRace}/.claude/rules/${rule_name}"
+rm "${repoRace}/.agy/agents/review-eshu.md" "${linkedRace}/.agy/agents/review-eshu.md"
 rmdir "${race_exclude}.kit-lock"
 race_rc=0 && wait "${race_pid}" || race_rc=$?
-if [ "${race_rc}" = 0 ] && is_ignored "${linkedRace}" ".claude/rules/${rule_name}"; then
+if [ "${race_rc}" = 0 ] && ! rg -q 'agy/agents/review-eshu\.md$' "${race_exclude}" && rg -q 'eshu-agent-kit:start' "${race_exclude}"; then
 	ok "uninstall computes remaining inside the lock"
 else
 	no "uninstall computes remaining inside the lock (rc=${race_rc})"
@@ -394,10 +392,15 @@ new_repo "${repoLock}"
 lock_exclude="$(exclude_of "${repoLock}")"
 setsid bash -c 'source "$1/scripts/lib/install-exclude.sh"; kit_remaining_patterns() { sleep 10; }; KIT_DIR="$1" unexclude_installed_paths "$2"' _ "${kit}" "${repoLock}" >/dev/null 2>&1 &
 term_pid=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-	[ -d "${lock_exclude}.kit-lock" ] && break
+lock_seen=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+	if [ -d "${lock_exclude}.kit-lock" ]; then
+		lock_seen=1
+		break
+	fi
 	sleep 0.3
 done
+check "TERM target lock exists before TERM is sent" test "${lock_seen}" = 1
 kill -TERM -"${term_pid}" 2>/dev/null || true
 wait "${term_pid}" 2>/dev/null || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -413,6 +416,69 @@ else
 	no "stale lock error names lock and removal"
 fi
 rmdir "${lock_exclude}.kit-lock"
+
+# --- r3: root/ both orders, kit upgrade, never-add, spaces, speed.
+repoR2="${work}/repoR2"; new_repo "${repoR2}"; mkdir -p "${repoR2}/root"
+"${kit}/install.sh" --agents --repo "${repoR2}/root" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${repoR2}" >/dev/null 2>&1
+check "root/ installed first stays ignored after repo-root install" is_ignored "${repoR2}" root/.agy/agents/review-eshu.md
+check "repo root ignored after root/-first install order" is_ignored "${repoR2}" .agy/agents/review-eshu.md
+"${kit}/install.sh" --uninstall --repo "${repoR2}" >/dev/null 2>&1
+check "uninstalling repo root keeps root/ ignored" is_ignored "${repoR2}" root/.agy/agents/review-eshu.md
+check "uninstalling repo root keeps root/ clean except pins" clean_except_pins "${repoR2}"
+cp -a "${kit}" "${work}/kitB"
+printf '\nupgraded kit change\n' >>"${work}/kitB/agents/review-eshu.md"
+printf ' ' >>"${work}/kitB/hooks/muse/hooks.json"
+repoUp="${work}/repoUp"; new_repo "${repoUp}"
+"${kit}/install.sh" --agents --hooks --repo "${repoUp}" >/dev/null 2>&1
+check "pre-upgrade install is clean" is_clean "${repoUp}"
+"${work}/kitB/install.sh" --skills --repo "${repoUp}" >/dev/null 2>&1
+check "kit upgrade keeps copied agent ignored" is_ignored "${repoUp}" .agents/agents/review-eshu.md
+check "kit upgrade keeps preserved muse hooks.json ignored" is_ignored "${repoUp}" .muse/hooks.json
+check "kit upgrade --skills reinstall stays clean" is_clean "${repoUp}"
+repoC="${work}/repoC"; new_repo "${repoC}"; mkdir -p "${repoC}/scripts"
+cp "${kit}/scripts/watch-pr.sh" "${repoC}/scripts/watch-pr.sh"
+"${kit}/install.sh" --hooks --repo "${repoC}" >/dev/null 2>&1
+check "byte-identical regular file in symlink-only path stays visible" is_visible "${repoC}" scripts/watch-pr.sh
+repoUA="${work}/repoUA"; new_repo "${repoUA}"
+"${kit}/install.sh" --agents --repo "${repoUA}" >/dev/null 2>&1
+mkdir -p "${repoUA}/scripts"; cp "${kit}/scripts/watch-pr.sh" "${repoUA}/scripts/watch-pr.sh"
+check "never-excluded copy is visible before uninstall" is_visible "${repoUA}" scripts/watch-pr.sh
+"${kit}/install.sh" --uninstall --repo "${repoUA}" >/dev/null 2>&1
+check "uninstall never adds a never-excluded copy" is_visible "${repoUA}" scripts/watch-pr.sh
+"${kit}/install.sh" --agents --repo "${sep_linked}" >/dev/null 2>&1
+rm "${sep_linked}/.agy/agents/review-eshu.md"
+printf 'consumer own\n' >"${sep_linked}/.agy/agents/review-eshu.md"
+"${kit}/install.sh" --skills --repo "${sep_linked}" >/dev/null 2>&1
+check "separate-git-dir consumer replacement in target stays visible" is_visible "${sep_linked}" .agy/agents/review-eshu.md
+mkdir -p "${work}/sp"; sp_main="${work}/sp/wt 2"; new_repo "${sp_main}"
+sp_wt="${work}/sp/wt"; git -C "${sp_main}" worktree add -q "${sp_wt}" HEAD >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${sp_main}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${sp_wt}" >/dev/null 2>&1
+"${kit}/install.sh" --uninstall --repo "${sp_main}" >/dev/null 2>&1
+check "worktree wt stays clean beside wt 2 after its uninstall" is_clean "${sp_wt}"
+repo16="${work}/repo16"; new_repo "${repo16}"
+"${kit}/install.sh" --agents --hooks --rules --repo "${repo16}" >/dev/null 2>&1
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+	git -C "${repo16}" worktree add -q "${work}/wt16-${i}" HEAD >/dev/null 2>&1
+	for d in .agy .agents .claude .codex .cursor .opencode .muse; do cp -a "${repo16}/${d}" "${work}/wt16-${i}/${d}"; done
+done
+start16="${SECONDS}"
+KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; exclude_installed_paths "$2" skills' _ "${kit}" "${repo16}"
+elapsed16=$((SECONDS - start16))
+if [ "${elapsed16}" -lt 5 ] && is_clean "${repo16}"; then ok "reinstall with 16 worktrees is fast (${elapsed16}s)"; else no "reinstall with 16 worktrees is fast (${elapsed16}s)"; fi
+pids=()
+for _ in 1 2 3 4 5 6 7 8; do
+	KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; exclude_installed_paths "$2" skills' _ "${kit}" "${repo16}" &
+	pids+=($!)
+done
+conc16_rc=0; for pid in "${pids[@]}"; do wait "${pid}" || conc16_rc=1; done
+if [ "${conc16_rc}" = 0 ] && is_clean "${repo16}"; then ok "concurrent reinstalls with 16 worktrees all succeed"; else no "concurrent reinstalls with 16 worktrees all succeed"; fi
+repoE="${work}/repoE"; new_repo "${repoE}"; excludeE="$(exclude_of "${repoE}")"
+"${kit}/install.sh" --agents --repo "${repoE}" >/dev/null 2>&1
+rm -rf "${repoE}/.agy" "${repoE}/.agents" "${repoE}/.claude" "${repoE}/.codex" "${repoE}/.cursor" "${repoE}/.opencode"
+"${kit}/install.sh" --uninstall --repo "${repoE}" >/dev/null 2>&1
+if ! rg -q 'eshu-agent-kit:start' "${excludeE}"; then ok "uninstall with no remaining entries drops the block"; else no "uninstall with no remaining entries drops the block"; fi
 
 printf '\ninstall-clean-tree: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
