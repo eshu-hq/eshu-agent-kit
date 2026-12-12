@@ -32,11 +32,16 @@ RE_CONST_SPEC = re.compile(rf"^\s*{_IDL}(?:\s*=|\s+\S|\s*$)")
 RE_CLEARENV_CALL = re.compile(r"\bClearenv\s*\(")
 RE_ENV_MUT_CALL = re.compile(r"\b(?:Unsetenv|Setenv)\s*\(")
 RE_ADDR_OF = re.compile(rf"(?<![&A-Za-z0-9_)\]])&\s*\(*\s*({_ID})\b")
-RE_CASE_LABEL = re.compile(r"^\s*(?:case\b[^:]*:|default\s*:)\s*")
-RE_CTRL_PREFIX = re.compile(r"^\s*(?:if|for|switch)\s+")
+RE_CASE_START = re.compile(r"^\s*case\b")
+RE_DEFAULT_START = re.compile(r"^\s*default\s*:")
+RE_STMT_LABELS = re.compile(rf"^(?:\s*{_ID}\s*:(?!=)\s*)+")
+RE_CTRL_PREFIX = re.compile(r"^\s*(?:(?:\}\s*else\s+)?if|for|switch)\s+")
 
 
 def _skip_go_quote(text, i):
+    if text[i] == "`":
+        end = text.find("`", i + 1)
+        return end + 1 if end != -1 else len(text)
     m = (RE_GO_DQ if text[i] == '"' else RE_GO_SQ).match(text, i)
     return m.end() if m else len(text)
 
@@ -54,15 +59,10 @@ def strip_go_line_comments(line):
     out, i, n = [], 0, len(line)
     while i < n:
         ch = line[i]
-        if ch in ('"', "'"):
+        if ch in ('"', "'", "`"):
             end = _skip_go_quote(line, i)
             out.append(line[i:end])
             i = end
-        elif ch == "`":
-            end = line.find("`", i + 1)
-            stop = n if end == -1 else end + 1
-            out.append(line[i:stop])
-            i = stop
         elif line.startswith("//", i):
             break
         elif line.startswith("/*", i):
@@ -89,10 +89,7 @@ def _strip_go_comments_and_raw_strings(src):
         elif ch == "`":
             end = src.find("`", i + 1)
             stop = n if end == -1 else end + 1
-            if end == i + 1:
-                out.append("``")
-            else:
-                out.extend("\n" if c == "\n" else " " for c in src[i:stop])
+            out.append("``") if end == i + 1 else out.extend("\n" if c == "\n" else " " for c in src[i:stop])
             i = stop
         elif src.startswith("//", i):
             j = src.find("\n", i + 2)
@@ -116,24 +113,16 @@ def _extract_t_skip_calls(code_line, orig_line=None):
     calls, i, n = [], 0, len(code_line)
     while i < n:
         ch = code_line[i]
-        if ch in ('"', "'"):
+        if ch in ('"', "'", "`"):
             i = _skip_go_quote(code_line, i)
-            continue
-        if ch == "`":
-            end = code_line.find("`", i + 1)
-            i = end + 1 if end != -1 else n
             continue
         m = RE_T_SKIP_START.match(code_line, i)
         if m and _ident_boundary(code_line, i):
             j, depth = m.end(), 1
             while j < n and depth > 0:
                 cj = code_line[j]
-                if cj in ('"', "'"):
+                if cj in ('"', "'", "`"):
                     j = _skip_go_quote(code_line, j)
-                    continue
-                if cj == "`":
-                    end = code_line.find("`", j + 1)
-                    j = end + 1 if end != -1 else n
                     continue
                 depth += 1 if cj == "(" else (-1 if cj == ")" else 0)
                 j += 1
@@ -193,18 +182,14 @@ def _stmt_mutates_dsn_env(stmt, dsn_var):
             return True
         m = RE_ENV_MUT_CALL.match(stmt, i)
         if m and _ident_boundary(stmt, i):
-            j = m.end()
-            while j < n and stmt[j].isspace():
-                j += 1
-            dm = RE_GO_DQ.match(stmt, j)
+            rest = stmt[m.end() :].lstrip()
+            dm = RE_GO_DQ.match(rest)
             if not dm:
                 return True
-            key, k = dm.group(0)[1:-1], dm.end()
-            while k < n and stmt[k].isspace():
-                k += 1
-            if "\\" in key or k >= n or stmt[k] not in (",", ")") or key == dsn_var:
+            key, after = dm.group(0)[1:-1], rest[dm.end() :].lstrip()
+            if "\\" in key or not after or after[0] not in (",", ")") or key == dsn_var:
                 return True
-            i = dm.end()
+            i = m.end() + (len(stmt[m.end() :]) - len(rest)) + dm.end()
             continue
         i += 1
     return False
@@ -241,14 +226,9 @@ def _extract_brace_bodies(stmt):
 def _scan_decl_block(text, start_depth):
     """Scan var/const (...) segment tracking paren depth; return (specs_at_depth1, close_idx, new_depth)."""
     specs, seg_start, seg_depth, depth, i, n = [], 0, start_depth, start_depth, 0, len(text)
-
-    def _emit(end):
-        if seg_depth == 1 and text[seg_start:end].strip():
-            specs.append(text[seg_start:end].strip())
-
     while i < n:
         ch = text[i]
-        if ch in ('"', "'"):
+        if ch in ('"', "'", "`"):
             i = _skip_go_quote(text, i)
             continue
         if ch == "(":
@@ -256,13 +236,16 @@ def _scan_decl_block(text, start_depth):
         elif ch == ")":
             depth -= 1
             if depth == 0:
-                _emit(i)
+                if seg_depth == 1 and text[seg_start:i].strip():
+                    specs.append(text[seg_start:i].strip())
                 return specs, i, 0
         elif ch == ";" and depth == 1:
-            _emit(i)
+            if seg_depth == 1 and text[seg_start:i].strip():
+                specs.append(text[seg_start:i].strip())
             seg_start, seg_depth = i + 1, 1
         i += 1
-    _emit(n)
+    if seg_depth == 1 and text[seg_start:n].strip():
+        specs.append(text[seg_start:n].strip())
     return specs, -1, depth
 
 
@@ -285,49 +268,67 @@ def _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars, addr_taken=None, allow_bi
     _clear_names(",".join(lhs), val_vars, ok_vars)
     if not allow_bind:
         return
+    def _add(name, dst):
+        if name != "_" and name not in tainted:
+            dst.add(name)
+
     de = re.escape(dsn_var)
-    if re.fullmatch(rf'os\.LookupEnv\(\s*"{de}"\s*\)', rhs):
-        if len(lhs) == 2:
-            if lhs[0] != "_" and lhs[0] not in tainted:
-                val_vars.add(lhs[0])
-            if lhs[1] != "_" and lhs[1] not in tainted:
-                ok_vars.add(lhs[1])
-    elif re.fullmatch(rf'os\.Getenv\(\s*"{de}"\s*\)|strings\.TrimSpace\(\s*os\.Getenv\(\s*"{de}"\s*\)\s*\)', rhs):
-        if len(lhs) == 1 and lhs[0] != "_" and lhs[0] not in tainted:
-            val_vars.add(lhs[0])
-    else:
-        tm = re.fullmatch(rf"strings\.TrimSpace\(\s*({_ID})\s*\)", rhs)
-        if tm and tm.group(1) in prev_vals and len(lhs) == 1 and lhs[0] != "_" and lhs[0] not in tainted:
-            val_vars.add(lhs[0])
+    tm = re.fullmatch(rf"strings\.TrimSpace\(\s*({_ID})\s*\)", rhs)
+    if re.fullmatch(rf'os\.LookupEnv\(\s*"{de}"\s*\)', rhs) and len(lhs) == 2:
+        _add(lhs[0], val_vars)
+        _add(lhs[1], ok_vars)
+    elif len(lhs) == 1 and (
+        re.fullmatch(rf'os\.Getenv\(\s*"{de}"\s*\)|strings\.TrimSpace\(\s*os\.Getenv\(\s*"{de}"\s*\)\s*\)', rhs)
+        or (tm and tm.group(1) in prev_vals)
+    ):
+        _add(lhs[0], val_vars)
 
 
 def _process_decl_spec(kind, spec, dsn_var, val_vars, ok_vars, addr_taken, allow_bind):
-    if kind == "const":
-        cm = RE_CONST_SPEC.match(spec)
-        if cm:
-            _clear_names(cm.group(1), val_vars, ok_vars)
-    elif "=" in spec and not spec.startswith("var "):
+    if kind != "const" and "=" in spec and not spec.startswith("var "):
         _update_dsn_vars("var " + spec, dsn_var, val_vars, ok_vars, addr_taken, allow_bind)
     else:
-        vm = RE_VAR_SPEC.match(spec)
-        if vm:
-            _clear_names(vm.group(1), val_vars, ok_vars)
+        dm = (RE_CONST_SPEC if kind == "const" else RE_VAR_SPEC).match(spec)
+        if dm:
+            _clear_names(dm.group(1), val_vars, ok_vars)
     _process_brace_bodies(spec, dsn_var, val_vars, ok_vars, addr_taken, [None, 0])
+
+
+def _split_case_clause(stmt):
+    """If stmt starts with `case ...:` or `default:`, return (header_expr, body_stmt); else None."""
+    dm = RE_DEFAULT_START.match(stmt)
+    if dm:
+        return "", stmt[dm.end() :].strip()
+    cm = RE_CASE_START.match(stmt)
+    if not cm:
+        return None
+    i, n, depth = cm.end(), len(stmt), 0
+    while i < n:
+        ch = stmt[i]
+        if ch in ('"', "'", "`"):
+            i = _skip_go_quote(stmt, i)
+            continue
+        if ch == ":" and depth == 0:
+            if i + 1 < n and stmt[i + 1] == "=":
+                i += 2
+                continue
+            return stmt[cm.end() : i].strip(), stmt[i + 1 :].strip()
+        depth += 1 if ch in "([{" else (-1 if ch in ")]}" and depth > 0 else 0)
+        i += 1
+    return None
 
 
 def _process_brace_bodies(stmt, dsn_var, val_vars, ok_vars, addr_taken, block_state):
     for body, is_closed in _extract_brace_bodies(stmt):
         sub_state = [None, 0] if is_closed else block_state
         for sub in _split_top_level(body, ";"):
-            sub_s = RE_CASE_LABEL.sub("", sub).strip()
-            if sub_s:
-                _process_stmt(sub_s, dsn_var, val_vars, ok_vars, addr_taken, False, sub_state)
+            if sub.strip():
+                _process_stmt(sub.strip(), dsn_var, val_vars, ok_vars, addr_taken, False, sub_state)
 
 
 def _process_stmt(stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind, block_state):
     if block_state[0] is not None:
-        kind = block_state[0]
-        specs, close_idx, new_depth = _scan_decl_block(stmt, block_state[1])
+        kind, (specs, close_idx, new_depth) = block_state[0], _scan_decl_block(stmt, block_state[1])
         for spec in specs:
             _process_decl_spec(kind, spec, dsn_var, val_vars, ok_vars, addr_taken, allow_bind)
         if close_idx == -1:
@@ -339,6 +340,15 @@ def _process_stmt(stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind, bloc
             if sub.strip():
                 _process_stmt(sub.strip(), dsn_var, val_vars, ok_vars, addr_taken, allow_bind, block_state)
         return
+    case_parts = _split_case_clause(stmt)
+    if case_parts is not None:
+        for part in case_parts:
+            if part:
+                _process_stmt(part, dsn_var, val_vars, ok_vars, addr_taken, False, block_state)
+        return
+    stmt = RE_STMT_LABELS.sub("", stmt, count=1)
+    if not stmt:
+        return
     dm = RE_DECL_BLOCK_START.match(stmt)
     if dm:
         block_state[0], block_state[1] = dm.group(1), 1
@@ -346,14 +356,6 @@ def _process_stmt(stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind, bloc
         return
     _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind)
     _process_brace_bodies(stmt, dsn_var, val_vars, ok_vars, addr_taken, block_state)
-
-
-def _process_prev_lines(prev_entries, dsn_var, val_vars, ok_vars, addr_taken):
-    block_state = [None, 0]
-    for ln, allow_bind in prev_entries:
-        for part in _split_top_level(ln, ";"):
-            if part.strip():
-                _process_stmt(part.strip(), dsn_var, val_vars, ok_vars, addr_taken, allow_bind, block_state)
 
 
 def _cond_implies_dsn_empty(cond, dsn_var, val_vars, ok_vars):
@@ -368,31 +370,25 @@ def _cond_implies_dsn_empty(cond, dsn_var, val_vars, ok_vars):
         return any(_cond_implies_dsn_empty(p, dsn_var, val_vars, ok_vars) for p in and_parts)
     de = re.escape(dsn_var)
     raw_env = rf'os\.Getenv\(\s*"{de}"\s*\)'
-    exprs = [raw_env, rf"strings\.TrimSpace\(\s*{raw_env}\s*\)"]
-    for v in sorted(val_vars):
-        ve = re.escape(v)
-        exprs.extend((ve, rf"strings\.TrimSpace\(\s*{ve}\s*\)"))
+    exprs = [raw_env, rf"strings\.TrimSpace\(\s*{raw_env}\s*\)"] + [
+        p for v in sorted(val_vars) for p in (re.escape(v), rf"strings\.TrimSpace\(\s*{re.escape(v)}\s*\)")
+    ]
     vp = "(?:" + "|".join(exprs) + ")"
     if re.fullmatch(
         rf'(?:{vp}\s*==\s*(?:""|``)|(?:""|``)\s*==\s*{vp}|len\(\s*{vp}\s*\)\s*==\s*0|0\s*==\s*len\(\s*{vp}\s*\))', s
     ):
         return True
-    for ok in sorted(ok_vars):
-        oe = re.escape(ok)
-        if re.fullmatch(rf"(?:!\s*{oe}|{oe}\s*==\s*false|false\s*==\s*{oe}|{oe}\s*!=\s*true|true\s*!=\s*{oe})", s):
-            return True
-    return False
+    return any(
+        re.fullmatch(rf"(?:!\s*{oe}|{oe}\s*==\s*false|false\s*==\s*{oe}|{oe}\s*!=\s*true|true\s*!=\s*{oe})", s)
+        for oe in (re.escape(ok) for ok in sorted(ok_vars))
+    )
 
 
 def _if_guards_dsn_var(if_line, prev_entries, dsn_var):
     m = RE_IF_HEADER.match(if_line)
-    if not m:
-        return False
-    brace_parts = _split_top_level(if_line[m.end() :], "{")
-    if len(brace_parts) < 2:
-        return False
-    semi_parts = _split_top_level(brace_parts[0].strip(), ";")
-    if len(semi_parts) > 2:
+    brace_parts = _split_top_level(if_line[m.end() :], "{") if m else ()
+    semi_parts = _split_top_level(brace_parts[0].strip(), ";") if len(brace_parts) >= 2 else ()
+    if not semi_parts or len(semi_parts) > 2:
         return False
     init_stmt = semi_parts[0] if len(semi_parts) == 2 else ""
     cond = semi_parts[-1].strip()
@@ -400,8 +396,11 @@ def _if_guards_dsn_var(if_line, prev_entries, dsn_var):
     if _stmt_mutates_dsn_env("\n".join(all_stmts), dsn_var):
         return False
     addr_taken = {name for s in all_stmts for name in RE_ADDR_OF.findall(_blank_quotes(s))}
-    val_vars, ok_vars = set(), set()
-    _process_prev_lines(prev_entries, dsn_var, val_vars, ok_vars, addr_taken)
+    val_vars, ok_vars, block_state = set(), set(), [None, 0]
+    for ln, allow_bind in prev_entries:
+        for part in _split_top_level(ln, ";"):
+            if part.strip():
+                _process_stmt(part.strip(), dsn_var, val_vars, ok_vars, addr_taken, allow_bind, block_state)
     if init_stmt:
         _process_stmt(init_stmt.strip(), dsn_var, val_vars, ok_vars, addr_taken, True, [None, 0])
     _process_brace_bodies(cond, dsn_var, val_vars, ok_vars, addr_taken, [None, 0])
@@ -429,9 +428,7 @@ def _collect_prev_lines(clean_lines, end_idx):
 def _prefix_inside_if_body(prefix):
     """Return True iff prefix starts with an `if ... {` whose body block is still open at end of prefix."""
     m = RE_IF_HEADER.match(prefix)
-    if not m:
-        return False
-    no_str = _blank_quotes(prefix[m.end() :])
+    no_str = _blank_quotes(prefix[m.end() :]) if m else ""
     open_idx = no_str.find("{")
     if open_idx == -1:
         return False
@@ -443,31 +440,30 @@ def _prefix_inside_if_body(prefix):
     return depth > 0
 
 
+def _walk_braces_rev(text, depth):
+    for ch in reversed(_blank_quotes(text)):
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            if depth == 0:
+                return 0, True
+            depth -= 1
+    return depth, False
+
+
 def _has_enclosing_dsn_if_guard(clean_lines, cur_line, call_start, lineno, dsn_var):
     prefix = cur_line[:call_start]
     if _prefix_inside_if_body(prefix):
         return _if_guards_dsn_var(prefix, _collect_prev_lines(clean_lines, lineno - 1) if clean_lines else [], dsn_var)
     if not clean_lines or lineno <= 1 or lineno > len(clean_lines):
         return False
-    depth = 0
-    for ch in reversed(_blank_quotes(prefix)):
-        if ch == "}":
-            depth += 1
-        elif ch == "{":
-            if depth == 0:
-                return False
-            depth -= 1
+    depth, hit_open = _walk_braces_rev(prefix, 0)
+    if hit_open:
+        return False
     if_idx = None
     for idx in range(lineno - 2, max(-1, lineno - 12), -1):
-        stripped, unmatched_open = clean_lines[idx], False
-        for ch in reversed(_blank_quotes(stripped)):
-            if ch == "}":
-                depth += 1
-            elif ch == "{":
-                if depth == 0:
-                    unmatched_open = True
-                    break
-                depth -= 1
+        stripped = clean_lines[idx]
+        depth, unmatched_open = _walk_braces_rev(stripped, depth)
         if unmatched_open:
             if not RE_IF_HEADER.match(stripped):
                 return False

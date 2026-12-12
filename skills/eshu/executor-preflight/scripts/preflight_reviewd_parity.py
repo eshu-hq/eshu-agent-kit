@@ -55,13 +55,25 @@ RE_BACKTICK_HEX = re.compile(r"`([0-9a-f]{7,40})`")
 
 
 def run_git(repo_dir, *args):
-    return subprocess.run(
+    res = subprocess.run(
         ["git", "-C", repo_dir, *args],
         capture_output=True,
-        text=True,
-        errors="replace",
         check=False,
     )
+    return subprocess.CompletedProcess(
+        res.args,
+        res.returncode,
+        res.stdout.decode("utf-8", errors="replace"),
+        res.stderr.decode("utf-8", errors="replace"),
+    )
+
+
+def _split_lf(text):
+    """Split strictly on LF (matching git line numbering), stripping trailing CR per line."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
 
 
 def resolve_merge_base(repo_dir, base_ref):
@@ -86,7 +98,7 @@ def parse_workflow_paths(yaml_text):
     paths = set()
     in_paths = False
     paths_indent = 0
-    for raw in yaml_text.splitlines():
+    for raw in _split_lf(yaml_text):
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -125,7 +137,7 @@ def check_pr_live_enrollment(repo_dir, base_ref):
 
     live_files = sorted(
         line.strip()
-        for line in diff_res.stdout.splitlines()
+        for line in _split_lf(diff_res.stdout)
         if line.strip().startswith(POSTGRES_STORAGE_PREFIX) and line.strip().endswith("_live_test.go")
     )
     if not live_files:
@@ -139,7 +151,7 @@ def check_pr_live_enrollment(repo_dir, base_ref):
     ls_res = run_git(repo_dir, "ls-tree", "--name-only", "HEAD", f"{INVENTORY_DIR}/")
     inv_files = sorted(
         line.strip()
-        for line in ls_res.stdout.splitlines()
+        for line in _split_lf(ls_res.stdout)
         if line.strip().endswith(".json")
     )
 
@@ -303,8 +315,7 @@ def extract_removed_ctes_for_file(diff_text):
     added_lines = []
     prev_context_comma = False
 
-    for raw in diff_text.split("\n"):
-        line = raw[:-1] if raw.endswith("\r") else raw
+    for line in _split_lf(diff_text):
         if line.startswith("@@"):
             if current_removed:
                 removed_hunks.append(current_removed)
@@ -359,7 +370,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
     if diff_names.returncode != 0:
         return ("removed-sql-refs", "FAIL", f"git diff failed: {diff_names.stderr.strip()}", diff_names.stderr.strip())
 
-    changed_files = {line.strip() for line in diff_names.stdout.splitlines() if line.strip()}
+    changed_files = {line.strip() for line in _split_lf(diff_names.stdout) if line.strip()}
     target_files = sorted(
         f for f in changed_files if f.endswith(".sql") or (f.endswith(".go") and not f.endswith("_test.go"))
     )
@@ -392,7 +403,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
 
     hits = []
     hit_locs = []
-    for line in gres.stdout.splitlines():
+    for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
         rest = line[len("HEAD:") :]
