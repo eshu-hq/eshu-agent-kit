@@ -14,7 +14,7 @@
 # on non-push/non-PR commands, on --dry-run/--delete pushes, on non-body PR
 # edits, on piped stdin (`--body-file -`) for body checks (diff checks still
 # run), and when KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set globally
-# or as a command-segment prefix.
+# or as a command-segment prefix. Per-check waiver: KIT_PROOF_GATE_SKIP=<check>[,...].
 set -uo pipefail
 
 [ "${KIT_PROOF_GATE_OFF:-0}" = "1" ] && exit 0

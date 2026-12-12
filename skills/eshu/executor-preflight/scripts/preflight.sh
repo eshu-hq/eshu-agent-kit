@@ -89,11 +89,14 @@ fi
 
 base_resolved=""
 if [[ -n "${base_ref}" ]]; then
-	if ! git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
+	if [[ "${base_ref}" != refs/* && "${base_ref}" != origin/* ]] && git_repo rev-parse --verify --quiet "origin/${base_ref}^{commit}" >/dev/null; then
+		base_resolved="origin/${base_ref}"
+	elif git_repo rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null; then
+		base_resolved="${base_ref}"
+	else
 		echo "error: base ref not found: ${base_ref}" >&2
 		exit 2
 	fi
-	base_resolved="${base_ref}"
 elif git_repo rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null; then
 	base_resolved="origin/main"
 elif git_repo rev-parse --verify --quiet 'main^{commit}' >/dev/null; then

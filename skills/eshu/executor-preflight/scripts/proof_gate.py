@@ -26,16 +26,10 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import preflight_reviewd_parity as parity  # noqa: E402
+import proof_gate_parity as gate_parity  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
 PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
-DEFAULT_PG_LIVE_ENVS = (
-    "ESHU_POSTGRES_DSN",
-    "ESHU_POSTGRES_TEST_DSN",
-    "ESHU_POSTGRES_DISPOSABLE",
-    "ESHU_PROJECTOR_CLAIM_DEADLOCK_PROOF_DSN",
-    "ESHU_REDUCER_FAIRNESS_PROOF_DSN",
-)
 RE_STRING_LIT = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|\'(?:\\.|[^\'\\])*\'')
 RE_T_SKIP = re.compile(r"\bt\.Skipf?\s*\(")
 RE_TIME_SLEEP = re.compile(r"\btime\.Sleep\s*\(")
@@ -70,6 +64,14 @@ def _ref_exists_fast(common_dir, full_ref):
 
 def resolve_base_ref(repo_dir, common_dir, explicit_base):
     if explicit_base:
+        if not explicit_base.startswith(("origin/", "refs/")):
+            origin_short = f"origin/{explicit_base}"
+            origin_full = f"refs/remotes/origin/{explicit_base}"
+            if common_dir and _ref_exists_fast(common_dir, origin_full):
+                return origin_short
+            res = run_git(repo_dir, "rev-parse", "--verify", "--quiet", f"{origin_short}^{{commit}}")
+            if res.returncode == 0:
+                return origin_short
         return explicit_base
     for short_ref, full_ref in (
         ("origin/main", "refs/remotes/origin/main"),
@@ -93,7 +95,7 @@ def _read_head_file(repo_dir, rel):
 
 def _load_pg_live_env_regex(repo_dir):
     """Build os.Getenv/os.LookupEnv regex from default + contract DSNS/ADMIN_ENVS via static AST."""
-    envs = set(DEFAULT_PG_LIVE_ENVS)
+    envs = set(gate_parity.DEFAULT_PG_LIVE_ENVS)
     raw = _read_head_file(repo_dir, PG_CONTRACT_PATH)
     if raw:
         try:
@@ -135,7 +137,11 @@ def check_live_enrollment(repo_dir, am_files):
     for rel in test_go_files:
         content = _read_head_file(repo_dir, rel) or ""
         is_pg_live = rel.startswith(parity.POSTGRES_STORAGE_PREFIX) and rel.endswith("_live_test.go")
-        if is_pg_live or (pg_live_gate_re and pg_live_gate_re.search(content)):
+        has_live_gate = bool(
+            gate_parity.RE_TEST_FUNC.search(content)
+            and ((pg_live_gate_re and pg_live_gate_re.search(content)) or gate_parity.RE_LIVE_HELPER.search(content))
+        )
+        if is_pg_live or has_live_gate:
             gated_files[rel] = content
 
     if not gated_files:
@@ -165,13 +171,17 @@ def check_live_enrollment(repo_dir, am_files):
     if wf_raw is None:
         violations.append(f"{parity.PR_WORKFLOW_SPEC}: unreadable at HEAD")
 
+    enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, _read_head_file)
+    violations.extend(canonical_violations)
+
     for rel, content in gated_files.items():
-        if rel not in enrolled_all:
-            violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
-            bad_files.add(rel)
-        if rel not in workflow_paths:
-            violations.append(f"{rel}: not listed in {parity.PR_WORKFLOW_SPEC}")
-            bad_files.add(rel)
+        if rel not in enrolled_canonical:
+            if rel not in enrolled_all:
+                violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
+                bad_files.add(rel)
+            if rel not in workflow_paths:
+                violations.append(f"{rel}: not listed in {parity.PR_WORKFLOW_SPEC}")
+                bad_files.add(rel)
         if rel in enrolled_readiness:
             if parity.RE_DIRECT_DISPOSABLE.search(content) and not parity.RE_FAIRNESS_OPT_IN.search(content):
                 violations.append(
@@ -283,7 +293,7 @@ def check_escape_hatches_from_diff(file_diffs):
             no_str = RE_STRING_LIT.sub('""', line)
             code_only = no_str.split("//", 1)[0]
             found = []
-            if RE_T_SKIP.search(code_only):
+            if RE_T_SKIP.search(code_only) and not (low.endswith("_test.go") and gate_parity.RE_DSN_SKIP_GUARD.search(line)):
                 found.append("t.Skip(")
             if RE_TIME_SLEEP.search(code_only):
                 found.append("time.Sleep(")
@@ -366,8 +376,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         return 0, {"ok": True, "mode": mode, "skipped": f"no merge-base with {base_ref}"}, ""
     merge_base = mb_res.stdout.strip()
 
-    ns_res = run_git(repo_dir, "diff", "--name-status", merge_base, "HEAD")
-    changed_files, am_files = [], []
+    ns_res = run_git(repo_dir, "-c", "core.quotepath=false", "diff", "--name-status", merge_base, "HEAD")
+    changed_files, am_files, modified_same_path = [], [], set()
     for line in ns_res.stdout.splitlines():
         if not line.strip():
             continue
@@ -378,6 +388,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         changed_files.append(rel)
         if st.startswith(("A", "M", "R", "C")):
             am_files.append(rel)
+        if st == "M":
+            modified_same_path.add(rel)
 
     req_ids, req_triggers = rules.compute_proof_requirements(changed_files)
     body_text, proof_text = "", ""
@@ -386,22 +398,39 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
             body_text = fh.read()
         proof_text = rules.extract_proof_section(body_text)
 
-    go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
-    file_diffs = {}
-    if go_sql_files:
-        dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_sql_files)
-        if dres.returncode == 0:
-            file_diffs = split_diff_by_file(dres.stdout)
-
-    checks = [
-        check_live_enrollment(repo_dir, am_files),
-        check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
-        rules.check_untested_source(changed_files, mode, proof_text),
-        check_escape_hatches_from_diff(file_diffs),
-    ]
+    delegated_gate = ""
+    if gate_parity.can_delegate_repo_gate(repo_dir):
+        delegated_gate = gate_parity.REPO_GATE_REL
+        checks = gate_parity.run_repo_gate(repo_dir, base_ref, mode, proof_text, rules.RE_TEST_CMD)
+        go_files = [f for f in changed_files if f.endswith(".go")]
+        file_diffs = {}
+        if go_files:
+            dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_files)
+            if dres.returncode == 0:
+                file_diffs = split_diff_by_file(dres.stdout)
+        checks.append(check_escape_hatches_from_diff(file_diffs))
+    else:
+        go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
+        file_diffs = {}
+        if go_sql_files:
+            dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_sql_files)
+            if dres.returncode == 0:
+                file_diffs = split_diff_by_file(dres.stdout)
+        checks = [
+            check_live_enrollment(repo_dir, am_files),
+            check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
+            rules.check_untested_source(
+                am_files, mode, proof_text,
+                repo_dir=repo_dir, merge_base=merge_base,
+                modified_same_path=modified_same_path, run_git_fn=run_git,
+            ),
+            check_escape_hatches_from_diff(file_diffs),
+        ]
     if mode == "pr" and body_file and os.path.isfile(body_file):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
         checks.append(rules.check_proof_rows(req_ids, req_triggers, proof_text))
+
+    gate_parity.apply_skip_waivers(checks)
 
     for chk in checks:
         if chk["status"] == "FAIL":
@@ -419,6 +448,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file=""):
         "merge_base": merge_base, "head": head_sha, "changed_files": changed_files,
         "proof_requirements": req_ids, "checks": checks, "failures": failures,
     }
+    if delegated_gate:
+        doc["delegated_repo_gate"] = delegated_gate
     err = "" if ok else rules.format_failure_report(mode, req_ids, failures, repo_dir=repo_dir)
     return (0 if ok else 1), doc, err
 

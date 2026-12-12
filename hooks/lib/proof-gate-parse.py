@@ -292,7 +292,7 @@ def collect_matches(mod, cmd, initial_dir="", inherited_env=None, depth=0):
 
 
 def _with_seg_env(seg_env, fn):
-    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF",)
+    keys = ("ESHU_PROOF_GATE_ALLOW_NO_TEST_DIFF", "KIT_PROOF_GATE_SKIP")
     saved = {k: os.environ.get(k) for k in keys}
     try:
         for k in keys:
@@ -378,7 +378,9 @@ def main():
                 if os.path.isfile(cand):
                     body_file = cand
 
-            if body_file and not m.get("skip_body_shape") and os.path.isfile(checker):
+            skip_raw = env.get("KIT_PROOF_GATE_SKIP", os.environ.get("KIT_PROOF_GATE_SKIP", ""))
+            skip_shape = pg_mod.gate_parity.is_check_skipped("pr-shape", pg_mod.gate_parity.parse_skip_checks(skip_raw))
+            if body_file and not m.get("skip_body_shape") and not skip_shape and os.path.isfile(checker):
                 sh = subprocess.run(["bash", checker, "--pr", body_file], capture_output=True, text=True, errors="replace", check=False)
                 if sh.returncode != 0:
                     combined = (sh.stdout + "\n" + sh.stderr).strip()
@@ -411,7 +413,7 @@ def main():
         if sid:
             sys.stdout.write(sid + "\n")
         sys.stderr.write("\n".join(blocks) + "\n")
-        sys.stderr.write("Override with KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 only if intentional.\n")
+        sys.stderr.write("Override per check with KIT_PROOF_GATE_SKIP=<check> or disable with KIT_PROOF_GATE_OFF=1 / CLAUDE_HOOK_ALLOW=1 only if intentional.\n")
         return 2
     return 0
 

@@ -16,6 +16,13 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+_SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import proof_gate_parity as gate_parity  # noqa: E402
+
 INVENTORY_DIR = "scripts/lib/postgres_scheduled_inventory.d"
 READINESS_INVENTORY = f"{INVENTORY_DIR}/readiness.json"
 PR_WORKFLOW_SPEC = "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"
@@ -60,6 +67,9 @@ def run_git(repo_dir, *args):
 def resolve_merge_base(repo_dir, base_ref):
     if not base_ref:
         return None, "pass --base (neither origin/main nor main resolves)"
+    if not base_ref.startswith(("origin/", "refs/")):
+        if run_git(repo_dir, "rev-parse", "--verify", "--quiet", f"origin/{base_ref}^{{commit}}").returncode == 0:
+            base_ref = f"origin/{base_ref}"
     res = run_git(repo_dir, "merge-base", "HEAD", base_ref)
     if res.returncode != 0 or not res.stdout.strip():
         return None, f"pass --base (no merge-base with {base_ref})"
@@ -161,11 +171,15 @@ def check_pr_live_enrollment(repo_dir, base_ref):
     else:
         workflow_paths = parse_workflow_paths(wf_raw)
 
+    enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, git_show_head)
+    violations.extend(canonical_violations)
+
     for rel in live_files:
-        if rel not in enrolled_all:
-            violations.append(f"{rel}: not enrolled in {INVENTORY_DIR}/*.json")
-        if rel not in workflow_paths:
-            violations.append(f"{rel}: not listed in {PR_WORKFLOW_SPEC}")
+        if rel not in enrolled_canonical:
+            if rel not in enrolled_all:
+                violations.append(f"{rel}: not enrolled in {INVENTORY_DIR}/*.json")
+            if rel not in workflow_paths:
+                violations.append(f"{rel}: not listed in {PR_WORKFLOW_SPEC}")
         if rel in enrolled_readiness:
             content = git_show_head(repo_dir, rel) or ""
             if RE_DIRECT_DISPOSABLE.search(content) and not RE_FAIRNESS_OPT_IN.search(content):
