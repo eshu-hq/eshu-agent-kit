@@ -105,7 +105,7 @@ kit_blob_owned() {
 	fi
 	[ -n "$blobs" ] || return 1
 	pat="/$(kit_escape_path "$prefix$rel")"
-	oid="$(kit_git -C "$(dirname "$path")" hash-object -- "$path" 2>/dev/null)" || return 1
+	oid="$(kit_git hash-object --no-filters --stdin <"$path" 2>/dev/null)" || return 1
 	[ -n "$oid" ] || return 1
 	while read -r boid bpat || [ -n "$boid" ]; do
 		if [ "$boid" = "$oid" ] && [ "$bpat" = "$pat" ]; then
@@ -117,44 +117,94 @@ kit_blob_owned() {
 
 # Print blob comment lines for <merged> patterns: hash a regular file
 # backing the pattern in any worktree, else keep its recorded hash.
+# Only copied locations can hold a kit-owned regular file, so symlink-
+# only patterns skip every stat and ownership probe. Every worktree is
+# probed (mixed kit versions each contribute their hash), live files
+# are hashed in one git call, and recorded hashes are also kept when
+# an unenumerable worktree may still hold an older copy.
 kit_exclude_collect_blobs() {
-	local target="$1" merged="$2" oldblobs="$3" pat rel trel root p oid boid bpat found roots
-	roots=""
+	local target="$1" merged="$2" oldblobs="$3" pat rel trel root p boid bpat
+	local roots="" preserve=0 tmpdir rc=0
 	if [ -n "$target" ]; then
-		kit_worktree_roots "$target"
+		if [ "${KIT_ROOTS_FOR:-}" != "$target" ]; then kit_worktree_roots "$target"; fi
 		roots="${KIT_ROOTS:-}"
+		preserve="${KIT_PRESERVE_UNSEEN:-0}"
 		[ -n "$roots" ] || roots="$(kit_canon_dir "$target" 2>/dev/null || printf '%s' "$target")"
 	fi
+	tmpdir="$(mktemp -d)" || return 1
+	touch "$tmpdir/cand" "$tmpdir/paths" "$tmpdir/copied" "$tmpdir/found" "$tmpdir/unfound" "$tmpdir/out"
 	while IFS= read -r pat || [ -n "$pat" ]; do
-		case "$pat" in */ | '') continue ;; esac
-		found=0
+		case "$pat" in
+		*/ | '') continue ;;
+		*/.agents/hooks.json | */.muse/hooks.json | */.agents/agents/*) ;;
+		*)
+			if [ "$preserve" = 1 ]; then printf '%s\n' "$pat" >>"$tmpdir/unfound"; fi
+			continue
+			;;
+		esac
+		rel="$(kit_unescape_path "${pat#/}")"
+		trel="${rel#"${KIT_BLOBS_PREFIX:-}"}"
+		case "$trel" in
+		.agents/hooks.json | .muse/hooks.json | .agents/agents/*) ;;
+		*)
+			if [ "$preserve" = 1 ]; then printf '%s\n' "$pat" >>"$tmpdir/unfound"; fi
+			continue
+			;;
+		esac
+		printf '%s\n' "$pat" >>"$tmpdir/copied"
 		if [ -n "$roots" ]; then
-			rel="$(kit_unescape_path "${pat#/}")"
-			trel="${rel#"${KIT_BLOBS_PREFIX:-}"}"
 			while IFS= read -r root || [ -n "$root" ]; do
 				[ -n "$root" ] || continue
 				p="$root/$rel"
-				# Only hash a file proved kit-owned at that root, so a
-				# consumer replacement kept alive by a sibling is never
-				# recorded as the kit blob for this pattern.
-				if [ -f "$p" ] && [ ! -L "$p" ] && kit_owned_at "$p" "$trel"; then
-					oid="$(kit_git -C "$root" hash-object -- "$p" 2>/dev/null)" || oid=""
-					if [ -n "$oid" ]; then
-						printf '# eshu-agent-kit:blob %s %s\n' "$oid" "$pat"
-						found=1
-					fi
-					break
+				if [ -f "$p" ] && [ ! -L "$p" ]; then
+					printf '%s\t%s\n' "$pat" "$p" >>"$tmpdir/cand"
+					printf '%s\n' "$p" >>"$tmpdir/paths"
 				fi
 			done < <(printf '%s' "$roots")
 		fi
-		if [ "$found" = 0 ] && [ -s "$oldblobs" ]; then
+	done <"$merged"
+	if [ -s "$tmpdir/paths" ]; then
+		if ! kit_git hash-object --no-filters --stdin-paths <"$tmpdir/paths" >"$tmpdir/oids" 2>/dev/null ||
+			[ "$(grep -c '' "$tmpdir/oids")" != "$(grep -c '' "$tmpdir/paths")" ]; then
+			while IFS= read -r p || [ -n "$p" ]; do
+				kit_git hash-object --no-filters --stdin <"$p" 2>/dev/null || printf '\n'
+			done <"$tmpdir/paths" >"$tmpdir/oids"
+		fi
+		paste "$tmpdir/oids" "$tmpdir/cand" >"$tmpdir/raw"
+		awk 'BEGIN { FS = "\t" } !seen[$1 FS $2]++' "$tmpdir/raw" >"$tmpdir/uniq"
+		# Prove ownership once per distinct content hash: for a
+		# copied location the proof depends only on content and
+		# pattern, so one representative stands for every root
+		# holding those bytes. A consumer replacement kept alive
+		# by a sibling is never recorded as the kit blob.
+		while IFS="$(printf '\t')" read -r boid bpat p || [ -n "$boid" ]; do
+			[ -n "$boid" ] && [ -n "$bpat" ] || continue
+			rel="$(kit_unescape_path "${bpat#/}")"
+			trel="${rel#"${KIT_BLOBS_PREFIX:-}"}"
+			if kit_owned_at "$p" "$trel"; then
+				printf '# eshu-agent-kit:blob %s %s\n' "$boid" "$bpat" >>"$tmpdir/out"
+				printf '%s\n' "$bpat" >>"$tmpdir/found"
+			fi
+		done <"$tmpdir/uniq"
+	fi
+	while IFS= read -r pat || [ -n "$pat" ]; do
+		[ -n "$pat" ] || continue
+		grep -F -x -q -- "$pat" "$tmpdir/found" || printf '%s\n' "$pat" >>"$tmpdir/unfound"
+	done <"$tmpdir/copied"
+	if [ -s "$oldblobs" ]; then
+		cat "$tmpdir/unfound" >"$tmpdir/wantold"
+		if [ "$preserve" = 1 ]; then cat "$tmpdir/found" >>"$tmpdir/wantold"; fi
+		if [ -s "$tmpdir/wantold" ]; then
 			while read -r boid bpat || [ -n "$boid" ]; do
-				if [ "$bpat" = "$pat" ]; then
-					printf '# eshu-agent-kit:blob %s %s\n' "$boid" "$bpat"
+				if grep -F -x -q -- "$bpat" "$tmpdir/wantold"; then
+					printf '# eshu-agent-kit:blob %s %s\n' "$boid" "$bpat" >>"$tmpdir/out"
 				fi
 			done <"$oldblobs"
 		fi
-	done <"$merged" | LC_ALL=C sort -u
+	fi
+	LC_ALL=C sort -u "$tmpdir/out" || rc=$?
+	rm -rf "$tmpdir"
+	return "$rc"
 }
 
 # kit_owned_at <path> <target-rel> -- ownership proof matching how

@@ -112,5 +112,35 @@ done
 "${kit}/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
 check "sibling in pre-206 kit stays clean after main uninstall" is_clean "${linked}"
 
+# --- r5: mixed-version sibling blobs and relative kit_blob_owned.
+# Finding 2: one worktree holds v1 of a copied agent, the other v2.
+# Reinstalling in the v2 worktree must keep both recorded blob hashes,
+# so the v1 copy still proves kit-owned and stays hidden.
+cp -a "${kit}" "${work}/kit-mix-v1"
+printf '\nmixed version v1\n' >>"${work}/kit-mix-v1/agents/review-eshu.md"
+r="${work}/mix-main"
+new_repo "${r}"
+linked="${work}/mix-linked"
+git -C "${r}" worktree add -q "${linked}" HEAD >/dev/null 2>&1
+"${work}/kit-mix-v1/install.sh" --agents --repo "${linked}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${r}" >/dev/null 2>&1
+excl="${r}/$(git -C "${r}" rev-parse --git-path info/exclude)"
+oid1="$(git hash-object --no-filters --stdin <"${linked}/.agents/agents/review-eshu.md")"
+oid2="$(git hash-object --no-filters --stdin <"${r}/.agents/agents/review-eshu.md")"
+if [ "${oid1}" != "${oid2}" ]; then ok "mixed-version copies have distinct blob hashes"; else no "mixed-version copies have distinct blob hashes"; fi
+check "v2 reinstall keeps sibling v1 blob hash" rg -q -F "# eshu-agent-kit:blob ${oid1} /.agents/agents/review-eshu.md" "${excl}"
+check "v2 reinstall keeps own v2 blob hash" rg -q -F "# eshu-agent-kit:blob ${oid2} /.agents/agents/review-eshu.md" "${excl}"
+"${kit}/install.sh" --skills --repo "${r}" >/dev/null 2>&1
+check "mixed-version sibling v1 copy stays hidden" is_ignored "${linked}" .agents/agents/review-eshu.md
+check "mixed-version sibling worktree stays clean" is_clean "${linked}"
+check "sibling v1 blob survives partial reinstall" rg -q -F "# eshu-agent-kit:blob ${oid1} /.agents/agents/review-eshu.md" "${excl}"
+
+# Finding 3: kit_blob_owned must accept a relative path; -C would
+# move cwd before resolving it, while hashing stdin does not.
+printf '%s /.agents/agents/review-eshu.md\n' "${oid1}" >"${work}/blobs.txt"
+rel_ok=0
+(cd "${linked}" && KIT_DIR="${kit}" KIT_BLOBS_FILE="${work}/blobs.txt" KIT_BLOBS_PREFIX='' bash -c 'source "$1/scripts/lib/install-exclude.sh"; kit_blob_owned .agents/agents/review-eshu.md .agents/agents/review-eshu.md' _ "${kit}") && rel_ok=1
+check "kit_blob_owned accepts a relative path" test "${rel_ok}" = 1
+
 printf '\ninstall-clean-tree-r4: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

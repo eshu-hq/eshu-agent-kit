@@ -180,6 +180,7 @@ kit_exclude_owned() {
 			return 0
 		fi
 		raw="$(readlink "$e")" || return 1
+		if [[ $raw == "${KIT_DIR:-/nonexistent-kit-dir}"/* && $raw != */../* && $raw != */.. && $raw != */./* && $raw != */. ]]; then return 0; fi
 		case "$raw" in
 		/*) dir="$(dirname "$raw")" ;;
 		*) dir="$(dirname "$e")/$(dirname "$raw")" ;;
@@ -271,6 +272,11 @@ kit_candidate_seen() {
 # Undo kit_escape_path for one stored pattern.
 kit_unescape_path() {
 	local s="$1" out="" i=0 c
+	case "$s" in *\\*) ;; *)
+		printf '%s' "$s"
+		return 0
+		;;
+	esac
 	while [ "$i" -lt "${#s}" ]; do
 		c="${s:i:1}"
 		if [ "$c" = "\\" ] && [ "$((i + 1))" -lt "${#s}" ]; then
@@ -292,6 +298,7 @@ kit_unescape_path() {
 kit_worktree_roots() {
 	local target="$1" top tgd wt line wtop resolved bare cand
 	KIT_ROOTS=""
+	KIT_ROOTS_FOR="$target"
 	KIT_PRESERVE_UNSEEN=0
 	KIT_SEEN_CANDIDATES=""
 	top="$(kit_git -C "$target" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -335,7 +342,7 @@ kit_worktree_roots() {
 kit_remaining_patterns() {
 	local target="$1" prefix="$2" old="$3" roots pat repo_rel trel root p kept replaced
 	[ -s "$old" ] || return 0
-	kit_worktree_roots "$target"
+	if [ "${KIT_ROOTS_FOR:-}" != "$target" ]; then kit_worktree_roots "$target"; fi
 	roots="${KIT_ROOTS:-}"
 	[ -n "$roots" ] || roots="$(kit_canon_dir "$target" 2>/dev/null || printf '%s' "$target")"
 	while IFS= read -r pat || [ -n "$pat" ]; do
@@ -420,6 +427,7 @@ kit_exclude_update_block() {
 		KIT_BLOBS_FILE="$workdir/oldblobs"
 		KIT_BLOBS_PREFIX="$prefix"
 		if [ -n "$target" ]; then
+			kit_worktree_roots "$target"
 			kit_remaining_patterns "$target" "$prefix" "$workdir/old" >"$workdir/allowed"
 			# Intersect with the old block (an empty -f file is
 			# undefined on BSD grep, so guard it): neither mode may
