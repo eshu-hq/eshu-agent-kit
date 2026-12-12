@@ -347,7 +347,7 @@ kit_remaining_patterns() {
 	[ -n "$roots" ] || roots="$(kit_canon_dir "$target" 2>/dev/null || printf '%s' "$target")"
 	while IFS= read -r pat || [ -n "$pat" ]; do
 		[ -n "$pat" ] || continue
-		repo_rel="$(kit_unescape_path "${pat#/}")"
+		case "$pat" in *\\*) repo_rel="$(kit_unescape_path "${pat#/}")" ;; *) repo_rel="${pat#/}" ;; esac
 		repo_rel="${repo_rel%/}"
 		case "$repo_rel" in
 		"$prefix"*) trel="${repo_rel#"$prefix"}" ;;
@@ -368,7 +368,7 @@ kit_remaining_patterns() {
 				fi
 				replaced=1
 			fi
-		done < <(printf '%s' "$roots")
+		done <<<"$roots"
 		if [ "$kept" = 1 ] || { [ "${KIT_PRESERVE_UNSEEN:-0}" = 1 ] && [ "$replaced" = 0 ]; }; then
 			printf '%s\n' "$pat"
 		fi
@@ -407,9 +407,11 @@ kit_exclude_update_block() {
 		trap 'cleanup; exit 143' TERM
 		mkdir -p "$(dirname "$dest")" || exit 1
 		i=0
+		tries="${KIT_EXCLUDE_LOCK_TRIES:-600}" # default 60s at 0.1s/tick (16 parallel installs need >10s); env shortens it for lock-timeout tests only
+		case "$tries" in *[!0-9]* | '' | 0) tries=600 ;; esac
 		while ! mkdir "$lock" 2>/dev/null; do
 			i=$((i + 1))
-			if [ "$i" -ge 100 ]; then
+			if [ "$i" -ge "$tries" ]; then
 				echo "error: timed out waiting for exclude lock: $lock; if no install is running, remove the stale lock dir with: rmdir \"$lock\"" >&2
 				exit 1
 			fi

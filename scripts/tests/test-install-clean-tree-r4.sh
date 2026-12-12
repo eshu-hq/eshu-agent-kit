@@ -187,5 +187,63 @@ ln -s ../../agents/mine.md "${r}/.claude/agents/mine.md"
 check "consumer agents symlink is not hidden" is_visible "${r}" .claude/agents/mine.md
 check "consumer agents symlink shows in git status" shows "${r}" 'mine\.md'
 
+# --- r6: agy in-place upgrade + --uninstall --repo must not leave a
+# hidden orphan .agents/hooks.json. The current kit template no longer
+# deep-equals the installed kit-only document, so the JSON remover
+# reports KEPT; the recorded blob hash (recorded only for kit-only
+# documents) still proves ownership, so uninstall removes the file.
+cp -a "${kit}" "${work}/kit-agy-upg"
+r="${work}/agy-upgrade-uninstall"
+new_repo "${r}"
+"${work}/kit-agy-upg/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+check "agy upgrade: kit-only hooks.json ignored before upgrade" is_ignored "${r}" .agents/hooks.json
+sed -i 's/"timeout": 10/"timeout": 11/g' "${work}/kit-agy-upg/hooks/agy/hooks.json"
+printf 'v2\n' >>"${work}/kit-agy-upg/VERSION"
+"${work}/kit-agy-upg/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "agy upgrade uninstall removes hooks.json (no orphan)" test ! -e "${r}/.agents/hooks.json"
+check "agy upgrade uninstall leaves path unhidden" is_visible "${r}" .agents/hooks.json
+check "agy upgrade uninstall leaves git status clean" is_clean "${r}"
+
+# A merged consumer+kit hooks.json never gets a recorded blob, so the
+# same upgrade + uninstall must keep the whole file, visible.
+cp -a "${kit}" "${work}/kit-agy-merged"
+r="${work}/agy-merged-uninstall"
+new_repo "${r}"
+mkdir -p "${r}/.agents"
+printf '{"consumer":{"Stop":[{"type":"command","command":"echo mine"}]}}\n' >"${r}/.agents/hooks.json"
+"${work}/kit-agy-merged/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+sed -i 's/"timeout": 10/"timeout": 11/g' "${work}/kit-agy-merged/hooks/agy/hooks.json"
+"${work}/kit-agy-merged/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "merged hooks.json is preserved by upgrade uninstall" test -f "${r}/.agents/hooks.json"
+check "merged hooks.json stays visible after upgrade uninstall" is_visible "${r}" .agents/hooks.json
+check "merged hooks.json keeps consumer key" rg -q 'consumer' "${r}/.agents/hooks.json"
+
+# A user-edited kit-only copy matches neither the new template nor
+# its recorded blob, so upgrade uninstall preserves it, visible.
+cp -a "${kit}" "${work}/kit-agy-edit"
+r="${work}/agy-edited-uninstall"
+new_repo "${r}"
+"${work}/kit-agy-edit/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+sed -i 's/"timeout": 10/"timeout": 99/g' "${r}/.agents/hooks.json"
+sed -i 's/"timeout": 10/"timeout": 11/g' "${work}/kit-agy-edit/hooks/agy/hooks.json"
+"${work}/kit-agy-edit/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "user-edited agy hooks.json is preserved by uninstall" test -f "${r}/.agents/hooks.json"
+check "user-edited agy hooks.json is visible after uninstall" is_visible "${r}" .agents/hooks.json
+
+# Without python3 the JSON remover cannot run; a kit-only file whose
+# recorded blob still matches must still be removed, not hidden.
+cp -a "${kit}" "${work}/kit-agy-nopy"
+r="${work}/agy-nopython-uninstall"
+new_repo "${r}"
+"${work}/kit-agy-nopy/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+printf 'v2\n' >>"${work}/kit-agy-nopy/VERSION"
+mkdir -p "${work}/nopybin"
+for t in bash sh git env cat rm mkdir rmdir mktemp awk grep sort chmod mv stat cmp readlink sleep basename dirname ln cp head tail paste sed rg; do
+	p="$(command -v "${t}" 2>/dev/null)" && ln -sf "${p}" "${work}/nopybin/${t}"
+done
+PATH="${work}/nopybin" "${work}/kit-agy-nopy/install.sh" --uninstall --repo "${r}" >"${work}/nopy.out" 2>&1 || true
+check "no-python3 uninstall removes kit-only hooks.json" test ! -e "${r}/.agents/hooks.json"
+check "no-python3 uninstall leaves git status clean" is_clean "${r}"
+
 printf '\ninstall-clean-tree-r4: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

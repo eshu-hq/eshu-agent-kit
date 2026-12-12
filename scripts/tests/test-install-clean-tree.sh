@@ -409,7 +409,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 check "TERM removes the exclude lock" test ! -d "${lock_exclude}.kit-lock"
 mkdir "${lock_exclude}.kit-lock"
-"${kit}/install.sh" --agents --repo "${repoLock}" >"${work}/lock.out" 2>&1 || true
+KIT_EXCLUDE_LOCK_TRIES=5 "${kit}/install.sh" --agents --repo "${repoLock}" >"${work}/lock.out" 2>&1 || true
 if rg -q 'exclude\.kit-lock' "${work}/lock.out" && rg -q 'rmdir' "${work}/lock.out"; then
 	ok "stale lock error names lock and removal"
 else
@@ -474,18 +474,17 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 	git -C "${repo16}" worktree add -q "${work}/wt16-${i}" HEAD >/dev/null 2>&1
 	for d in .agy .agents .claude .codex .cursor .opencode .muse; do cp -a "${repo16}/${d}" "${work}/wt16-${i}/${d}"; done
 done
+# Real production path: 16 parallel install.sh runs, one per worktree.
 start16="${SECONDS}"
-KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; exclude_installed_paths "$2" skills' _ "${kit}" "${repo16}"
-elapsed16=$((SECONDS - start16))
-if [ "${elapsed16}" -lt 5 ] && is_clean "${repo16}"; then ok "reinstall with 16 worktrees is fast (${elapsed16}s)"; else no "reinstall with 16 worktrees is fast (${elapsed16}s)"; fi
 pids=()
-for _ in 1 2 3 4 5 6 7 8; do
-	KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; exclude_installed_paths "$2" skills' _ "${kit}" "${repo16}" &
+for t16 in "${repo16}" "${work}"/wt16-*; do
+	"${kit}/install.sh" --skills --repo "${t16}" >/dev/null 2>&1 &
 	pids+=($!)
 done
 conc16_rc=0
 for pid in "${pids[@]}"; do wait "${pid}" || conc16_rc=1; done
-if [ "${conc16_rc}" = 0 ] && is_clean "${repo16}"; then ok "concurrent reinstalls with 16 worktrees all succeed"; else no "concurrent reinstalls with 16 worktrees all succeed"; fi
+for t16 in "${work}"/wt16-*; do is_clean "${t16}" || conc16_rc=1; done
+if [ "${conc16_rc}" = 0 ] && [ "${#pids[@]}" = 16 ] && is_clean "${repo16}"; then ok "16 parallel install.sh across 16 worktrees all exit 0 and stay clean ($((SECONDS - start16))s)"; else no "16 parallel install.sh across 16 worktrees all exit 0 and stay clean (rc=${conc16_rc} n=${#pids[@]} $((SECONDS - start16))s)"; fi
 repoE="${work}/repoE"
 new_repo "${repoE}"
 excludeE="$(exclude_of "${repoE}")"

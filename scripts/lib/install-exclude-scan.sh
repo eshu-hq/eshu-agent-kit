@@ -93,7 +93,7 @@ kit_blob_owned() {
 	local path="$1" rel="$2" target file prefix key pat oid boid bpat blobs=""
 	[ -f "$path" ] && [ ! -L "$path" ] || return 1
 	if [ -n "${KIT_BLOBS_FILE:-}" ] && [ -f "$KIT_BLOBS_FILE" ]; then
-		blobs="$(cat "$KIT_BLOBS_FILE")"
+		blobs="$(<"$KIT_BLOBS_FILE")"
 		prefix="${KIT_BLOBS_PREFIX:-}"
 	else
 		target="${path%"/$rel"}"
@@ -111,7 +111,7 @@ kit_blob_owned() {
 		if [ "$boid" = "$oid" ] && [ "$bpat" = "$pat" ]; then
 			return 0
 		fi
-	done < <(printf '%s\n' "$blobs")
+	done <<<"$blobs"
 	return 1
 }
 
@@ -174,7 +174,7 @@ kit_exclude_collect_blobs() {
 					printf '%s\t%s\n' "$pat" "$p" >>"$tmpdir/cand"
 					printf '%s\n' "$p" >>"$tmpdir/paths"
 				fi
-			done < <(printf '%s' "$roots")
+			done <<<"$roots"
 		fi
 	done <"$merged"
 	if [ -s "$tmpdir/paths" ]; then
