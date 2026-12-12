@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
 # Regression for #206: a repo install must leave `git status --porcelain`
 # empty. The installer records only exact kit-owned entries present on
 # disk (never whole parent trees, so consumer files stay visible) in a
@@ -101,11 +103,11 @@ fi
 rm -rf "${repo}/.claude/rules/my-rule.md" "${repo}/.claude/skills/my-team-skill"
 
 "${kit}/install.sh" --agents --hooks --repo "${repo}" >/dev/null 2>&1
-blocks="$(rg -c '^# eshu-agent-kit:start root$' "${exclude}" || true)"
+blocks="$(rg -c '^# eshu-agent-kit:start \.$' "${exclude}" || true)"
 if [ "${blocks}" = 1 ] && is_clean "${repo}"; then
-	ok "rerun keeps one root exclude block and a clean tree"
+	ok "rerun keeps one dot exclude block and a clean tree"
 else
-	no "rerun keeps one root exclude block and a clean tree (blocks=${blocks})"
+	no "rerun keeps one dot exclude block and a clean tree (blocks=${blocks})"
 fi
 
 # Linked worktree sharing the common exclude.
@@ -226,7 +228,7 @@ concurrent_rc=0
 for pid in "${pids[@]}"; do
 	wait "${pid}" || concurrent_rc=1
 done
-blocks7="$(rg -c '^# eshu-agent-kit:start root$' "${exclude7}" || true)"
+blocks7="$(rg -c '^# eshu-agent-kit:start \.$' "${exclude7}" || true)"
 if [ "${concurrent_rc}" = 0 ] && [ "${blocks7}" = 1 ] && rg -q '^keep-me\.log$' "${exclude7}" && is_clean "${repo7}"; then
 	ok "concurrent exclude writes keep operator lines and one block"
 else
@@ -236,7 +238,7 @@ fi
 # A BEGIN marker with no END must abort without eating operator lines.
 cp "${exclude7}" "${work}/exclude7.bak"
 {
-	printf '# eshu-agent-kit:start root\n'
+	printf '# eshu-agent-kit:start .\n'
 	printf 'after-marker.log\n'
 } >>"${exclude7}"
 if "${kit}/install.sh" --agents --repo "${repo7}" >/dev/null 2>&1; then
@@ -273,6 +275,144 @@ if [ -L "${exclude8}" ] && rg -q 'eshu-agent-kit:start' "${work}/real-exclude" &
 else
 	no "symlinked exclude is preserved and written through"
 fi
+
+# --- r2: hooks.json deep-equal, root/ key, union, parts, modified copy.
+repoH="${work}/repoH"
+new_repo "${repoH}"
+mkdir -p "${repoH}/.agents"
+printf '{"consumer":{"Stop":[{"type":"command","command":"echo eshu-agent-kit"}]}}\n' >"${repoH}/.agents/hooks.json"
+"${kit}/install.sh" --hooks --repo "${repoH}" >/dev/null 2>&1
+check "merged consumer+kit hooks.json stays visible" is_visible "${repoH}" .agents/hooks.json
+repoH2="${work}/repoH2"
+new_repo "${repoH2}"
+"${kit}/install.sh" --hooks --repo "${repoH2}" >/dev/null 2>&1
+check "kit-only hooks.json is ignored" is_ignored "${repoH2}" .agents/hooks.json
+
+repoR="${work}/repoR"
+new_repo "${repoR}"
+mkdir -p "${repoR}/root"
+"${kit}/install.sh" --agents --repo "${repoR}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${repoR}/root" >/dev/null 2>&1
+check "repo-root install ignored beside root/ install" is_ignored "${repoR}" .agy/agents/review-eshu.md
+check "root/ subdir install is ignored" is_ignored "${repoR}" root/.agy/agents/review-eshu.md
+"${kit}/install.sh" --uninstall --repo "${repoR}/root" >/dev/null 2>&1
+check "uninstalling root/ keeps repo root ignored" is_ignored "${repoR}" .agy/agents/review-eshu.md
+
+repoU="${work}/repoU"
+new_repo "${repoU}"
+"${kit}/install.sh" --hooks --repo "${repoU}" >/dev/null 2>&1
+rm "${repoU}/scripts/watch-pr.sh"
+printf 'consumer replacement\n' >"${repoU}/scripts/watch-pr.sh"
+"${kit}/install.sh" --skills --repo "${repoU}" >/dev/null 2>&1
+check "reinstall does not keep hiding a consumer replacement" is_visible "${repoU}" scripts/watch-pr.sh
+
+repoS="${work}/repoS"
+new_repo "${repoS}"
+mkdir -p "${repoS}/scripts"
+cp "${kit}/scripts/watch-pr.sh" "${repoS}/scripts/watch-pr.sh"
+"${kit}/install.sh" --skills --repo "${repoS}" >/dev/null 2>&1
+check "--skills only does not hide byte-identical consumer copy" is_visible "${repoS}" scripts/watch-pr.sh
+
+repoM="${work}/repoM"
+new_repo "${repoM}"
+"${kit}/install.sh" --agents --repo "${repoM}" >/dev/null 2>&1
+printf 'user edit\n' >>"${repoM}/.agents/agents/review-eshu.md"
+"${kit}/install.sh" --skills --repo "${repoM}" >/dev/null 2>&1
+check "modified agent copy stays visible" is_visible "${repoM}" .agents/agents/review-eshu.md
+"${kit}/install.sh" --uninstall --repo "${repoM}" >/dev/null 2>&1
+check "modified agent copy visible after uninstall" is_visible "${repoM}" .agents/agents/review-eshu.md
+
+ln -s /etc/passwd "${work}/outside-link"
+if env -u KIT_DIR bash -c 'source "$1/scripts/lib/install-exclude.sh"; ! kit_exclude_owned "$2"' _ "${kit}" "${work}/outside-link"; then
+	ok "standalone owned check with no KIT_DIR rejects outside link"
+else
+	no "standalone owned check with no KIT_DIR rejects outside link"
+fi
+
+repoL="${work}/repoL"
+new_repo "${repoL}"
+excludeL="$(exclude_of "${repoL}")"
+rm "${excludeL}"
+ln -s exclude "${excludeL}"
+if "${kit}/install.sh" --agents --repo "${repoL}" >/dev/null 2>&1; then
+	no "self-referencing exclude symlink fails closed"
+else
+	ok "self-referencing exclude symlink fails closed"
+fi
+
+# --- r2: separate-git-dir, other-kit sibling, inside-lock, lock signals.
+sep_wt="${work}/sep-wt"
+git init -q --separate-git-dir "${work}/sep-gitdir" "${sep_wt}"
+git -C "${sep_wt}" config user.email test@example.invalid
+git -C "${sep_wt}" config user.name "Kit Test"
+git -C "${sep_wt}" config commit.gpgsign false
+printf 'consumer\n' >"${sep_wt}/README.md"
+cp "${kit}/VERSION" "${sep_wt}/.agent-kit-version"
+git -C "${sep_wt}" add -A && git -C "${sep_wt}" commit -qm initial
+sep_linked="${work}/sep-linked"
+git -C "${sep_wt}" worktree add -q "${sep_linked}" HEAD >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${sep_wt}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${sep_linked}" >/dev/null 2>&1
+"${kit}/install.sh" --uninstall --repo "${sep_linked}" >/dev/null 2>&1
+check "separate-git-dir main stays clean after linked uninstall" is_clean "${sep_wt}"
+
+cp -a "${kit}" "${work}/other-kit"
+repoO="${work}/repoO"
+new_repo "${repoO}"
+linkedO="${work}/linkedO"
+git -C "${repoO}" worktree add -q "${linkedO}" HEAD >/dev/null 2>&1
+"${work}/other-kit/install.sh" --agents --repo "${linkedO}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${repoO}" >/dev/null 2>&1
+"${kit}/install.sh" --uninstall --repo "${repoO}" >/dev/null 2>&1
+check "sibling from another kit checkout stays clean" is_clean "${linkedO}"
+
+repoRace="${work}/repoRace"
+new_repo "${repoRace}"
+linkedRace="${work}/linkedRace"
+git -C "${repoRace}" worktree add -q "${linkedRace}" HEAD >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${repoRace}" >/dev/null 2>&1
+"${kit}/install.sh" --agents --repo "${linkedRace}" >/dev/null 2>&1
+race_exclude="$(exclude_of "${repoRace}")"
+mkdir "${race_exclude}.kit-lock"
+KIT_DIR="${kit}" bash -c 'source "$1/scripts/lib/install-exclude.sh"; unexclude_installed_paths "$2"' _ "${kit}" "${repoRace}" >/dev/null 2>&1 &
+race_pid=$!
+sleep 2
+rule_name="$(basename "$(printf '%s\n' "${kit}"/rules/*.md | rg -v 'README' | head -n 1)")"
+mkdir -p "${linkedRace}/.claude/rules"
+ln -sfn "${kit}/rules/${rule_name}" "${linkedRace}/.claude/rules/${rule_name}"
+rmdir "${race_exclude}.kit-lock"
+race_rc=0 && wait "${race_pid}" || race_rc=$?
+if [ "${race_rc}" = 0 ] && is_ignored "${linkedRace}" ".claude/rules/${rule_name}"; then
+	ok "uninstall computes remaining inside the lock"
+else
+	no "uninstall computes remaining inside the lock (rc=${race_rc})"
+fi
+
+repoLock="${work}/repoLock"
+new_repo "${repoLock}"
+"${kit}/install.sh" --agents --repo "${repoLock}" >/dev/null 2>&1
+lock_exclude="$(exclude_of "${repoLock}")"
+setsid bash -c 'source "$1/scripts/lib/install-exclude.sh"; kit_remaining_patterns() { sleep 10; }; KIT_DIR="$1" unexclude_installed_paths "$2"' _ "${kit}" "${repoLock}" >/dev/null 2>&1 &
+term_pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	[ -d "${lock_exclude}.kit-lock" ] && break
+	sleep 0.3
+done
+kill -TERM -"${term_pid}" 2>/dev/null || true
+wait "${term_pid}" 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	[ ! -d "${lock_exclude}.kit-lock" ] && break
+	sleep 0.3
+done
+check "TERM removes the exclude lock" test ! -d "${lock_exclude}.kit-lock"
+mkdir "${lock_exclude}.kit-lock"
+"${kit}/install.sh" --agents --repo "${repoLock}" >"${work}/lock.out" 2>&1 || true
+if rg -q 'exclude\.kit-lock' "${work}/lock.out" && rg -q 'rmdir' "${work}/lock.out"; then
+	ok "stale lock error names lock and removal"
+else
+	no "stale lock error names lock and removal"
+fi
+rmdir "${lock_exclude}.kit-lock"
 
 printf '\ninstall-clean-tree: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

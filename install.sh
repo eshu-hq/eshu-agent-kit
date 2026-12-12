@@ -435,7 +435,7 @@ case "${1:-}" in
 			fi
 			prune_dir "$TARGET/.agents/skills" "$KIT_DIR/skills/core/*" "$KIT_DIR/skills/eshu/*"
 			stamp_version_pin "$TARGET"
-			exclude_installed_paths "$TARGET" || exit 1
+			exclude_installed_paths "$TARGET" skills || exit 1
 			echo "installed kit skills into $TARGET/.agents/skills"
 			;;
 		*)
