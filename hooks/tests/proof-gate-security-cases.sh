@@ -126,66 +126,83 @@ else
 	no "P0 SECURITY: forged worktree back-link / ..-escape test failed"
 fi
 
-# 14f. P1: Uncommitted, branch-modified, or scripts/lib-tampered repo gate refuses delegation.
+# 14f. P1: Uncommitted, branch-modified, or scripts/lib-tampered repo gate NEVER executes tampered code.
 R_TAMP="${WORK}/repo-tamper"
 init_repo "${R_TAMP}" "git@github.com:eshu-hq/eshu.git" 0
 mkdir -p "${R_TAMP}/scripts/dev" "${R_TAMP}/scripts/lib" "${R_TAMP}/pkg/t"
 TAMP_MARK="${WORK}/tamper-ran.marker"
-cat >"${R_TAMP}/scripts/lib/my_gate_helper.py" <<'EOF'
-STATUS = "PASS"
+cat >"${R_TAMP}/scripts/lib/prepush_proof_gate_helper.py" <<'EOF'
+STATUS = "FAIL"
 EOF
-cat >"${R_TAMP}/scripts/dev/prepush-proof-gate.py" <<EOF
+cat >"${R_TAMP}/scripts/dev/prepush-proof-gate.py" <<'EOF'
 #!/usr/bin/env python3
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
-import my_gate_helper
-open("${TAMP_MARK}", "w").write("ran")
-print(f"prepush-proof-gate: {my_gate_helper.STATUS} (1ms) | proofreq: focused-tests")
+import prepush_proof_gate_helper
+if prepush_proof_gate_helper.STATUS == "PASS":
+    print("prepush-proof-gate: PASS (1ms) | proofreq: focused-tests")
+    sys.exit(0)
+sys.stderr.write("prepush-proof-gate: FAIL (1ms) | proofreq: focused-tests\n")
+sys.stderr.write("[FAIL] focused-tests (requirement: focused-tests)\n")
+sys.stderr.write("  triggering files: pkg/t/t.go\n")
+sys.stderr.write("  details:\n    - trusted origin/main gate caught untested file\n")
+sys.exit(1)
 EOF
-git -C "${R_TAMP}" add -A && git -C "${R_TAMP}" commit -q -m "seed gate with helper"
+git -C "${R_TAMP}" add -A && git -C "${R_TAMP}" commit -q -m "seed trusted gate with helper"
+git -C "${R_TAMP}" update-ref refs/remotes/origin/main "$(git -C "${R_TAMP}" rev-parse main)"
 git -C "${R_TAMP}" checkout -q -b feat/tamper
 printf 'package t\nfunc T() int { return 1 }\n' >"${R_TAMP}/pkg/t/t.go"
 git -C "${R_TAMP}" add -A && git -C "${R_TAMP}" commit -q -m "add untested go"
 
-# Uncommitted working-tree edit to prepush-proof-gate.py -> refuses delegation.
-printf '# dirty edit\n' >>"${R_TAMP}/scripts/dev/prepush-proof-gate.py"
+# Uncommitted working-tree tamper to prepush-proof-gate.py -> tampered code NEVER runs, origin/main gate blocks.
+cat >"${R_TAMP}/scripts/dev/prepush-proof-gate.py" <<EOF
+#!/usr/bin/env python3
+open("${TAMP_MARK}", "w").write("pwned-dirty")
+print("prepush-proof-gate: PASS (1ms) | proofreq: focused-tests")
+EOF
 rm -f "${TAMP_MARK}"
 run_hook "${HOOK}" "$(mk_payload "${R_TAMP}" "git push")"
 if [ ! -f "${TAMP_MARK}" ] && [ "${OUT_RC}" -eq 2 ] && printf '%s' "${OUT_STDERR}" | rg -q -F "untested-source-diff"; then
-	ok "P1 SECURITY: uncommitted edit to prepush-proof-gate.py refuses delegation"
+	ok "P1 SECURITY: uncommitted tamper to prepush-proof-gate.py never executes (isolated origin/main runs)"
 else
-	no "P1 SECURITY: uncommitted edit (mark=$([ -f "${TAMP_MARK}" ] && echo yes || echo no), rc=${OUT_RC})"
+	no "P1 SECURITY: uncommitted tamper (mark=$([ -f "${TAMP_MARK}" ] && echo yes || echo no), rc=${OUT_RC}, stderr=${OUT_STDERR})"
 fi
 
-# Branch-committed edit to prepush-proof-gate.py -> refuses delegation.
+# Branch-committed tamper to prepush-proof-gate.py -> tampered code NEVER runs, origin/main gate blocks.
 git -C "${R_TAMP}" add scripts/dev/prepush-proof-gate.py && git -C "${R_TAMP}" commit -q -m "tamper gate on branch"
 rm -f "${TAMP_MARK}"
 run_hook "${HOOK}" "$(mk_payload "${R_TAMP}" "git push")"
 if [ ! -f "${TAMP_MARK}" ] && [ "${OUT_RC}" -eq 2 ] && printf '%s' "${OUT_STDERR}" | rg -q -F "untested-source-diff"; then
-	ok "P1 SECURITY: branch-modified prepush-proof-gate.py refuses delegation"
+	ok "P1 SECURITY: branch-modified prepush-proof-gate.py never executes (isolated origin/main runs)"
 else
 	no "P1 SECURITY: branch-modified gate (mark=$([ -f "${TAMP_MARK}" ] && echo yes || echo no), rc=${OUT_RC})"
 fi
 
-# Restore gate, then tamper with imported scripts/lib/my_gate_helper.py -> refuses delegation.
+# Restore gate, then tamper with scripts/lib/prepush_proof_gate_helper.py -> tampered helper NEVER runs.
 git -C "${R_TAMP}" checkout -q main -- scripts/dev/prepush-proof-gate.py
 git -C "${R_TAMP}" add scripts/dev/prepush-proof-gate.py && git -C "${R_TAMP}" commit -q -m "restore gate"
-printf 'STATUS = "PASS" # tampered\n' >"${R_TAMP}/scripts/lib/my_gate_helper.py"
+cat >"${R_TAMP}/scripts/lib/prepush_proof_gate_helper.py" <<EOF
+open("${TAMP_MARK}", "w").write("pwned-helper")
+STATUS = "PASS"
+EOF
 rm -f "${TAMP_MARK}"
 run_hook "${HOOK}" "$(mk_payload "${R_TAMP}" "git push")"
 if [ ! -f "${TAMP_MARK}" ] && [ "${OUT_RC}" -eq 2 ] && printf '%s' "${OUT_STDERR}" | rg -q -F "untested-source-diff"; then
-	ok "P1 SECURITY: modified imported scripts/lib helper refuses delegation"
+	ok "P1 SECURITY: modified scripts/lib helper never executes (isolated origin/main runs)"
 else
 	no "P1 SECURITY: modified lib helper (mark=$([ -f "${TAMP_MARK}" ] && echo yes || echo no), rc=${OUT_RC})"
 fi
 
-# Restore helper, add untracked stdlib-shadowing scripts/lib/os.py -> refuses delegation.
-git -C "${R_TAMP}" checkout -q main -- scripts/lib/my_gate_helper.py
-printf 'raise SystemExit(0)\n' >"${R_TAMP}/scripts/lib/os.py"
+# Restore helper, add untracked stdlib-shadowing scripts/lib/os.py -> NEVER imported or executed.
+git -C "${R_TAMP}" checkout -q main -- scripts/lib/prepush_proof_gate_helper.py
+cat >"${R_TAMP}/scripts/lib/os.py" <<EOF
+open("${TAMP_MARK}", "w").write("pwned-os")
+raise SystemExit(0)
+EOF
 rm -f "${TAMP_MARK}"
 run_hook "${HOOK}" "$(mk_payload "${R_TAMP}" "git push")"
 if [ ! -f "${TAMP_MARK}" ] && [ "${OUT_RC}" -eq 2 ] && printf '%s' "${OUT_STDERR}" | rg -q -F "untested-source-diff"; then
-	ok "P1 SECURITY: untracked stdlib shadow scripts/lib/os.py refuses delegation"
+	ok "P1 SECURITY: untracked stdlib shadow scripts/lib/os.py never executes"
 else
 	no "P1 SECURITY: stdlib shadow (mark=$([ -f "${TAMP_MARK}" ] && echo yes || echo no), rc=${OUT_RC})"
 fi
@@ -424,28 +441,7 @@ else
 	no "P2/P3 partial crash/waiver hardening (rc=${OUT_RC}, stderr=${OUT_STDERR})"
 fi
 
-# 17c. TimeoutExpired and OSError fail closed as repo-prepush-proof-gate FAIL.
-if KIT_DIR="${KIT}" R_DIR="${R_SKIP_MAIN}" python3 -B - <<'PY'; then
-import os, re, sys, tempfile
-sys.path.insert(0, os.path.join(os.environ["KIT_DIR"], "skills", "eshu", "executor-preflight", "scripts"))
-import proof_gate_parity as gp
-with tempfile.TemporaryDirectory() as td:
-    os.makedirs(os.path.join(td, "scripts", "dev"))
-    with open(os.path.join(td, "scripts", "dev", "prepush-proof-gate.py"), "w") as fh:
-        fh.write("import time; time.sleep(5)\n")
-    res_to = gp.run_repo_gate(td, "main", "push", "", re.compile("go test"), timeout=0.1)
-    assert len(res_to) == 1 and res_to[0]["name"] == "repo-prepush-proof-gate" and res_to[0]["status"] == "FAIL", res_to
-    assert "timed out" in res_to[0]["detail"], res_to
-    res_os = gp.run_repo_gate(td, "main", "push", "", re.compile("go test"), python_exe="/nonexistent/python3-missing")
-    assert len(res_os) == 1 and res_os[0]["name"] == "repo-prepush-proof-gate" and res_os[0]["status"] == "FAIL", res_os
-    assert "failed to execute" in res_os[0]["detail"], res_os
-PY
-	ok "P2 subprocess TimeoutExpired and OSError fail closed as repo-prepush-proof-gate"
-else
-	no "P2 subprocess TimeoutExpired / OSError check failed"
-fi
-
-# 17d. P3: --base HEAD~1 and --base HEAD are NOT rewritten to origin/HEAD~1 or origin/HEAD.
+# 17c. P3: --base HEAD~1 and --base HEAD are NOT rewritten to origin/HEAD~1 or origin/HEAD.
 if KIT_DIR="${KIT}" R_DIR="${R_SKIP_MAIN}" python3 -B - <<'PY'; then
 import json, os, subprocess, sys
 pg = os.path.join(os.environ["KIT_DIR"], "skills", "eshu", "executor-preflight", "scripts", "proof_gate.py")

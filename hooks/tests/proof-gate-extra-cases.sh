@@ -171,6 +171,7 @@ if command -v pre-commit >/dev/null 2>&1; then
 	mkdir -p "${PC_HOOKREPO}/skills/eshu/executor-preflight/scripts"
 	cp "${KIT}/.pre-commit-hooks.yaml" "${PC_HOOKREPO}/"
 	cp "${KIT}/skills/eshu/executor-preflight/scripts/proof_gate.py" \
+		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_dsn_guard.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_equiv.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_parity.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_rules.py" \

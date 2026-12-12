@@ -400,8 +400,17 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
         proof_text = rules.extract_proof_section(body_text)
 
     delegated_gate, checks = "", None
-    if gate_parity.can_delegate_repo_gate(repo_dir, base_ref, trusted_root, run_git):
-        checks = gate_parity.run_repo_gate(repo_dir, base_ref, mode, proof_text, rules.RE_TEST_CMD)
+    default_ref = gate_parity.resolve_delegation_ref(repo_dir, trusted_root=trusted_root, run_git_fn=run_git)
+    if default_ref:
+        checks = gate_parity.run_repo_gate(
+            repo_dir,
+            base_ref,
+            mode,
+            proof_text,
+            rules.RE_TEST_CMD,
+            default_ref=default_ref,
+            run_git_fn=run_git,
+        )
         if checks is not None:
             delegated_gate = gate_parity.REPO_GATE_REL
             go_files = [f for f in changed_files if f.endswith(".go")]

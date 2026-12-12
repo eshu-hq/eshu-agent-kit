@@ -189,6 +189,7 @@ sys.exit(0)
 EOF
 chmod +x "${R_DEL}/scripts/dev/prepush-proof-gate.py"
 git -C "${R_DEL}" add -A && git -C "${R_DEL}" commit -q -m "seed repo prepush-proof-gate"
+git -C "${R_DEL}" update-ref refs/remotes/origin/main "$(git -C "${R_DEL}" rev-parse main)"
 git -C "${R_DEL}" checkout -q -b feat/delegate
 
 # Untested Go file: repo gate returns PASS -> hook delegates and ALLOWS.

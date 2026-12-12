@@ -79,7 +79,7 @@ expect_block "gh pr create RED: generic remediation offers not_run" "${R_PR}" "g
 # stricter evidence check: the requirement's own name in the row must not count
 # as evidence.
 bare_accepted="$(
-	PYTHONDONTWRITEBYTECODE=1 python3 -I - "${KIT}/skills/eshu/executor-preflight/scripts" <<'PYEOF'
+	python3 -I -B - "${KIT}/skills/eshu/executor-preflight/scripts" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
 import proof_gate_rules as r

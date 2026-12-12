@@ -6,12 +6,15 @@
 Runs in a single Python process to stay well under 1s: parses the shell command
 (reusing `gh-issue-parse.py`'s shell tokenizer), checks Eshu-family scope
 without executing target-repo code, invokes `proof_gate.evaluate()` in-process
-(which delegates to a target repo's `scripts/dev/prepush-proof-gate.py` only
-when `KIT_GLOBAL_HOOK` is unset/empty, the target matches the trusted session
-root or a verified linked worktree of it with a `github.com/eshu-hq/*` origin,
-and the gate plus its imported `scripts/lib/` helpers are tracked and unmodified
-relative to the resolved base ref; otherwise runs built-in checks only), and
-runs `check-shape.sh --pr` on PR bodies. Exit 0 on allow, 2 on block.
+(which delegates by extracting regular non-symlink `scripts/dev/prepush-proof-gate.py`
+and `scripts/lib/prepush_proof_gate*.{py,mjs}` blobs from the trusted remote default
+branch — `refs/remotes/origin/HEAD` -> `origin/main` or `origin/master`, never
+`--base <parent>` and never the working tree — into an isolated temp directory and
+running `python3 -I -B`, only when `KIT_GLOBAL_HOOK` is unset/empty, the target
+matches the trusted session root or a verified linked worktree of it with a
+`github.com/eshu-hq/*` origin, and no `node_modules/` path is tracked in `HEAD` or
+the index; otherwise runs built-in checks only), and runs `check-shape.sh --pr` on
+PR bodies. Exit 0 on allow, 2 on block.
 """
 import importlib.util
 import json

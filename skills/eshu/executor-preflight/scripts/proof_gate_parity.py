@@ -13,6 +13,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tempfile
 
 _SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
 if _SCRIPT_DIR not in sys.path:
@@ -31,7 +32,10 @@ line_has_unwaived_t_skip = _equiv.line_has_unwaived_t_skip
 REPO_GATE_REL = _trust.REPO_GATE_REL
 is_root_trusted = _trust.is_root_trusted
 has_trusted_eshu_origin = _trust.has_trusted_eshu_origin
-verify_repo_gate_integrity = _trust.verify_repo_gate_integrity
+has_tracked_node_modules = _trust.has_tracked_node_modules
+resolve_trusted_default_ref = _trust.resolve_trusted_default_ref
+extract_trusted_repo_gate = _trust.extract_trusted_repo_gate
+resolve_delegation_ref = _trust.resolve_delegation_ref
 can_delegate_repo_gate = _trust.can_delegate_repo_gate
 
 CONTENTION_INVENTORY = "scripts/lib/reducer_contention_inventory.json"
@@ -59,10 +63,12 @@ KNOWN_SKIP_CHECKS = frozenset({
 NON_WAIVABLE_CHECKS = frozenset({"repo-prepush-proof-gate"})
 REPO_GATE_TIMEOUT_SECS = 15
 
-RE_FAIL_HDR = re.compile(r"^\[FAIL\]\s+([A-Za-z0-9_.-]+)(?:\s+\(requirement:\s*([^)]+)\))?")
+RE_FAIL_HDR = re.compile(r"^\[FAIL\]\s+([A-Za-z0-9_.-]+)(?:\s+\(requirement:\s*([^)]+)\))?$")
 RE_DELEGATED_PASS = re.compile(r"(?m)(?:^prepush-proof-gate:\s*PASS\b|^\[PASS\]\s+)")
 RE_DELEGATED_SKIP = re.compile(r"(?m)(?:^prepush-proof-gate:\s*SKIP\b|^\[SKIP\]\s+)")
-RE_CRASH_INDICATOR = re.compile(r"(?m)(?:^Traceback \(most recent call last\):|^prepush-proof-gate:\s*ERROR\b)")
+RE_CLEAN_FAIL_SUMMARY = re.compile(r"^prepush-proof-gate:\s*FAIL\b")
+RE_CLEAN_PASS_OR_SKIP_LINE = re.compile(r"^\[(?:PASS|SKIP)\]\s+[A-Za-z0-9_.-]+")
+RE_CLEAN_STDOUT_CHECK_LINE = re.compile(r"^(?:prepush-proof-gate:\s*(?:PASS|FAIL|SKIP)\b|\[(?:PASS|FAIL|SKIP)\]\s+[A-Za-z0-9_.-]+)")
 
 DEFAULT_PG_LIVE_ENVS = (
     "ESHU_POSTGRES_DSN",
@@ -184,11 +190,27 @@ def load_canonical_enrollment(repo_dir, run_git_fn, show_head_fn):
     return enrolled, violations
 
 
-def parse_repo_gate_failures(stderr_text):
-    """Parse [FAIL] blocks emitted by scripts/dev/prepush-proof-gate.py."""
-    blocks, cur, section = [], None, None
+def parse_repo_gate_output(stdout_text, stderr_text):
+    """Parse [FAIL] blocks and collect any unrecognized non-empty stdout/stderr lines."""
+    blocks, cur, section, unrecognized = [], None, None, []
+    for raw in (stdout_text or "").splitlines():
+        s = raw.strip()
+        if s and not RE_CLEAN_STDOUT_CHECK_LINE.match(s):
+            unrecognized.append(s)
+
     for raw in (stderr_text or "").splitlines():
-        m = RE_FAIL_HDR.match(raw.strip())
+        s = raw.strip()
+        if not s:
+            continue
+        if RE_CLEAN_FAIL_SUMMARY.match(s):
+            continue
+        if RE_CLEAN_PASS_OR_SKIP_LINE.match(s):
+            if cur is not None:
+                blocks.append(cur)
+                cur = None
+            section = None
+            continue
+        m = RE_FAIL_HDR.match(s)
         if m:
             if cur is not None:
                 blocks.append(cur)
@@ -204,23 +226,30 @@ def parse_repo_gate_failures(stderr_text):
             }
             section = None
             continue
-        if cur is None:
-            continue
-        s = raw.strip()
-        if s.startswith("triggering files:"):
-            rest = re.sub(r"\s*\(\+\d+\s+more\)\s*$", "", s[len("triggering files:") :].strip())
-            cur["files"] = [item.strip() for item in rest.split(",") if item.strip()]
-            section = None
-        elif s == "details:":
-            section = "details"
-        elif s == "re-read:":
-            section = "reread"
-        elif s.startswith("- ") and section in ("details", "reread"):
-            cur[section].append(s[2:].strip())
+        if cur is not None and raw.startswith("  "):
+            if s.startswith("triggering files:"):
+                rest = re.sub(r"\s*\(\+\d+\s+more\)\s*$", "", s[len("triggering files:") :].strip())
+                cur["files"] = [item.strip() for item in rest.split(",") if item.strip()]
+                section = None
+                continue
+            if s == "details:":
+                section = "details"
+                continue
+            if s == "re-read:":
+                section = "reread"
+                continue
+            if s.startswith("- ") and section in ("details", "reread"):
+                cur[section].append(s[2:].strip())
+                continue
+        if cur is not None:
+            blocks.append(cur)
+            cur = None
+        section = None
+        unrecognized.append(s)
     if cur is not None:
         blocks.append(cur)
 
-    return [
+    parsed = [
         {
             "name": blk["name"],
             "status": "FAIL",
@@ -231,6 +260,12 @@ def parse_repo_gate_failures(stderr_text):
         }
         for blk in blocks
     ]
+    return parsed, unrecognized
+
+
+def parse_repo_gate_failures(stderr_text):
+    """Parse [FAIL] blocks emitted by scripts/dev/prepush-proof-gate.py."""
+    return parse_repo_gate_output("", stderr_text)[0]
 
 
 def _synthetic_gate_fail(detail):
@@ -244,20 +279,49 @@ def _synthetic_gate_fail(detail):
     }
 
 
-def run_repo_gate(repo_dir, base_ref, mode, proof_text, re_test_cmd, timeout=REPO_GATE_TIMEOUT_SECS, python_exe=None):
-    """Run target repo's scripts/dev/prepush-proof-gate.py; return check list or None to fall back."""
+def run_repo_gate(
+    repo_dir,
+    base_ref,
+    mode,
+    proof_text,
+    re_test_cmd,
+    default_ref="",
+    run_git_fn=None,
+    timeout=REPO_GATE_TIMEOUT_SECS,
+    python_exe=None,
+):
+    """Run isolated extraction of target repo's default-branch prepush-proof-gate.py."""
     canon = os.path.realpath(repo_dir)
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT", "PYTHONUSERBASE")}
+    if not default_ref or run_git_fn is None:
+        return None
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT", "PYTHONUSERBASE", "PYTHONHOME")
+    }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    cmd = [python_exe or sys.executable, "-B", os.path.join(canon, REPO_GATE_REL), "--repo", canon]
-    if base_ref:
-        cmd.extend(["--base", base_ref])
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return [_synthetic_gate_fail(f"{REPO_GATE_REL} timed out after {timeout}s")]
-    except OSError as exc:
-        return [_synthetic_gate_fail(f"{REPO_GATE_REL} failed to execute: {exc}")]
+    with tempfile.TemporaryDirectory(prefix="eshu-proof-gate-") as tmp_dir:
+        extracted_gate = _trust.extract_trusted_repo_gate(canon, default_ref, tmp_dir, run_git_fn)
+        if not extracted_gate:
+            return None
+        cmd = [python_exe or sys.executable, "-I", "-B", extracted_gate, "--repo", canon]
+        if base_ref:
+            cmd.extend(["--base", base_ref])
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=tmp_dir,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                check=False,
+                env=env,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return [_synthetic_gate_fail(f"{REPO_GATE_REL} timed out after {timeout}s")]
+        except OSError as exc:
+            return [_synthetic_gate_fail(f"{REPO_GATE_REL} failed to execute: {exc}")]
 
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     if proc.returncode == 0:
@@ -268,10 +332,10 @@ def run_repo_gate(repo_dir, base_ref, mode, proof_text, re_test_cmd, timeout=REP
             for name in DELEGATED_STANDARD_CHECKS
         ]
 
-    parsed = parse_repo_gate_failures(proc.stderr)
-    has_crash = proc.returncode != 1 or bool(RE_CRASH_INDICATOR.search(combined))
+    parsed, unrecognized = parse_repo_gate_output(proc.stdout, proc.stderr)
+    has_crash = proc.returncode != 1 or bool(unrecognized)
     if not parsed:
-        summary = (proc.stderr.strip() or proc.stdout.strip() or f"{REPO_GATE_REL} exited {proc.returncode}")
+        summary = proc.stderr.strip() or proc.stdout.strip() or f"{REPO_GATE_REL} exited {proc.returncode}"
         first = " | ".join(ln.strip() for ln in summary.splitlines()[:3] if ln.strip())
         return [_synthetic_gate_fail(first)]
 
@@ -306,6 +370,8 @@ def run_repo_gate(repo_dir, base_ref, mode, proof_text, re_test_cmd, timeout=REP
     ]
     checks.extend(extras)
     if has_crash:
-        tail = " | ".join(ln.strip() for ln in (proc.stderr.strip() or proc.stdout.strip()).splitlines()[-3:] if ln.strip())
+        tail = " | ".join(unrecognized[:3]) if unrecognized else " | ".join(
+            ln.strip() for ln in (proc.stderr.strip() or proc.stdout.strip()).splitlines()[-3:] if ln.strip()
+        )
         checks.append(_synthetic_gate_fail(f"{REPO_GATE_REL} crashed (exit {proc.returncode}): {tail}"))
     return checks
