@@ -129,7 +129,7 @@ kit_exclude_block_entries() {
 		index($0, sp) == 1 { k = substr($0, length(sp) + 1)
 			inside = (k == key); next }
 		index($0, ep) == 1 { inside = 0; next }
-		inside { print }
+		inside && index($0, "# eshu-agent-kit:blob ") != 1 { print }
 	' "$1"
 }
 
@@ -161,7 +161,7 @@ kit_resolved_in_any_kit() {
 	local d i=0
 	d="$(dirname "$1")"
 	while [ "$i" -lt 8 ]; do
-		if [ -f "$d/scripts/lib/install-exclude.sh" ] && [ -f "$d/install.sh" ]; then
+		if [ -f "$d/install.sh" ] && [ -f "$d/agents/roles.json" ]; then
 			return 0
 		fi
 		[ "$d" = / ] && break
@@ -209,9 +209,6 @@ kit_exclude_owned() {
 		if [ -n "$src" ]; then
 			[ -f "$src" ] && cmp -s "$e" "$src"
 			return $?
-		fi
-		if declare -F prune_owns_entry >/dev/null 2>&1 && prune_owns_entry "$e"; then
-			return 0
 		fi
 		return 1
 	elif [ -d "$e" ]; then
@@ -354,7 +351,7 @@ kit_remaining_patterns() {
 		esac
 		kept=0
 		replaced=0
-		while IFS= read -r root; do
+		while IFS= read -r root || [ -n "$root" ]; do
 			[ -n "$root" ] || continue
 			p="$root/$repo_rel"
 			if [ -e "$p" ] || [ -L "$p" ]; then
@@ -419,6 +416,9 @@ kit_exclude_update_block() {
 		workdir="$(mktemp -d)" || exit 1
 		kit_exclude_strip_key "$dest" "$key" >"$workdir/content"
 		kit_exclude_block_entries "$dest" "$key" >"$workdir/old"
+		kit_exclude_block_blobs "$dest" "$key" >"$workdir/oldblobs"
+		KIT_BLOBS_FILE="$workdir/oldblobs"
+		KIT_BLOBS_PREFIX="$prefix"
 		if [ -n "$target" ]; then
 			kit_remaining_patterns "$target" "$prefix" "$workdir/old" >"$workdir/allowed"
 			# Intersect with the old block (an empty -f file is
@@ -444,9 +444,10 @@ kit_exclude_update_block() {
 			LC_ALL=C sort -u "$patterns" >"$workdir/merged"
 		fi
 		if [ -s "$workdir/merged" ]; then
+			kit_exclude_collect_blobs "$target" "$workdir/merged" "$workdir/oldblobs" >"$workdir/blobs"
 			{
 				printf '%s%s\n' "$KIT_EXCLUDE_START" "$key"
-				cat "$workdir/merged"
+				cat "$workdir/merged" "$workdir/blobs"
 				printf '%s%s\n' "$KIT_EXCLUDE_STOP" "$key"
 			} >>"$workdir/content"
 		fi

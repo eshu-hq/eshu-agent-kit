@@ -68,89 +68,113 @@ sys.exit(0 if data[base] in (want(False), want(True)) else 1)
 PYEOF
 }
 
-# True only when .muse/hooks.json is a kit-only document, in any kit
-# version: exactly a "hooks" object whose every command execs a
-# .muse/hooks/*.sh wrapper. install.sh copies this file once and
-# preserves it afterwards, so byte-compare against an upgraded kit
-# would wrongly unhide the preserved copy; shape, not bytes, proves it.
-kit_muse_hooks_json_kit_only() {
-	local path="$1"
-	[ -f "$path" ] && [ ! -L "$path" ] || return 1
-	command -v python3 >/dev/null 2>&1 || return 1
-	python3 - "$path" <<'PYEOF'
-import json, re, sys
-try:
-    data = json.loads(open(sys.argv[1], "rb").read().decode("utf-8"))
-except Exception:
-    sys.exit(1)
-cmd = re.compile(r'^r=\$\(git rev-parse --show-toplevel 2>/dev/null\) \|\| exit 0; exec "\$r/\.muse/hooks/[A-Za-z0-9_-]+\.sh"$')
-ok = isinstance(data, dict) and list(data) == ["hooks"] and isinstance(data["hooks"], dict) and bool(data["hooks"])
-if ok:
-    for groups in data["hooks"].values():
-        if not isinstance(groups, list) or not groups:
-            ok = False
-            break
-        for g in groups:
-            hs = g.get("hooks") if isinstance(g, dict) else None
-            if not isinstance(hs, list) or not hs or not set(g) <= {"matcher", "hooks"}:
-                ok = False
-                break
-            for h in hs:
-                if not isinstance(h, dict) or not set(h) <= {"type", "command"} or h.get("type") != "command" or not cmd.match(str(h.get("command", ""))):
-                    ok = False
-                    break
-            if not ok:
-                break
-        if not ok:
-            break
-sys.exit(0 if ok else 1)
-PYEOF
+# Print recorded "<oid> <pattern>" pairs from the block for <key>.
+# Blob lines are comments inside the block, never pattern lines.
+kit_exclude_block_blobs() {
+	[ -f "$1" ] || return 0
+	KIT_EXCLUDE_START="$KIT_EXCLUDE_START" KIT_EXCLUDE_STOP="$KIT_EXCLUDE_STOP" \
+		KIT_EXCLUDE_KEY="$2" awk '
+		BEGIN { inside = 0; sp = ENVIRON["KIT_EXCLUDE_START"]
+			ep = ENVIRON["KIT_EXCLUDE_STOP"]; key = ENVIRON["KIT_EXCLUDE_KEY"]
+			bp = "# eshu-agent-kit:blob " }
+		index($0, sp) == 1 { k = substr($0, length(sp) + 1)
+			inside = (k == key); next }
+		index($0, ep) == 1 { inside = 0; next }
+		inside && index($0, bp) == 1 { print substr($0, length(bp) + 1) }
+	' "$1"
 }
 
-# Print the kit root a sibling agent symlink in <target> was installed
-# from, proved by kit-only files at an ancestor of its resolved target.
-kit_installing_kit_root() {
-	local target="$1" base="$2" cand link raw dir d i
-	for cand in ".claude/agents/$base" ".agy/agents/$base" ".cursor/agents/$base" ".opencode/agent/$base"; do
-		link="$target/$cand"
-		[ -L "$link" ] || continue
-		raw="$(readlink "$link")" || continue
-		case "$raw" in
-		/*) dir="$(dirname "$raw")" ;;
-		*) dir="$(dirname "$link")/$(dirname "$raw")" ;;
-		esac
-		[ -d "$dir" ] || continue
-		d="$(cd "$dir" 2>/dev/null && pwd -P)" || continue
-		i=0
-		while [ "$i" -lt 8 ]; do
-			if [ -f "$d/install.sh" ] && [ -f "$d/scripts/lib/install-exclude.sh" ]; then
-				printf '%s\n' "$d"
-				return 0
-			fi
-			[ "$d" = / ] && break
-			d="$(dirname "$d")"
-			i=$((i + 1))
-		done
-	done
+# True when a regular file's current blob hash is the hash recorded
+# for its pattern when the kit installed it. A consumer-written or
+# user-edited file has a different hash, so it stays visible; an
+# untouched file from an older kit version still matches, so a
+# partial reinstall after a kit upgrade stays clean.
+kit_blob_owned() {
+	local path="$1" rel="$2" target file prefix key pat oid boid bpat blobs=""
+	[ -f "$path" ] && [ ! -L "$path" ] || return 1
+	if [ -n "${KIT_BLOBS_FILE:-}" ] && [ -f "$KIT_BLOBS_FILE" ]; then
+		blobs="$(cat "$KIT_BLOBS_FILE")"
+		prefix="${KIT_BLOBS_PREFIX:-}"
+	else
+		target="${path%"/$rel"}"
+		file="$(kit_exclude_file "$target")"
+		[ -n "$file" ] || return 1
+		prefix="$(kit_exclude_prefix "$target")"
+		key="$(kit_exclude_key "$prefix")"
+		blobs="$(kit_exclude_block_blobs "$file" "$key")"
+	fi
+	[ -n "$blobs" ] || return 1
+	pat="/$(kit_escape_path "$prefix$rel")"
+	oid="$(kit_git -C "$(dirname "$path")" hash-object -- "$path" 2>/dev/null)" || return 1
+	[ -n "$oid" ] || return 1
+	while read -r boid bpat || [ -n "$boid" ]; do
+		if [ "$boid" = "$oid" ] && [ "$bpat" = "$pat" ]; then
+			return 0
+		fi
+	done < <(printf '%s\n' "$blobs")
 	return 1
+}
+
+# Print blob comment lines for <merged> patterns: hash a regular file
+# backing the pattern in any worktree, else keep its recorded hash.
+kit_exclude_collect_blobs() {
+	local target="$1" merged="$2" oldblobs="$3" pat rel trel root p oid boid bpat found roots
+	roots=""
+	if [ -n "$target" ]; then
+		kit_worktree_roots "$target"
+		roots="${KIT_ROOTS:-}"
+		[ -n "$roots" ] || roots="$(kit_canon_dir "$target" 2>/dev/null || printf '%s' "$target")"
+	fi
+	while IFS= read -r pat || [ -n "$pat" ]; do
+		case "$pat" in */ | '') continue ;; esac
+		found=0
+		if [ -n "$roots" ]; then
+			rel="$(kit_unescape_path "${pat#/}")"
+			trel="${rel#"${KIT_BLOBS_PREFIX:-}"}"
+			while IFS= read -r root || [ -n "$root" ]; do
+				[ -n "$root" ] || continue
+				p="$root/$rel"
+				# Only hash a file proved kit-owned at that root, so a
+				# consumer replacement kept alive by a sibling is never
+				# recorded as the kit blob for this pattern.
+				if [ -f "$p" ] && [ ! -L "$p" ] && kit_owned_at "$p" "$trel"; then
+					oid="$(kit_git -C "$root" hash-object -- "$p" 2>/dev/null)" || oid=""
+					if [ -n "$oid" ]; then
+						printf '# eshu-agent-kit:blob %s %s\n' "$oid" "$pat"
+						found=1
+					fi
+					break
+				fi
+			done < <(printf '%s' "$roots")
+		fi
+		if [ "$found" = 0 ] && [ -s "$oldblobs" ]; then
+			while read -r boid bpat || [ -n "$boid" ]; do
+				if [ "$bpat" = "$pat" ]; then
+					printf '# eshu-agent-kit:blob %s %s\n' "$boid" "$bpat"
+				fi
+			done <"$oldblobs"
+		fi
+	done <"$merged" | LC_ALL=C sort -u
 }
 
 # kit_owned_at <path> <target-rel> -- ownership proof matching how
 # install.sh delivers that location: symlink-only everywhere except
 # .agents/agents (copied) and the two generated hooks.json documents.
 # A regular file at a symlink-only path is a preserved consumer file,
-# never kit-owned, even if byte-identical. A copied agent file is
-# owned when it byte-matches this kit or the kit that installed it
-# (found via a sibling symlink), so a kit upgrade stays clean while a
-# user-edited copy becomes visible again.
+# never kit-owned, even if byte-identical. A copied file is owned
+# when it matches this kit or the blob hash recorded at install time,
+# so a kit upgrade stays clean while an edited copy becomes visible.
 kit_owned_at() {
-	local path="$1" rel="$2" kit base target oldkit
+	local path="$1" rel="$2" kit base
 	case "$rel" in
 	.agents/hooks.json)
 		kit="$(kit_exclude_kit_dir)"
-		kit_hooks_json_kit_only "$path" "$kit"
+		kit_hooks_json_kit_only "$path" "$kit" || kit_blob_owned "$path" "$rel"
 		;;
-	.muse/hooks.json) kit_muse_hooks_json_kit_only "$path" ;;
+	.muse/hooks.json)
+		kit="$(kit_exclude_kit_dir)"
+		[ -f "$path" ] && [ ! -L "$path" ] && { cmp -s "$path" "$kit/hooks/muse/hooks.json" || kit_blob_owned "$path" "$rel"; }
+		;;
 	.agents/agents/*)
 		if [ -L "$path" ]; then
 			kit_exclude_owned "$path" ""
@@ -158,14 +182,12 @@ kit_owned_at() {
 		fi
 		kit="$(kit_exclude_kit_dir)"
 		base="$(basename "$path")"
-		if kit_exclude_owned "$path" "$kit/agents/$base"; then
-			return 0
-		fi
-		target="${path%"/$rel"}"
-		oldkit="$(kit_installing_kit_root "$target" "$base" 2>/dev/null || true)"
-		[ -n "$oldkit" ] && [ -f "$oldkit/agents/$base" ] && cmp -s "$path" "$oldkit/agents/$base"
+		kit_exclude_owned "$path" "$kit/agents/$base" || kit_blob_owned "$path" "$rel"
 		;;
-	*) kit_exclude_owned "$path" "" ;;
+	*)
+		[ -L "$path" ] || [ -d "$path" ] || return 1
+		kit_exclude_owned "$path" ""
+		;;
 	esac
 }
 
