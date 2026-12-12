@@ -209,6 +209,7 @@ uninstall_repo() {
 	esac
 	if [ "$scope" = all ]; then
 		uninstall_version_pin "$target"
+		unexclude_installed_paths "$target"
 	fi
 	uninstall_rmdir "$target/.agents/skills"
 	uninstall_rmdir "$target/.agents/agents"

@@ -334,6 +334,8 @@ source "$KIT_DIR/scripts/lib/install-opencode.sh"
 source "$KIT_DIR/scripts/lib/install-version.sh"
 # shellcheck source=scripts/lib/install-doctor.sh
 source "$KIT_DIR/scripts/lib/install-doctor.sh"
+# shellcheck source=scripts/lib/install-exclude.sh
+source "$KIT_DIR/scripts/lib/install-exclude.sh"
 
 kit_maybe_reexec_staged "$@"
 set -- ${KIT_PASSTHROUGH_ARGS[@]+"${KIT_PASSTHROUGH_ARGS[@]}"}
@@ -433,6 +435,7 @@ case "${1:-}" in
 			fi
 			prune_dir "$TARGET/.agents/skills" "$KIT_DIR/skills/core/*" "$KIT_DIR/skills/eshu/*"
 			stamp_version_pin "$TARGET"
+			exclude_installed_paths "$TARGET"
 			echo "installed kit skills into $TARGET/.agents/skills"
 			;;
 		*)

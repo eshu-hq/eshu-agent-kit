@@ -42,6 +42,7 @@ suites=(
 	scripts/tests/test-global-claude-hooks.sh
 	scripts/tests/test-global-opencode-hooks.sh
 	scripts/tests/test-repo-install.sh
+	scripts/tests/test-install-clean-tree.sh
 	scripts/tests/test-repo-alias-install.sh
 	scripts/tests/test-install-prune.sh
 	scripts/tests/test-install-ux.sh

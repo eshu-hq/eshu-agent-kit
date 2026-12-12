@@ -147,6 +147,7 @@ install_parts_repo() {
 		esac
 	done
 	stamp_version_pin "$target"
+	exclude_installed_paths "$target"
 }
 
 # install_repo_part <part> <target> <manifest>
