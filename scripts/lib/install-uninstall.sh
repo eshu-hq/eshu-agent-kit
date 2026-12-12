@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
 # install-uninstall.sh — sourced by install.sh (not run on its own).
 # --uninstall removes what the kit provably owns and prints every removal.
 # Requires KIT_DIR from the caller, install-prune.sh (the ownership proof
@@ -166,7 +168,7 @@ uninstall_rmdir() {
 }
 
 uninstall_repo() {
-	local target="$1" scope="$2" force="$3"
+	local target="$1" scope="$2" force="$3" rc=0
 	case "$scope" in
 	all | agents)
 		uninstall_copy_tree "$target/.agents/agents" "$KIT_DIR/agents/*.md" strict "$force"
@@ -209,8 +211,8 @@ uninstall_repo() {
 	esac
 	if [ "$scope" = all ]; then
 		uninstall_version_pin "$target"
-		unexclude_installed_paths "$target"
 	fi
+	unexclude_installed_paths "$target" || rc=1
 	uninstall_rmdir "$target/.agents/skills"
 	uninstall_rmdir "$target/.agents/agents"
 	uninstall_rmdir "$target/.agents"
@@ -235,6 +237,7 @@ uninstall_repo() {
 	uninstall_rmdir "$target/.cursor"
 	uninstall_rmdir "$target/.agy"
 	uninstall_rmdir "$target/scripts"
+	return "$rc"
 }
 
 uninstall_global_agents() {
