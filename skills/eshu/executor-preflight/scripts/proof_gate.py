@@ -288,7 +288,7 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
             no_str = RE_STRING_LIT.sub('""', line)
             code_only = RE_STRING_LIT.sub('""', gate_parity.strip_go_line_comments(line))
             found = []
-            if RE_T_SKIP.search(code_only):
+            if RE_T_SKIP.search(line):
                 if rel not in head_cache:
                     raw_head = _read_head_file(repo_dir, rel) if repo_dir else None
                     head_cache[rel] = raw_head.splitlines() if raw_head is not None else None

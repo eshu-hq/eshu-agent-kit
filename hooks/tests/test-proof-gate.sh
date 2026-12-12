@@ -464,6 +464,8 @@ fi
 . "${KIT}/hooks/tests/proof-gate-parity-cases.sh"
 # shellcheck source=hooks/tests/proof-gate-security-cases.sh
 . "${KIT}/hooks/tests/proof-gate-security-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-r3-cases.sh
+. "${KIT}/hooks/tests/proof-gate-r3-cases.sh"
 # shellcheck source=hooks/tests/proof-gate-isolation-cases.sh
 . "${KIT}/hooks/tests/proof-gate-isolation-cases.sh"
 

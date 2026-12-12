@@ -20,9 +20,18 @@ RE_DSN_SKIP_CALL = re.compile(
 RE_T_SKIP_START = re.compile(r"\bt\.Skipf?\s*\(")
 RE_IF_HEADER = re.compile(r"^\s*if\b")
 RE_FUNC_HEADER = re.compile(r"^\s*func\b")
+RE_TOP_FUNC = re.compile(r"^func\b")
 RE_ASSIGN_STMT = re.compile(
-    r"^\s*(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)?)\s*(?:[A-Za-z0-9_.*\[\]]+\s+)?(:?=)\s*(.+?)\s*$"
+    r"^\s*(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*(?:[A-Za-z0-9_.*\[\]]+\s+)?(:?=)(?!=)\s*(.+?)\s*$"
 )
+RE_VAR_DECL = re.compile(
+    r"^\s*var\s+(?:\(\s*)?([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s+\S"
+)
+RE_VAR_BLOCK_START = re.compile(r"^\s*var\s*\(\s*$")
+RE_VAR_SPEC = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s+\S")
+RE_CLEARENV_CALL = re.compile(r"\bos\.Clearenv\s*\(")
+RE_ENV_MUT_CALL = re.compile(r"\b(?:os\.(?:Unsetenv|Setenv)|[A-Za-z_][A-Za-z0-9_]*\.Setenv)\s*\(")
+RE_ADDR_OF = re.compile(r"(?<![&A-Za-z0-9_)\]])&\s*\(*\s*([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
 def strip_go_line_comments(line):
@@ -97,8 +106,9 @@ def _strip_go_comments_and_raw_strings(src):
     return "".join(out)
 
 
-def _extract_t_skip_calls(code_line):
-    """Extract every t.Skip(...) / t.Skipf(...) call outside string literals on code_line."""
+def _extract_t_skip_calls(code_line, orig_line=None):
+    """Extract every t.Skip(...) / t.Skipf(...) call outside string literals on stripped code_line."""
+    src_line = orig_line if orig_line is not None and len(orig_line) == len(code_line) else code_line
     calls, i, n = [], 0, len(code_line)
     while i < n:
         ch = code_line[i]
@@ -129,7 +139,7 @@ def _extract_t_skip_calls(code_line):
                 elif cj == ")":
                     depth -= 1
                 j += 1
-            calls.append((m.start(), code_line[m.start() : j]))
+            calls.append((m.start(), src_line[m.start() : j]))
             i = j
             continue
         i += 1
@@ -182,9 +192,52 @@ def _unwrap_outer_parens(expr):
     return s
 
 
-def _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars):
+def _stmt_mutates_dsn_env(stmt, dsn_var):
+    """Return True if stmt calls os.Clearenv or mutates dsn_var (or an unknown key) via Setenv/Unsetenv."""
+    i, n = 0, len(stmt)
+    while i < n:
+        ch = stmt[i]
+        if ch in ('"', "'"):
+            m = (RE_GO_DQ if ch == '"' else RE_GO_SQ).match(stmt, i)
+            i = m.end() if m else n
+            continue
+        if RE_CLEARENV_CALL.match(stmt, i) and (i == 0 or not (stmt[i - 1].isalnum() or stmt[i - 1] == "_")):
+            return True
+        m = RE_ENV_MUT_CALL.match(stmt, i)
+        if m and (i == 0 or not (stmt[i - 1].isalnum() or stmt[i - 1] == "_")):
+            j = m.end()
+            while j < n and stmt[j].isspace():
+                j += 1
+            dm = RE_GO_DQ.match(stmt, j)
+            if not dm:
+                return True
+            key = dm.group(0)[1:-1]
+            k = dm.end()
+            while k < n and stmt[k].isspace():
+                k += 1
+            if "\\" in key or k >= n or stmt[k] not in (",", ")") or key == dsn_var:
+                return True
+            i = dm.end()
+            continue
+        i += 1
+    return False
+
+
+def _collect_addr_taken(stmt):
+    """Return set of variable names whose address (&var) is taken outside string literals."""
+    no_str = RE_GO_DQ.sub('""', RE_GO_SQ.sub("''", stmt))
+    return set(RE_ADDR_OF.findall(no_str))
+
+
+def _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars, addr_taken=None, allow_bind=True):
+    tainted = addr_taken or set()
     m = RE_ASSIGN_STMT.match(stmt)
     if not m:
+        vm = RE_VAR_DECL.match(stmt.lstrip("{ \t"))
+        if vm:
+            for name in (tok.strip() for tok in vm.group(1).split(",")):
+                val_vars.discard(name)
+                ok_vars.discard(name)
         return
     lhs = [tok.strip() for tok in m.group(1).split(",")]
     rhs = m.group(3).strip()
@@ -192,21 +245,51 @@ def _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars):
     for name in lhs:
         val_vars.discard(name)
         ok_vars.discard(name)
+    if not allow_bind:
+        return
     de = re.escape(dsn_var)
     if re.fullmatch(rf'os\.LookupEnv\(\s*"{de}"\s*\)', rhs):
         if len(lhs) == 2:
-            if lhs[0] != "_":
+            if lhs[0] != "_" and lhs[0] not in tainted:
                 val_vars.add(lhs[0])
-            if lhs[1] != "_":
+            if lhs[1] != "_" and lhs[1] not in tainted:
                 ok_vars.add(lhs[1])
         return
     if re.fullmatch(rf'os\.Getenv\(\s*"{de}"\s*\)|strings\.TrimSpace\(\s*os\.Getenv\(\s*"{de}"\s*\)\s*\)', rhs):
-        if len(lhs) == 1 and lhs[0] != "_":
+        if len(lhs) == 1 and lhs[0] != "_" and lhs[0] not in tainted:
             val_vars.add(lhs[0])
         return
     tm = re.fullmatch(r"strings\.TrimSpace\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", rhs)
-    if tm and tm.group(1) in prev_vals and len(lhs) == 1 and lhs[0] != "_":
+    if tm and tm.group(1) in prev_vals and len(lhs) == 1 and lhs[0] != "_" and lhs[0] not in tainted:
         val_vars.add(lhs[0])
+
+
+def _process_prev_lines(prev_entries, dsn_var, val_vars, ok_vars, addr_taken):
+    in_var_block = False
+    for ln, allow_bind in prev_entries:
+        for part in _split_top_level(ln, ";"):
+            stmt = part.strip()
+            if not stmt:
+                continue
+            if in_var_block:
+                close_idx = stmt.find(")")
+                spec = stmt[:close_idx].strip() if close_idx != -1 else stmt
+                if spec:
+                    if "=" in spec and not spec.startswith("var "):
+                        _update_dsn_vars("var " + spec, dsn_var, val_vars, ok_vars, addr_taken, allow_bind)
+                    else:
+                        vm = RE_VAR_SPEC.match(spec)
+                        if vm:
+                            for name in (tok.strip() for tok in vm.group(1).split(",")):
+                                val_vars.discard(name)
+                                ok_vars.discard(name)
+                if close_idx != -1:
+                    in_var_block = False
+                continue
+            if RE_VAR_BLOCK_START.match(stmt.lstrip("{ \t")):
+                in_var_block = True
+                continue
+            _update_dsn_vars(stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind)
 
 
 def _cond_implies_dsn_empty(cond, dsn_var, val_vars, ok_vars):
@@ -238,7 +321,7 @@ def _cond_implies_dsn_empty(cond, dsn_var, val_vars, ok_vars):
     return False
 
 
-def _if_guards_dsn_var(if_line, prev_lines, dsn_var):
+def _if_guards_dsn_var(if_line, prev_entries, dsn_var):
     m = RE_IF_HEADER.match(if_line)
     if not m:
         return False
@@ -250,42 +333,82 @@ def _if_guards_dsn_var(if_line, prev_lines, dsn_var):
     semi_parts = _split_top_level(header, ";")
     if len(semi_parts) > 2:
         return False
+    init_stmt = semi_parts[0] if len(semi_parts) == 2 else ""
+    cond = semi_parts[1].strip() if len(semi_parts) == 2 else semi_parts[0].strip()
+    all_stmts = [ln for ln, _ in prev_entries]
+    if init_stmt:
+        all_stmts.append(init_stmt)
+    all_stmts.append(cond)
+    addr_taken = set()
+    for stmt in all_stmts:
+        if _stmt_mutates_dsn_env(stmt, dsn_var):
+            return False
+        addr_taken.update(_collect_addr_taken(stmt))
     val_vars, ok_vars = set(), set()
-    for ln in prev_lines:
-        _update_dsn_vars(ln, dsn_var, val_vars, ok_vars)
-    if len(semi_parts) == 2:
-        _update_dsn_vars(semi_parts[0], dsn_var, val_vars, ok_vars)
-        cond = semi_parts[1].strip()
-    else:
-        cond = semi_parts[0].strip()
+    _process_prev_lines(prev_entries, dsn_var, val_vars, ok_vars, addr_taken)
+    if init_stmt:
+        _update_dsn_vars(init_stmt, dsn_var, val_vars, ok_vars, addr_taken, allow_bind=True)
     return _cond_implies_dsn_empty(cond, dsn_var, val_vars, ok_vars)
 
 
 def _collect_prev_lines(clean_lines, end_idx):
-    prev = []
-    for idx in range(end_idx - 1, max(-1, end_idx - 5), -1):
+    """Collect preceding lines in the enclosing top-level func with (line, in_enclosing_scope)."""
+    entries = []
+    closed_depth = 0
+    for idx in range(end_idx - 1, -1, -1):
         ln = clean_lines[idx]
-        if RE_FUNC_HEADER.match(ln):
+        if RE_TOP_FUNC.match(ln):
             break
-        prev.append(ln)
-    prev.reverse()
-    return prev
+        no_str = RE_GO_DQ.sub('""', RE_GO_SQ.sub("''", ln))
+        start_depth = closed_depth
+        for ch in reversed(no_str):
+            if ch == "}":
+                closed_depth += 1
+            elif ch == "{":
+                if closed_depth > 0:
+                    closed_depth -= 1
+        entries.append((ln, start_depth == 0 and closed_depth == 0))
+    entries.reverse()
+    return entries
 
 
-def _has_enclosing_dsn_if_guard(code_line, call_start, lineno, head_lines, dsn_var):
-    clean_lines = _strip_go_comments_and_raw_strings("\n".join(head_lines)).split("\n") if head_lines else None
-    cur_line = (
-        clean_lines[lineno - 1]
-        if (clean_lines and 1 <= lineno <= len(clean_lines))
-        else _strip_go_comments_and_raw_strings(code_line)
-    )
+def _prefix_inside_if_body(prefix):
+    """Return True iff prefix starts with an `if ... {` whose body block is still open at end of prefix."""
+    m = RE_IF_HEADER.match(prefix)
+    if not m:
+        return False
+    no_str = RE_GO_DQ.sub('""', RE_GO_SQ.sub("''", prefix[m.end() :]))
+    open_idx = no_str.find("{")
+    if open_idx == -1:
+        return False
+    depth = 0
+    for ch in no_str[open_idx:]:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth <= 0:
+                return False
+    return depth > 0
+
+
+def _has_enclosing_dsn_if_guard(clean_lines, cur_line, call_start, lineno, dsn_var):
     prefix = cur_line[:call_start]
-    if RE_IF_HEADER.match(prefix) and "{" in prefix:
+    if _prefix_inside_if_body(prefix):
         prev = _collect_prev_lines(clean_lines, lineno - 1) if clean_lines else []
         return _if_guards_dsn_var(prefix, prev, dsn_var)
     if not clean_lines or lineno <= 1 or lineno > len(clean_lines):
         return False
-    depth, if_idx = 0, None
+    depth = 0
+    prefix_no_str = RE_GO_DQ.sub('""', RE_GO_SQ.sub("''", prefix))
+    for ch in reversed(prefix_no_str):
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            if depth == 0:
+                return False
+            depth -= 1
+    if_idx = None
     for idx in range(lineno - 2, max(-1, lineno - 12), -1):
         stripped = clean_lines[idx]
         no_str = RE_GO_DQ.sub('""', RE_GO_SQ.sub("''", stripped))
@@ -312,8 +435,14 @@ def _has_enclosing_dsn_if_guard(code_line, call_start, lineno, head_lines, dsn_v
 
 def line_has_unwaived_t_skip(raw_line, rel, lineno, head_lines=None):
     """Return True if raw_line contains any t.Skip/t.Skipf call that is not a guarded ESHU_*_DSN skip."""
-    code_line = strip_go_line_comments(raw_line)
-    calls = _extract_t_skip_calls(code_line)
+    clean_lines = _strip_go_comments_and_raw_strings("\n".join(head_lines)).split("\n") if head_lines else None
+    if clean_lines and 1 <= lineno <= len(clean_lines):
+        cur_line = clean_lines[lineno - 1]
+        orig_line = head_lines[lineno - 1]
+    else:
+        cur_line = strip_go_line_comments(raw_line)
+        orig_line = raw_line
+    calls = _extract_t_skip_calls(cur_line, orig_line)
     if not calls:
         return False
     if not rel.lower().endswith("_test.go"):
@@ -323,6 +452,6 @@ def line_has_unwaived_t_skip(raw_line, rel, lineno, head_lines=None):
         if not m:
             return True
         dsn_var = m.group(1) or m.group(2)
-        if not _has_enclosing_dsn_if_guard(code_line, call_start, lineno, head_lines, dsn_var):
+        if not _has_enclosing_dsn_if_guard(clean_lines, cur_line, call_start, lineno, dsn_var):
             return True
     return False

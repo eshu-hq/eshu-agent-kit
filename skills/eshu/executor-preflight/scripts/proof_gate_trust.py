@@ -12,6 +12,10 @@ import re
 import subprocess
 
 REPO_GATE_REL = "scripts/dev/prepush-proof-gate.py"
+TRUSTED_DEFAULT_REFS = (
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/master",
+)
 RE_TRUSTED_ESHU_ORIGIN = re.compile(
     r"^(?:git@github\.com:|(?:https?|ssh|git)://(?:[^/@\s]+@)?github\.com(?::\d+)?/)eshu-hq/[A-Za-z0-9._-]+(?:\.git)?/?$",
     re.IGNORECASE,
@@ -96,7 +100,7 @@ def has_tracked_node_modules(repo_dir, run_git_fn):
         if res.returncode != 0:
             return True
         for rel in res.stdout.split("\x00"):
-            if rel and "node_modules" in rel.split("/"):
+            if rel and any(part.casefold() == "node_modules" for part in rel.split("/")):
                 return True
     return False
 
@@ -108,10 +112,15 @@ def resolve_trusted_default_ref(repo_dir, run_git_fn):
     sym = run_git_fn(repo_dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
     if sym.returncode == 0:
         target = sym.stdout.strip()
-        if target.startswith("refs/remotes/origin/") and target != "refs/remotes/origin/HEAD":
-            if run_git_fn(repo_dir, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}").returncode == 0:
-                return target
-    for cand in ("refs/remotes/origin/main", "refs/remotes/origin/master"):
+        if target not in TRUSTED_DEFAULT_REFS:
+            return ""
+        if (
+            run_git_fn(repo_dir, "show-ref", "--verify", "--quiet", target).returncode == 0
+            and run_git_fn(repo_dir, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}").returncode == 0
+        ):
+            return target
+        return ""
+    for cand in TRUSTED_DEFAULT_REFS:
         if (
             run_git_fn(repo_dir, "show-ref", "--verify", "--quiet", cand).returncode == 0
             and run_git_fn(repo_dir, "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}").returncode == 0
