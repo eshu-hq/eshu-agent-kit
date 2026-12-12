@@ -5,7 +5,8 @@
 # Regression tests for eshu-hq/eshu-agent-kit#203:
 #   - Repo gate delegation (scripts/dev/prepush-proof-gate.py) + KIT_GLOBAL_HOOK=1 trust boundary
 #   - Fallback parity: readiness-runner YAML + reducer_contention_inventory.json enrollment
-#   - Fallback parity: generated readiness lib exclusion + comment-only diff filter
+#   - Fallback parity: generated readiness lib, lockstep manifest/generated Go,
+#     test/-prefixed JS/TS support exemptions, and comment-only diff filter
 #   - Standard ESHU_POSTGRES_DSN t.Skip guard allowance in added-escape-hatches
 #   - Per-check waivers via KIT_PROOF_GATE_SKIP
 #   - resolve_base_ref preferring origin/<base> over stale local <base>
@@ -148,6 +149,50 @@ func Run() int {
 EOF
 git -C "${R_GEN}" add -A && git -C "${R_GEN}" commit -q -m "add go compiler directive"
 expect_block "git push RED: Go compiler directive edit is behavioral and requires a test" "${R_GEN}" "git push" "untested-source-diff"
+
+# 11b. Lockstep manifest + generated Go exemption (RED without manifest, GREEN paired).
+R_LOCKSTEP="${WORK}/lockstep-parity"
+init_repo "${R_LOCKSTEP}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_LOCKSTEP}/go/internal/cigates" "${R_LOCKSTEP}/specs"
+printf 'docs/a.md\n' >"${R_LOCKSTEP}/specs/ci-docs-lockstep-paths.txt"
+cat >"${R_LOCKSTEP}/go/internal/cigates/lockstep_manifest_generated.go" <<'EOF'
+package cigates
+
+var LockstepPaths = []string{"docs/a.md"}
+EOF
+git -C "${R_LOCKSTEP}" add -A && git -C "${R_LOCKSTEP}" commit -q -m "seed lockstep files"
+git -C "${R_LOCKSTEP}" checkout -q -b feat/lockstep
+
+cat >"${R_LOCKSTEP}/go/internal/cigates/lockstep_manifest_generated.go" <<'EOF'
+package cigates
+
+var LockstepPaths = []string{"docs/a.md", "docs/b.md"}
+EOF
+git -C "${R_LOCKSTEP}" add -A && git -C "${R_LOCKSTEP}" commit -q -m "edit generated lockstep go without manifest"
+expect_block "git push RED: lockstep generated Go without lockstep manifest still blocks" "${R_LOCKSTEP}" "git push" "untested-source-diff"
+
+printf 'docs/a.md\ndocs/b.md\n' >"${R_LOCKSTEP}/specs/ci-docs-lockstep-paths.txt"
+git -C "${R_LOCKSTEP}" add -A && git -C "${R_LOCKSTEP}" commit -q -m "pair lockstep manifest with generated go"
+expect_allow "git push GREEN: lockstep manifest + generated Go change passes without test" "${R_LOCKSTEP}" "git push"
+
+# 11c. test/-prefixed .ts support file exemption (GREEN support, RED non-test .ts).
+R_TS_SUP="${WORK}/js-test-support"
+init_repo "${R_TS_SUP}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_TS_SUP}/test" "${R_TS_SUP}/web/test" "${R_TS_SUP}/src"
+printf 'export const helper = (): number => 1;\n' >"${R_TS_SUP}/test/helpers.ts"
+printf 'export const fixture = (): number => 1;\n' >"${R_TS_SUP}/web/test/fixtures.ts"
+printf 'export const run = (): number => 1;\n' >"${R_TS_SUP}/src/app.ts"
+git -C "${R_TS_SUP}" add -A && git -C "${R_TS_SUP}" commit -q -m "seed ts files"
+git -C "${R_TS_SUP}" checkout -q -b feat/ts-support
+
+printf 'export const helper = (): number => 2;\n' >"${R_TS_SUP}/test/helpers.ts"
+printf 'export const fixture = (): number => 2;\n' >"${R_TS_SUP}/web/test/fixtures.ts"
+git -C "${R_TS_SUP}" add -A && git -C "${R_TS_SUP}" commit -q -m "update test/-prefixed ts support files"
+expect_allow "git push GREEN: test/-prefixed .ts support file change passes without test" "${R_TS_SUP}" "git push"
+
+printf 'export const run = (): number => 2;\n' >"${R_TS_SUP}/src/app.ts"
+git -C "${R_TS_SUP}" add -A && git -C "${R_TS_SUP}" commit -q -m "update non-test ts source without tests"
+expect_block "git push RED: non-test .ts source file without tests still blocks" "${R_TS_SUP}" "git push" "untested-source-diff"
 
 # ============================================================================
 # 12. Delegation to target repo scripts/dev/prepush-proof-gate.py + global trust
