@@ -79,7 +79,8 @@ link_dir() {
 	for skill in "$src"/*/; do
 		[ -d "$skill" ] || continue
 		local name
-		name="$(basename "$skill")"
+		name="${skill%/}"
+		name="${name##*/}"
 		if [ -e "$dest/$name" ] && [ ! -L "$dest/$name" ]; then
 			echo "preserving existing skill: $dest/$name" >&2
 			continue
@@ -97,7 +98,7 @@ link_files() {
 			echo "error: refusing to install from empty or unreadable file: $f" >&2
 			return 1
 		fi
-		base="$(basename "$f")"
+		base="${f##*/}"
 		out="$dest/$base"
 		if [ ! -L "$out" ] && [ "$f" -ef "$out" ]; then
 			echo "error: refusing to overwrite kit source file in place: $f" >&2
@@ -334,6 +335,8 @@ source "$KIT_DIR/scripts/lib/install-opencode.sh"
 source "$KIT_DIR/scripts/lib/install-version.sh"
 # shellcheck source=scripts/lib/install-doctor.sh
 source "$KIT_DIR/scripts/lib/install-doctor.sh"
+# shellcheck source=scripts/lib/install-exclude.sh
+source "$KIT_DIR/scripts/lib/install-exclude.sh"
 
 kit_maybe_reexec_staged "$@"
 set -- ${KIT_PASSTHROUGH_ARGS[@]+"${KIT_PASSTHROUGH_ARGS[@]}"}
@@ -433,6 +436,7 @@ case "${1:-}" in
 			fi
 			prune_dir "$TARGET/.agents/skills" "$KIT_DIR/skills/core/*" "$KIT_DIR/skills/eshu/*"
 			stamp_version_pin "$TARGET"
+			exclude_installed_paths "$TARGET" skills || exit 1
 			echo "installed kit skills into $TARGET/.agents/skills"
 			;;
 		*)

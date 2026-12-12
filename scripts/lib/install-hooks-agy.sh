@@ -204,6 +204,18 @@ install_hooks_global_agy() {
 	echo "undo: ./install.sh --uninstall --hooks --global agy (or delete that key and $tree)"
 }
 
+# Recorded-blob proof for a repo .agents/hooks.json. Blob hashes are
+# recorded only for kit-only documents (never user-merged files), so a
+# match proves this exact file is the untouched kit copy even when the
+# current template no longer deep-equals it after an in-place upgrade.
+agy_repo_blob_owned() {
+	if declare -F uninstall_blob_owned >/dev/null 2>&1; then
+		uninstall_blob_owned "$1"
+		return $?
+	fi
+	declare -F kit_blob_owned_at >/dev/null 2>&1 && kit_blob_owned_at "$1"
+}
+
 # agy_uninstall_json <file> <scope> <tree> -- drop the kit key with proof.
 agy_uninstall_json() {
 	local res key_name
@@ -211,7 +223,11 @@ agy_uninstall_json() {
 	[ "$2" = "global" ] && key_name="${key_name}-global"
 	[ -e "$1" ] || [ -L "$1" ] || return 0
 	command -v python3 >/dev/null 2>&1 || {
-		uninstall_keeping "$1" "cannot verify the kit key without python3; remove by hand"
+		if [ "$2" = repo ] && agy_repo_blob_owned "$1"; then
+			uninstall_remove "$1"
+		else
+			uninstall_keeping "$1" "cannot verify the kit key without python3; remove by hand"
+		fi
 		return 0
 	}
 	res="$(agy_hooks_json remove "$1" "$2" "$3" 2>/dev/null)" || res="KEPT:could not be processed; left untouched"
@@ -220,7 +236,20 @@ agy_uninstall_json() {
 		UNINSTALL_REMOVED=$((UNINSTALL_REMOVED + 1))
 		printf 'removed %s%s\n' "$([ "$res" = REMOVED_KEY ] && echo "the ${key_name} key from ")" "$1"
 		;;
-	KEPT:*) uninstall_keeping "$1" "${res#KEPT:}" ;;
+	KEPT:*)
+		if [ "$2" = repo ] && agy_repo_blob_owned "$1"; then
+			uninstall_remove "$1"
+		else
+			uninstall_keeping "$1" "${res#KEPT:}"
+		fi
+		;;
+	NONE)
+		if [ "$2" = repo ] && agy_repo_blob_owned "$1"; then
+			uninstall_remove "$1"
+		elif [ "$2" = repo ]; then
+			uninstall_keeping "$1" "no ${key_name} key found; remove by hand"
+		fi
+		;;
 	esac
 }
 
