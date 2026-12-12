@@ -12,7 +12,9 @@
 #     eshu-agent-kit* path), via prune_owns_entry;
 #   - regular files carrying the Generated-by marker, via prune_owns_entry;
 #   - repo agent copies and .muse/hooks.json: plain copies with no marker,
-#     so ownership is proved by byte-identity with the kit source;
+#     so ownership is proved by byte-identity with the kit source or by
+#     the blob hash the exclude block recorded at install time (an
+#     in-place kit upgrade changes the source, not the installed copy);
 #   - .agent-kit-version: removed only when it stamps this kit's VERSION.
 # Never removed: unmarked user files, modified copies, symlinks pointing
 # outside the kit, and real directories -- except alias wrappers (real
@@ -32,6 +34,11 @@ uninstall_remove() {
 
 uninstall_keeping() {
 	printf 'keeping %s (%s)\n' "$1" "$2" >&2
+}
+
+# uninstall_blob_owned <path> -- recorded-blob proof from install-exclude.
+uninstall_blob_owned() {
+	declare -F kit_blob_owned_at >/dev/null 2>&1 && kit_blob_owned_at "$1"
 }
 
 # uninstall_alias_dir <dir> -- true when dir is a kit alias wrapper:
@@ -108,7 +115,7 @@ uninstall_copy_tree() {
 				break
 			fi
 		done
-		if [ -n "$src" ] && cmp -s "$e" "$src"; then
+		if { [ -n "$src" ] && cmp -s "$e" "$src"; } || uninstall_blob_owned "$e"; then
 			uninstall_remove "$e"
 		elif [ "$mode" = model ] && [ -n "$src" ] && uninstall_model_only_diff "$e" "$src"; then
 			if [ "$force" = 1 ]; then
@@ -118,7 +125,7 @@ uninstall_copy_tree() {
 			fi
 		elif [ -n "$src" ]; then
 			# An edit keeps the Generated-by marker, so the marker alone
-			# never authorizes a delete: only a byte-identical copy goes.
+			# never authorizes a delete: only a proved copy goes.
 			uninstall_keeping "$e" "modified copy; remove by hand"
 		elif prune_owns_entry "$e"; then
 			# Kit-owned but no longer shipped: still someone's file until
@@ -130,7 +137,7 @@ uninstall_copy_tree() {
 
 # uninstall_identical_copy <path> <kit-source> <reason> -- drop a plain
 # installer copy (hooks.json, managed-hooks.json) only when it still
-# matches the kit source byte for byte; a modified copy is consumer-owned.
+# matches the kit source or its recorded blob; else it is consumer-owned.
 uninstall_identical_copy() {
 	local path="$1" src="$2" reason="$3"
 	[ -e "$path" ] || [ -L "$path" ] || return 0
@@ -140,7 +147,7 @@ uninstall_identical_copy() {
 		else
 			uninstall_keeping "$path" "link points outside the kit; left in place"
 		fi
-	elif cmp -s "$path" "$src"; then
+	elif cmp -s "$path" "$src" || uninstall_blob_owned "$path"; then
 		uninstall_remove "$path"
 	else
 		uninstall_keeping "$path" "$reason"

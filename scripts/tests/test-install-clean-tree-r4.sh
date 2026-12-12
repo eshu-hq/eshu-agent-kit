@@ -142,5 +142,50 @@ rel_ok=0
 (cd "${linked}" && KIT_DIR="${kit}" KIT_BLOBS_FILE="${work}/blobs.txt" KIT_BLOBS_PREFIX='' bash -c 'source "$1/scripts/lib/install-exclude.sh"; kit_blob_owned .agents/agents/review-eshu.md .agents/agents/review-eshu.md' _ "${kit}") && rel_ok=1
 check "kit_blob_owned accepts a relative path" test "${rel_ok}" = 1
 
+# --- r5b: uninstall after an in-place kit upgrade removes copies the
+# recorded blob hashes still prove kit-owned (no hidden orphans).
+cp -a "${kit}" "${work}/kit-upg"
+r="${work}/upgrade-uninstall"
+new_repo "${r}"
+"${work}/kit-upg/install.sh" --agents --repo "${r}" >/dev/null 2>&1
+"${work}/kit-upg/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+printf '\nkit v2 agent\n' >>"${work}/kit-upg/agents/review-eshu.md"
+printf ' \n' >>"${work}/kit-upg/hooks/muse/hooks.json"
+printf 'v2\n' >>"${work}/kit-upg/VERSION"
+"${work}/kit-upg/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "upgrade uninstall removes copied agent (no orphan)" test ! -e "${r}/.agents/agents/review-eshu.md"
+check "upgrade uninstall removes muse hooks.json (no orphan)" test ! -e "${r}/.muse/hooks.json"
+check "upgrade uninstall leaves git status clean" is_clean "${r}"
+
+# A genuinely user-edited copy matches neither kit nor recorded blob,
+# so uninstall still preserves it, and the exclude rewrite unhides it.
+cp -a "${kit}" "${work}/kit-upg2"
+r="${work}/upgrade-uninstall-edited"
+new_repo "${r}"
+"${work}/kit-upg2/install.sh" --agents --repo "${r}" >/dev/null 2>&1
+"${work}/kit-upg2/install.sh" --hooks --repo "${r}" >/dev/null 2>&1
+printf '\ngenuine user edit\n' >>"${r}/.agents/agents/review-eshu.md"
+printf '\nkit v2 agent\n' >>"${work}/kit-upg2/agents/review-eshu.md"
+printf 'v2\n' >>"${work}/kit-upg2/VERSION"
+"${work}/kit-upg2/install.sh" --uninstall --repo "${r}" >/dev/null 2>&1
+check "user-edited copy is preserved by uninstall" test -f "${r}/.agents/agents/review-eshu.md"
+check "user-edited copy is visible after uninstall" is_visible "${r}" .agents/agents/review-eshu.md
+
+# --- r5c: install.sh + agents/roles.json alone do not make a consumer
+# repo a kit root (agents/agent-roles.py is also required), so its own
+# .claude/agents symlink into agents/ stays visible.
+r="${work}/consumer-kit-shape"
+new_repo "${r}"
+mkdir -p "${r}/agents" "${r}/.claude/agents"
+printf '#!/bin/sh\n' >"${r}/install.sh"
+printf '{}\n' >"${r}/agents/roles.json"
+printf '# mine\n' >"${r}/agents/mine.md"
+git -C "${r}" add -A
+git -C "${r}" commit -qm consumer-shape
+ln -s ../../agents/mine.md "${r}/.claude/agents/mine.md"
+"${kit}/install.sh" --agents --repo "${r}" >/dev/null 2>&1
+check "consumer agents symlink is not hidden" is_visible "${r}" .claude/agents/mine.md
+check "consumer agents symlink shows in git status" shows "${r}" 'mine\.md'
+
 printf '\ninstall-clean-tree-r4: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

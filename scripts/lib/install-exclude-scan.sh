@@ -115,6 +115,20 @@ kit_blob_owned() {
 	return 1
 }
 
+# kit_blob_owned_at <path> -- kit_blob_owned with the target-relative
+# path derived from a copied location's suffix, for callers holding
+# only the installed path (uninstall after an in-place kit upgrade).
+kit_blob_owned_at() {
+	local rel
+	case "$1" in
+	*/.agents/agents/*) rel=".agents/agents/$(basename "$1")" ;;
+	*/.agents/hooks.json) rel=".agents/hooks.json" ;;
+	*/.muse/hooks.json) rel=".muse/hooks.json" ;;
+	*) return 1 ;;
+	esac
+	kit_blob_owned "$1" "$rel"
+}
+
 # Print blob comment lines for <merged> patterns: hash a regular file
 # backing the pattern in any worktree, else keep its recorded hash.
 # Only copied locations can hold a kit-owned regular file, so symlink-

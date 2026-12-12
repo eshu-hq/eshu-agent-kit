@@ -161,7 +161,7 @@ kit_resolved_in_any_kit() {
 	local d i=0
 	d="$(dirname "$1")"
 	while [ "$i" -lt 8 ]; do
-		if [ -f "$d/install.sh" ] && [ -f "$d/agents/roles.json" ]; then
+		if [ -f "$d/install.sh" ] && [ -f "$d/agents/roles.json" ] && [ -f "$d/agents/agent-roles.py" ]; then
 			return 0
 		fi
 		[ "$d" = / ] && break
