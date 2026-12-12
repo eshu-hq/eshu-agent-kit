@@ -16,6 +16,8 @@ KIT_EXCLUDE_END="# <<< eshu-agent-kit installed paths <<<"
 KIT_EXCLUDE_START="# eshu-agent-kit:start "
 KIT_EXCLUDE_STOP="# eshu-agent-kit:end "
 
+# shellcheck source=scripts/lib/install-path.sh
+source "$(dirname "${BASH_SOURCE[0]}")/install-path.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/install-exclude-scan.sh"
 
@@ -48,16 +50,6 @@ kit_exclude_key() {
 	else
 		printf '%s\n' "$prefix"
 	fi
-}
-
-kit_escape_path() {
-	local s="$1"
-	s="${s//\\/\\\\}"
-	s="${s//\[/\\\[}"
-	s="${s//\]/\\\]}"
-	s="${s//\*/\\\*}"
-	s="${s//\?/\\\?}"
-	printf '%s' "$s"
 }
 
 kit_exclude_resolve_dest() {
@@ -159,13 +151,15 @@ kit_exclude_atomic_write() {
 # sibling worktree's), proved by kit-only files at an ancestor root.
 kit_resolved_in_any_kit() {
 	local d i=0
-	d="$(dirname "$1")"
+	kit_parent "$1"
+	d="$KIT_PARENT"
 	while [ "$i" -lt 8 ]; do
 		if [ -f "$d/install.sh" ] && [ -f "$d/agents/roles.json" ] && [ -f "$d/agents/agent-roles.py" ]; then
 			return 0
 		fi
 		[ "$d" = / ] && break
-		d="$(dirname "$d")"
+		kit_parent "$d"
+		d="$KIT_PARENT"
 		i=$((i + 1))
 	done
 	return 1
@@ -182,12 +176,21 @@ kit_exclude_owned() {
 		raw="$(readlink "$e")" || return 1
 		if [[ $raw == "${KIT_DIR:-/nonexistent-kit-dir}"/* && $raw != */../* && $raw != */.. && $raw != */./* && $raw != */. ]]; then return 0; fi
 		case "$raw" in
-		/*) dir="$(dirname "$raw")" ;;
-		*) dir="$(dirname "$e")/$(dirname "$raw")" ;;
+		/*)
+			kit_parent "$raw"
+			dir="$KIT_PARENT"
+			;;
+		*)
+			kit_parent "$e"
+			dir="$KIT_PARENT"
+			kit_parent "$raw"
+			dir="$dir/$KIT_PARENT"
+			;;
 		esac
 		resolved=""
 		if [ -d "$dir" ]; then
-			resolved="$(cd "$dir" 2>/dev/null && pwd -P)/$(basename "$raw")"
+			kit_base "$raw"
+			resolved="$(cd "$dir" 2>/dev/null && pwd -P)/$KIT_BASE"
 		fi
 		if [ -n "${KIT_DIR:-}" ] && [ -d "$KIT_DIR" ]; then
 			kit_real="$(cd "$KIT_DIR" 2>/dev/null && pwd -P)"
@@ -217,8 +220,9 @@ kit_exclude_owned() {
 			return 0
 		fi
 		if [ -f "$e/.kit-alias" ]; then
+			kit_base "$e"
 			case "$(cat "$e/.kit-alias" 2>/dev/null)" in
-			"alias=$(basename "$e") source="?*) return 0 ;;
+			"alias=$KIT_BASE source="?*) return 0 ;;
 			esac
 		fi
 		return 1
@@ -239,7 +243,10 @@ kit_exclude_patterns() {
 	local prefix="$1" rel
 	while IFS= read -r rel || [ -n "$rel" ]; do
 		[ -n "$rel" ] || continue
-		printf '/%s\n' "$(kit_escape_path "$prefix$rel")"
+		case "$prefix$rel" in
+		*[][*?\\]*) printf '/%s\n' "$(kit_escape_path "$prefix$rel")" ;;
+		*) printf '/%s\n' "$prefix$rel" ;;
+		esac
 	done
 }
 
@@ -267,26 +274,6 @@ kit_candidate_seen() {
 	KIT_SEEN_CANDIDATES="${KIT_SEEN_CANDIDATES:-}$1
 "
 	return 1
-}
-
-# Undo kit_escape_path for one stored pattern.
-kit_unescape_path() {
-	local s="$1" out="" i=0 c
-	case "$s" in *\\*) ;; *)
-		printf '%s' "$s"
-		return 0
-		;;
-	esac
-	while [ "$i" -lt "${#s}" ]; do
-		c="${s:i:1}"
-		if [ "$c" = "\\" ] && [ "$((i + 1))" -lt "${#s}" ]; then
-			i=$((i + 1))
-			c="${s:i:1}"
-		fi
-		out="${out}${c}"
-		i=$((i + 1))
-	done
-	printf '%s' "$out"
 }
 
 # Set KIT_ROOTS to canonical roots of every enumerable worktree of

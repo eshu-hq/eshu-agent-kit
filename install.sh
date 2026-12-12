@@ -79,7 +79,8 @@ link_dir() {
 	for skill in "$src"/*/; do
 		[ -d "$skill" ] || continue
 		local name
-		name="$(basename "$skill")"
+		name="${skill%/}"
+		name="${name##*/}"
 		if [ -e "$dest/$name" ] && [ ! -L "$dest/$name" ]; then
 			echo "preserving existing skill: $dest/$name" >&2
 			continue
@@ -97,7 +98,7 @@ link_files() {
 			echo "error: refusing to install from empty or unreadable file: $f" >&2
 			return 1
 		fi
-		base="$(basename "$f")"
+		base="${f##*/}"
 		out="$dest/$base"
 		if [ ! -L "$out" ] && [ "$f" -ef "$out" ]; then
 			echo "error: refusing to overwrite kit source file in place: $f" >&2

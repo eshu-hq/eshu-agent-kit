@@ -21,7 +21,8 @@ kit_scan_tree() {
 	[ -d "$dir" ] || return 0
 	for e in "$dir"/*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue
-		if kit_owned_at "$e" "$rel/$(basename "$e")"; then
+		kit_base "$e"
+		if kit_owned_at "$e" "$rel/$KIT_BASE"; then
 			kit_exclude_emit "$target" "$e"
 		fi
 	done
@@ -245,7 +246,8 @@ kit_owned_at() {
 			return $?
 		fi
 		kit="$(kit_exclude_kit_dir)"
-		base="$(basename "$path")"
+		kit_base "$path"
+		base="$KIT_BASE"
 		kit_exclude_owned "$path" "$kit/agents/$base" || kit_blob_owned "$path" "$rel"
 		;;
 	*)
