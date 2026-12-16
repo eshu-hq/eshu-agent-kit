@@ -5,7 +5,7 @@ description: Produces the push/PR/merge review verdict on an Eshu diff — proof
 
 # Code Review
 
-Scope: this is the `eshu` layer of the kit. Relative `docs/` and `scripts/` paths and `eshu-*` names (all renamed by now; see `skills/registry.md`) resolve in the consuming repo checkout (see `skills/registry.md`). Skill-to-skill links resolve in-kit.
+Scope: this is the `eshu` layer of the kit. Relative `docs/` and `scripts/` paths and `eshu-*` names (all renamed by now; see `skills/registry.md`) resolve in the consuming repo checkout; adapter placeholders map in `templates/repo-overlay/eshu-adapter.md` (and the consumer repo overlay). Skill-to-skill links resolve in-kit.
 
 Review the final work product against its requirements and evidence. Author
 confidence, local memory, and file type do not establish safety. Process wording
@@ -57,12 +57,14 @@ Load the project skills whose contracts match the diff, using root skill routing
    closing verification through subsequent rounds.
 
 A separate reviewer works read-only until the verdict is delivered. Use a
-separate context when delegation is available and authorized. If it is unavailable
-or the user explicitly requests self-review, name that mode and limitation.
-A read-only reviewer without a shell tool MUST request `preflight.sh` output
-and repo-wide `rg` outputs for deleted identifiers, removed SQL CTEs, and
-changed or removed doc rules from the coordinator rather than relying solely
-on the review packet.
+separate context when delegation is available and authorized; if self-reviewing,
+name that mode and limitation. **Never anchor the reviewer on a design premise**
+("verify my deferral of X"): hand the reviewer the problem, invariants, and any
+paused/intermediate schema or runtime state, and ask explicitly what live
+reads, writes, or least-privilege grants can break. A read-only reviewer
+without shell access MUST request `preflight.sh` output and repo-wide `rg`
+outputs for deleted identifiers, removed SQL CTEs, live callers of touched
+tables, and changed doc rules rather than relying solely on the review packet.
 
 This skill runs at **Workhorse tier** through `review-eshu`, and at **Deep
 tier** through `review-eshu-deep` for the final review of a difficult diff
@@ -105,18 +107,11 @@ make pre-push
 (cd go && go run ./cmd/ci-gates review-attest verify)
 ```
 
-`capture` and `verify` need no flags. Each worktree keeps its review files in
-`$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/<branch>/`:
-`receipt.json`, `claims.md`, `packet.txt`, and `verdict.md`. Capture never writes
-the last three: they are the review's own bytes, and a missing one is an error
-that names its path. Without `--base`, capture stores the merge-base SHA, so the
-receipt stays valid when `main` moves; `verify` reads that base from the receipt.
-An explicit flag always wins.
-
-Eshu's pre-push hook (`ci-gates review-attest pre-push`) checks every agent push.
-It passes a push that carries a matching receipt, or one that it proves is a
-receipt-less lane from git: tier S, a rebase, or an owner push order. The lanes
-and what the hook refuses are in
+`capture` and `verify` need no flags; each worktree stores `receipt.json`,
+`claims.md`, `packet.txt`, and `verdict.md` under
+`$(git rev-parse --path-format=absolute --absolute-git-dir)/eshu-review/<branch>/`.
+The pre-push hook (`ci-gates review-attest pre-push`) enforces receipts and
+receipt-less lanes (tier S, rebase, owner push order); see
 [rebase-waiver.md](references/rebase-waiver.md#what-the-pre-push-hook-passes-without-a-receipt).
 
 ## Rebase Waiver

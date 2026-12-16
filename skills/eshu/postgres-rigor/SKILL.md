@@ -5,7 +5,7 @@ description: Use when editing storage/postgres/, *.sql, or internal/queue/, or r
 
 # Postgres Rigor
 
-Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` skill names (all renamed by now; see `skills/registry.md`), and eshu repo tooling (`scripts/`, `specs/`, `make`, `ci-gates`) resolve in the consuming repo checkout (see `skills/registry.md`).
+Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` skill names (all renamed by now; see `skills/registry.md`), and eshu repo tooling (`scripts/`, `specs/`, `make`, `ci-gates`) resolve in the consuming repo checkout; adapter placeholders map in `templates/repo-overlay/eshu-adapter.md` (and the consumer repo overlay).
 
 Use this skill for Eshu's relational truth: facts, queues, leases, status,
 content, recovery, decisions, and schema. Postgres evidence must explain the
@@ -51,6 +51,41 @@ Capture only public-safe snippets when reporting outside the private session.
 
 If `pg_stat_statements` is unavailable, say so and use logs, focused timing, or
 instrumentation instead of guessing.
+
+## Hard Architectural Guardrails (Stop Rules)
+
+Before adding a new index, CTE, trigger, or maintenance loop, **step back and
+delete complexity** first (full details in
+[pg18-and-guardrails.md](references/pg18-and-guardrails.md)):
+
+- **Hot-table index cap:** ban new JSONB `payload->>` expression or trigram
+  indexes on `fact_records`; on any table with `>15` indexes, keep the index
+  count net-zero/net-negative (drop an unused index proven via
+  `pg_stat_user_indexes`) or move the read to a typed read model.
+- **Claim-path ceiling:** ban new CTEs, `NOT EXISTS` gates, or
+  `nonCountingReducerRetryFailureClasses` entries in `claimReducerWorkBatchQuery`
+  without proving why the gate cannot move upstream to enqueue/commit time.
+  Explicitly ban runtime `LOCK TABLE ... IN EXCLUSIVE MODE`.
+- **Row-trigger ban:** ban new row-level triggers on `fact_records`,
+  `fact_work_items`, and `ingestion_scopes` (prefer one generation-level event
+  per commit); any unavoidable cutover trigger must stay gated when its consumer
+  defaults to `false`.
+- **No ad-hoc maintenance loops:** register every background backfill/repair job
+  on one shared lag-aware scheduler (`StableKeyFillProbe`: replica lag,
+  `pg_stat_progress_create_index`, WAL budget, `statement_timeout`, bounded
+  shutdown) — no new standalone goroutines, dedicated lock pools, or bespoke
+  cursor tables without an explicit waiver.
+- **PG18 & partial-migration traps:**
+  - `NOT VALID NOT NULL` still aborts MVCC `UPDATE` / `ON CONFLICT DO UPDATE`
+    touching untouched columns on legacy `NULL` rows with `SQLSTATE 23502`
+    (`ExecConstraints`). Any PR pausing/deferring a migration MUST enumerate
+    every live DML writer (`INSERT`, `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`)
+    and prove each shape against a pre-backfill row on live PG18.
+  - Dual unique indexes under `ON CONFLICT` abort concurrent inserts with
+    `SQLSTATE 23505`.
+  - `security_invoker = true` views enforce the caller's column grants.
+  - Qualify `to_regclass(format('%I.<table>', current_schema()))` so
+    `search_path` fallback to `public` never leaks tables in shared DBs.
 
 ## Index Doctrine
 

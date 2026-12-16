@@ -5,7 +5,7 @@ description: Drives an assigned eshu-hq issue or epic through implementation, re
 
 # Issue driver
 
-Scope: this is the `eshu` layer of the kit. Relative `docs/` and `scripts/` paths resolve in the consuming repo checkout. Skill-to-skill links resolve in-kit.
+Scope: this is the `eshu` layer of the kit. Relative `docs/` and `scripts/` paths resolve in the consuming repo checkout; adapter placeholders map in `templates/repo-overlay/eshu-adapter.md` (and the consumer repo overlay). Skill-to-skill links resolve in-kit.
 
 Use for assigned issues in `eshu-hq` repos. A request to edit skills or open a PR
 alone does not authorize driving issues through merge and closure. Follow the
@@ -14,12 +14,10 @@ adds authorization for external actions or peer-owned work.
 
 ## Pre-Flight Drive Checklist
 
-- Confirm issue numbers/URLs, sweep acceptance criteria against live `origin/main`, group leaves into parallel DAG waves with disjoint file ownership (naming a data/contract dependency or shared-surface collision for every sequential edge), and post a claim comment before the first edit.
-- Create one worktree per leaf, commit before dispatching any subagent, pass verified paths from `git worktree list --porcelain`, and propagate active `DERIVED:` constraints from [show-me-your-work](../../core/show-me-your-work/SKILL.md) into downstream leaf briefs.
-- Require a structured Return Packet (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`) from every delegated leaf and enforce the 3-attempt plan-escalation cap (escalate to `architect` or `arbiter-eshu` on the 3rd failed fix round).
-- Keep executors on focused proof; run `make pre-push` once per PR (opening push only) and arm the CI watcher in the same turn as `gh pr create`.
-- Inspect all inline review threads and top-level review bodies (including `reviewd`'s verdict summary), address every actionable finding, wait for fresh green CI and `reviewd` (`state == SUCCESS`, clean verdict) on the fixing SHA, reply with the fixing SHA, resolve every addressed thread via GraphQL, and re-query to confirm `0` unresolved threads before merge.
-- Close idle executors/arbiters immediately; keep reviewers alive only while their PR is open.
+- **Step back and delete complexity (2x Repeat-Fix Escalation):** before editing any hot query, queue, or backfill file, run `git log --oneline -n 10 -- <file>`. If that surface was already patched for performance, contention, or stalls **2+ times in the last 30 days**, stop patching the symptom and run [architect](../../core/architect/SKILL.md) + [correct](../../core/correct/SKILL.md) to propose a Level-1 structural simplification or deletion.
+- **Retirement / Deletion Contract:** do not close any cutover or migration epic until its **Deletion Leaf** (removing old tables, indexes, triggers, fallback paths, env vars, and backfill loops) is either merged or formally `DEFER:`ed with a tracked issue and target release.
+- Sweep acceptance criteria against live `origin/main`, group leaves into parallel DAG waves with disjoint file ownership, post a claim comment before the first edit, create one worktree per leaf, commit before dispatching subagents, propagate active `DERIVED:` constraints, require a Return Packet (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`), and enforce the 3-attempt plan-escalation cap.
+- Run `make pre-push` once per PR (opening push only), arm the CI watcher in the same turn as `gh pr create`, fix every failing GHA check and actionable review/reviewd finding, resolve every addressed thread via GraphQL (`0` unresolved before merge), and close idle workers immediately.
 
 ## Establish The Work Set
 
@@ -77,7 +75,12 @@ immediately; stop a reviewer when its PR merges or closes.
 
 1. Implement and commit with focused verification from
    `docs/public/reference/local-testing.md` (runtime changes also require
-   performance/no-regression and operator evidence).
+   performance/no-regression and operator evidence; for any newly added Go
+   package, run `ESHU_MUTATION_BASE_REF=origin/main bash scripts/verify-go-mutation.sh`
+   locally before the opening push). Before editing any hot query, queue, or
+   backfill file, run `git log --oneline -n 10 -- <file>` and escalate to
+   `architect` + `correct` if it already has 2+ perf/contention/stall fixes in
+   the last 30 days.
 2. Verify `gh` authentication (or note equivalent connector fallback), fetch
    `origin`, rebase on fresh `origin/main`, rerun affected proof, inspect for
    unrelated reversions, and for Go changes run `cd go && go vet ./...`.
@@ -136,7 +139,9 @@ immediately; stop a reviewer when its PR merges or closes.
    (and `bash scripts/dev/pre-enqueue-check.sh <pr> <reviewed-head-sha>` in Eshu) before merge
    (an authorized merge with clean preliminary + hosted reviews needs no third
    arbiter unless a finding is disputed or a shared contract moved). Verify
-   `MERGED` via GitHub API.
+   `MERGED` via GitHub API. Do not close a cutover/migration epic until its
+   Deletion Leaf is merged or formally `DEFER:`ed with a tracked issue and
+   target release.
 
 For long-running `/goal` drives, load [sustained-drives.md](references/sustained-drives.md).
 

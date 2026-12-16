@@ -45,7 +45,14 @@ Ordinary passing test runs do not require this diagnostic workflow.
    proof from [performance-rigor](../performance-rigor/SKILL.md) before
    implementation; this skill does not define a second proof ladder. Done when
    a rebuilt local reproduction confirms or rejects the hypothesis.
-4. **Break loops and fix root causes, not symptoms.**
+4. **Break loops, step back to delete complexity, and fix root causes.**
+   - **2x Repeat-Fix Escalation (mandatory before editing a hot query, queue, or
+     backfill file):** run `git log --oneline -n 10 -- <file>`. If the surface
+     was already patched for performance, contention, or stalls **2+ times in
+     the last 30 days**, stop patching the symptom and run
+     [architect](../../core/architect/SKILL.md) +
+     [correct](../../core/correct/SKILL.md) to propose a Level-1 structural
+     simplification or deletion instead of another tactical workaround.
    - **Attack the premise (2-fail circuit breaker):** when two or more fixes
      sharing one assumption fail the same gate, stop before attempt #3. Write
      down the shared premise in one sentence, inspect the failure

@@ -1,0 +1,85 @@
+# PostgreSQL 18 Traps And Hard Architectural Guardrails
+
+Use this reference alongside [postgres-rigor](../SKILL.md) whenever touching hot
+tables, schema migrations, queue claim SQL, triggers, or background backfills.
+
+## Step Back And Delete Complexity
+
+Before adding another index, CTE, trigger, or backfill loop, inspect git history
+for the owning file (`git log --oneline -n 10 -- <file>`) and check whether
+removing obsolete machinery solves the root problem:
+
+- Drop unused indexes (`pg_stat_user_indexes.idx_scan = 0` over an observation
+  window) before adding a replacement.
+- Move readiness or eligibility checks upstream to enqueue/commit time instead
+  of appending another `NOT EXISTS` gate to the hot claim query.
+- Replace row-level triggers with one generation-level event per commit.
+- Retire completed backfill loops, legacy cursor tables, and fallback branches
+  in the epic's Deletion Leaf instead of leaving permanent dual-paths.
+
+## Hot-Table Index Cap And Freeze
+
+- **Zero new JSONB expression or trigram indexes on `fact_records`:** do not add
+  new `payload->>` expression or `gin_trgm_ops` indexes on `fact_records`.
+- **15-index ceiling:** on any table with more than 15 indexes, every PR that
+  adds an index must either keep the table's index count net-zero/net-negative
+  (dropping an unused index proven via `pg_stat_user_indexes`) or move the read
+  to a typed read model with a linked sunset issue for the old index.
+
+## Claim-Path Ceiling
+
+- Do not add new CTEs, `NOT EXISTS` gates, or `nonCountingReducerRetryFailureClasses`
+  entries to `claimReducerWorkBatchQuery` without proving why the gate cannot
+  move upstream to enqueue or generation-commit time.
+- Never issue runtime `LOCK TABLE ... IN EXCLUSIVE MODE` in application,
+  reducer, or queue code.
+
+## Row-Trigger Ban
+
+- Do not add new row-level triggers on `fact_records`, `fact_work_items`, or
+  `ingestion_scopes`; emit one generation-level event per commit instead.
+- If a temporary cutover trigger is unavoidable (for example a shadow-table
+  delta capture trigger), gate its attachment so it does not fire while its
+  consumer defaults to `false` or while pre-cutover rows would violate the
+  trigger target's constraints.
+
+## No Ad-Hoc Maintenance Loops
+
+- Every background maintenance or backfill job must register on one shared
+  lag-aware scheduler reusing `StableKeyFillProbe` (replica lag,
+  `pg_stat_progress_create_index`, WAL budget, mandatory `statement_timeout`,
+  and bounded shutdown).
+- Do not add standalone goroutines, dedicated advisory-lock connection pools, or
+  bespoke cursor/progress tables without an explicit waiver recorded in the
+  design handoff.
+
+## PostgreSQL 18 And Partial-Migration Traps
+
+1. **`NOT VALID NOT NULL` still rejects MVCC `UPDATE` on untouched columns (`SQLSTATE 23502`):**
+   PostgreSQL 18 `ExecConstraints` evaluates `NOT VALID` named `NOT NULL`
+   constraints on every newly created MVCC tuple — even when an `UPDATE` or
+   `INSERT ... ON CONFLICT DO UPDATE` only modifies `ingested_at` or `payload`
+   without touching the constrained column. If legacy `NULL` rows still exist
+   and any production `ON CONFLICT DO UPDATE` writer omits assigning the column
+   (or lacks an `UPDATE (<col>)` column grant), defer the `NOT VALID` migration
+   atomically until the backfill completes.
+2. **Partial / deferred migration DML proof:** whenever a PR pauses or defers a
+   migration mid-sequence, enumerate every live production DML writer
+   (`INSERT`, `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`) and least-privilege
+   role grant on the affected table, and prove each DML shape against a
+   pre-backfill row in a live PG18 test in the paused state.
+3. **Dual unique indexes under `ON CONFLICT` raise `SQLSTATE 23505`:**
+   PostgreSQL checks the `ON CONFLICT (...)` arbiter index with
+   `UNIQUE_CHECK_PARTIAL` but every non-arbiter unique index with
+   `UNIQUE_CHECK_YES`. Two coexisting unique indexes covering overlapping keys
+   abort concurrent first-inserts of the same key with `23505`. Keep one unique
+   arbiter per live table; introduce a replacement key on a shadow table at
+   cutover.
+4. **`security_invoker = true` views check the caller's column grants:** adding a
+   new column to a table behind a `security_invoker = true` view breaks reader
+   roles unless every reader role receives explicit `GRANT SELECT (<col>)` first.
+5. **Qualify `to_regclass(...)` with `current_schema()`:** never call
+   unqualified `to_regclass('table_name')` in migrations, bootstrap probes, or
+   live tests. Under `SET search_path TO isolated_schema, public`, an unqualified
+   call falls back to `public` and causes false positives/negatives in shared
+   databases. Use `to_regclass(format('%I.table_name', current_schema()))`.

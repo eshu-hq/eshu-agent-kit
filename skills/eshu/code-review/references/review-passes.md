@@ -15,6 +15,18 @@ Before reviewing behavior, prove the review is pointed at the right work:
 - `.codex/skills` and `.claude/skills` discovery links exist for project
   skills that must be visible to both harnesses.
 
+### Subtraction Check (Step Back And Delete Complexity)
+
+Treat unbounded additive growth as a blocking scope finding (`P2-blocking`):
+
+- Block any PR adding a new backfill loop, row trigger, or index on an
+  already-crowded table (for example `>15` indexes on `fact_records`) without
+  either deleting an obsolete one in the same PR or linking a tracked sunset
+  issue with its deletion trigger.
+- When a PR patches a hot query, queue, or backfill file that was already
+  patched 2+ times in the last 30 days, challenge whether adding another band-aid
+  should be replaced by stepping back to simplify or delete the underlying layer.
+
 ### Naming surface
 
 The filename-stutter gate only scans Added and Renamed paths against
@@ -46,7 +58,9 @@ Check for code slop and reader-load defects:
 - narrating inline comments or workaround comments that should be fixed at the
   root or encoded as a type, test, or lint;
 - pure refactors missing a pre-refactor behavior pin, or refactors that fail to
-  reduce reader load (reject and revert if clarity did not improve).
+  reduce reader load (reject and revert if clarity did not improve);
+- additive complexity where deleting an obsolete path, collapsing a dual-write,
+  or moving a check upstream would solve the root cause more simply.
 
 ## Pass 2: Performance And Storage/Query Shape
 
