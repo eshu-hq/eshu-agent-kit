@@ -5,8 +5,9 @@ tables, schema migrations, queue claim SQL, triggers, or background backfills.
 
 ## Step Back And Delete Complexity
 
-Before adding another index, CTE, trigger, or backfill loop, inspect git history
-for the owning file (`git log --oneline -n 10 -- <file>`) and check whether
+Before adding another index, CTE, trigger, or backfill loop, inspect recent
+git history for the owning file
+(`git log --oneline --since='30 days ago' -n 10 -- <file>`) and check whether
 removing obsolete machinery solves the root problem:
 
 - Drop unused indexes (`pg_stat_user_indexes.idx_scan = 0` over an observation
@@ -45,13 +46,14 @@ removing obsolete machinery solves the root problem:
 
 ## No Ad-Hoc Maintenance Loops
 
-- Every background maintenance or backfill job must wire `StableKeyFillProbe`
-  (replica lag, `pg_stat_progress_create_index`, WAL budget, mandatory
-  `statement_timeout`, and bounded shutdown) and register on the shared
-  lag-aware scheduler once introduced.
-- Do not add new unthrottled standalone goroutines, dedicated advisory-lock
-  connection pools, or bespoke cursor/progress tables without an explicit waiver
-  recorded in the design handoff.
+- Every background maintenance or backfill loop MUST wire `StableKeyFillProbe`
+  (`go/internal/storage/postgres/supply_chain_impact_stable_key_fill_pause.go`
+  in the consuming `eshu` checkout: replica lag,
+  `pg_stat_progress_create_index`, WAL budget, mandatory `statement_timeout`,
+  and bounded shutdown).
+- Adding a new standalone goroutine, dedicated advisory-lock connection pool,
+  or bespoke cursor/progress table is banned unless the PR body links a tracked
+  waiver issue naming the loop's sunset trigger and deletion leaf.
 
 ## PostgreSQL 18 And Partial-Migration Traps
 

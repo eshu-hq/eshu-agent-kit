@@ -60,13 +60,15 @@ Before proposing or implementing a non-trivial change, MUST identify:
    conflict — see root
    `docs/eshu/agent-guide.md`, Live-Gate Serialization And Contention
    for the accepted exceptions and their proof bar.
-8. **No ad-hoc maintenance loops.** Wire every background maintenance or
-   backfill job to `StableKeyFillProbe` (replica lag,
+8. **No ad-hoc maintenance loops.** Every background maintenance or backfill
+   loop MUST wire `StableKeyFillProbe`
+   (`go/internal/storage/postgres/supply_chain_impact_stable_key_fill_pause.go`
+   in the consuming `eshu` checkout: replica lag,
    `pg_stat_progress_create_index`, WAL budget, mandatory `statement_timeout`,
-   bounded shutdown; see [postgres-rigor](../postgres-rigor/SKILL.md)) and
-   register it on the shared lag-aware scheduler once introduced. Do not
-   introduce unthrottled standalone goroutines, dedicated advisory-lock pools,
-   or bespoke cursor tables without an explicit design waiver.
+   bounded shutdown; see [postgres-rigor](../postgres-rigor/SKILL.md)). Adding
+   a new standalone goroutine, dedicated advisory-lock pool, or bespoke cursor
+   table requires a tracked waiver issue linked in the PR body naming its
+   sunset trigger.
 
 ## Replay And Retry Matrix
 

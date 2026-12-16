@@ -70,11 +70,13 @@ delete complexity** first (full details in
   `fact_work_items`, and `ingestion_scopes` (prefer one generation-level event
   per commit); any unavoidable cutover trigger must stay gated when its consumer
   defaults to `false`.
-- **No ad-hoc maintenance loops:** wire `StableKeyFillProbe` (replica lag,
-  `pg_stat_progress_create_index`, WAL budget, `statement_timeout`, bounded
-  shutdown) and register on the shared lag-aware scheduler once introduced — no
-  new unthrottled standalone goroutines, dedicated lock pools, or bespoke cursor
-  tables without an explicit waiver.
+- **No ad-hoc maintenance loops:** every background backfill/repair loop MUST
+  wire `StableKeyFillProbe`
+  (`go/internal/storage/postgres/supply_chain_impact_stable_key_fill_pause.go`
+  in the consuming `eshu` checkout: replica lag, `pg_stat_progress_create_index`,
+  WAL budget, `statement_timeout`, bounded shutdown); adding a new standalone
+  goroutine, dedicated lock pool, or bespoke cursor table requires a tracked
+  waiver issue linked in the PR body naming its sunset trigger.
 - **PG18 & partial-migration traps:**
   - `NOT VALID NOT NULL` still aborts MVCC `UPDATE` / `ON CONFLICT DO UPDATE`
     touching untouched columns on legacy `NULL` rows with `SQLSTATE 23502`

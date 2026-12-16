@@ -47,9 +47,9 @@ Ordinary passing test runs do not require this diagnostic workflow.
    a rebuilt local reproduction confirms or rejects the hypothesis.
 4. **Break loops, step back to delete complexity, and fix root causes.**
    - **2x Repeat-Fix Escalation (mandatory before editing a hot query, queue, or
-     backfill file):** run `git log --oneline -n 10 -- <file>`. If the surface
-     was already patched for performance, contention, or stalls **2+ times in
-     the last 30 days**, stop patching the symptom and run
+     backfill file):** run `git log --oneline --since='30 days ago' -n 10 -- <file>`.
+     If the surface was already patched for performance, contention, or stalls
+     **2+ times in the last 30 days**, stop patching the symptom and run
      [architect](../../core/architect/SKILL.md) +
      [correct](../../core/correct/SKILL.md) to propose a Level-1 structural
      simplification or deletion instead of another tactical workaround.

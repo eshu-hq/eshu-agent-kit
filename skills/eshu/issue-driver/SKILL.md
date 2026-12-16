@@ -14,7 +14,7 @@ adds authorization for external actions or peer-owned work.
 
 ## Pre-Flight Drive Checklist
 
-- **Step back and delete complexity (2x Repeat-Fix Escalation):** before editing any hot query, queue, or backfill file, run `git log --oneline -n 10 -- <file>`. If that surface was already patched for performance, contention, or stalls **2+ times in the last 30 days**, stop patching the symptom and run [architect](../../core/architect/SKILL.md) + [correct](../../core/correct/SKILL.md) to propose a Level-1 structural simplification or deletion.
+- **Step back and delete complexity (2x Repeat-Fix Escalation):** before editing any hot query, queue, or backfill file, run `git log --oneline --since='30 days ago' -n 10 -- <file>`. If that surface was already patched for performance, contention, or stalls **2+ times in the last 30 days**, stop patching the symptom and run [architect](../../core/architect/SKILL.md) + [correct](../../core/correct/SKILL.md) to propose a Level-1 structural simplification or deletion.
 - **Retirement / Deletion Contract:** do not close any cutover or migration epic until its **Deletion Leaf** (removing old tables, indexes, triggers, fallback paths, env vars, and backfill loops) is either merged or formally `DEFER:`ed with a tracked issue and target release.
 - Sweep acceptance criteria against live `origin/main`, group leaves into parallel DAG waves with disjoint file ownership, post a claim comment before the first edit, create one worktree per leaf, commit before dispatching subagents, propagate active `DERIVED:` constraints, require a Return Packet (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`), and enforce the 3-attempt plan-escalation cap.
 - Run `make pre-push` once per PR (opening push only), arm the CI watcher in the same turn as `gh pr create`, fix every failing GHA check and actionable review/reviewd finding, resolve every addressed thread via GraphQL (`0` unresolved before merge), and close idle workers immediately.
@@ -76,9 +76,12 @@ immediately; stop a reviewer when its PR merges or closes.
 1. Implement and commit with focused verification from
    `docs/public/reference/local-testing.md` (runtime changes also require
    performance/no-regression and operator evidence; for any newly added Go
-   package, run `ESHU_MUTATION_BASE=origin/main bash scripts/verify-go-mutation.sh`
-   locally before the opening push). Before editing any hot query, queue, or
-   backfill file, run `git log --oneline -n 10 -- <file>` and escalate to
+   package in the consuming `eshu` checkout, run
+   `ESHU_MUTATION_BASE=origin/main bash scripts/verify-go-mutation.sh` locally
+   before the opening push — if that script does not exist in the checkout,
+   stop and report the missing gate as `NOT_CHECKED` rather than claiming
+   conformance). Before editing any hot query, queue, or backfill file, run
+   `git log --oneline --since='30 days ago' -n 10 -- <file>` and escalate to
    `architect` + `correct` if it already has 2+ perf/contention/stall fixes in
    the last 30 days.
 2. Verify `gh` authentication (or note equivalent connector fallback), fetch
