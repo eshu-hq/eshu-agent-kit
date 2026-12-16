@@ -27,11 +27,84 @@ import re
 import sys
 import uuid
 
-SKILL_RE = re.compile(r"/skills/([^/]+)/SKILL\.md$")
+SKILL_RE = re.compile(r"/skills/(?:(?:core|eshu)/)?([^/]+)/SKILL\.md$")
+MISSING_SKILLS_RE = re.compile(
+    r"That surface is governed by project skill\(s\) not loaded in this context:\s*(.+)"
+)
 NUDGE_GUIDE = (
     "agy: load each skill named above by calling read_file on its SKILL.md "
     "(.../skills/<id>/SKILL.md); agy has no Skill tool. Then retry the edit."
 )
+
+
+def _find_repo_root(start_path):
+    if not start_path:
+        return ""
+    cur = os.path.abspath(start_path)
+    if os.path.isfile(cur):
+        cur = os.path.dirname(cur)
+    for _ in range(16):
+        if os.path.exists(os.path.join(cur, ".git")) or os.path.isdir(
+            os.path.join(cur, "eshu-agent-kit", "skills")
+        ):
+            return cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return ""
+
+
+def _resolve_in_repo_skill(repo_root, skill_id):
+    if not repo_root or not skill_id:
+        return ""
+    root_real = os.path.realpath(repo_root)
+    canon = skill_id[len("eshu-") :] if skill_id.startswith("eshu-") else skill_id
+    candidates = [
+        os.path.join(repo_root, "eshu-agent-kit", "skills", "eshu", canon, "SKILL.md"),
+        os.path.join(repo_root, "eshu-agent-kit", "skills", "core", canon, "SKILL.md"),
+        os.path.join(repo_root, "skills", "eshu", canon, "SKILL.md"),
+        os.path.join(repo_root, "skills", "core", canon, "SKILL.md"),
+        os.path.join(repo_root, ".agents", "skills", skill_id, "SKILL.md"),
+        os.path.join(repo_root, ".agents", "skills", canon, "SKILL.md"),
+    ]
+    for cand in candidates:
+        if not os.path.isfile(cand):
+            continue
+        real = os.path.realpath(cand)
+        if real == root_real or real.startswith(root_real + os.sep):
+            return cand
+    return ""
+
+
+def _nudge_guide_for(reason):
+    in_path = os.environ.get("KIT_AGY_IN") or ""
+    if not in_path:
+        return NUDGE_GUIDE
+    try:
+        payload = json.loads(read(in_path))
+    except ValueError:
+        return NUDGE_GUIDE
+    if not isinstance(payload, dict):
+        return NUDGE_GUIDE
+    m = MISSING_SKILLS_RE.search(reason)
+    if not m:
+        return NUDGE_GUIDE
+    skill_ids = [s.strip() for s in m.group(1).split() if s.strip()]
+    if not skill_ids:
+        return NUDGE_GUIDE
+    fp = (payload.get("tool_input") or {}).get("file_path") or ""
+    repo_root = _find_repo_root(os.path.dirname(fp) if fp else "") or _find_repo_root(
+        payload.get("cwd") or ""
+    )
+    resolved = [p for sid in skill_ids if (p := _resolve_in_repo_skill(repo_root, sid))]
+    if not resolved:
+        return NUDGE_GUIDE
+    return (
+        "agy: load each skill named above by calling read_file on its in-workspace SKILL.md ("
+        + ", ".join(resolved)
+        + "); agy has no Skill tool. Then retry the edit."
+    )
 
 
 def unquote(val):
@@ -254,7 +327,7 @@ def build_out(kind, rc, out_path, err_path):
             return {}
         reason = read(err_path).strip()[:3500] or "blocked by an eshu-agent-kit hook"
         if kind == "skill-nudge":
-            reason += "\n" + NUDGE_GUIDE
+            reason += "\n" + _nudge_guide_for(reason)
         return {"decision": "deny", "reason": reason}
     if kind == "owner-order-mint" and rc == 0:
         text = read(out_path).strip()

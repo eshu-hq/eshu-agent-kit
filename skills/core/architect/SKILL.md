@@ -19,11 +19,11 @@ git status -sb
 rg -n "<entrypoint-or-type>" .
 ```
 
-2. **Name the data shape and boundaries first.** Define the core domain types, state transitions, and system boundaries before writing control flow:
+2. **Step back and delete complexity first.** Before designing new machinery, check whether subtracting a layer, collapsing two parallel paths, or moving a check upstream eliminates the problem outright. Prefer deletion over a new workaround, wrapper, or knob. Then define the core domain types, state transitions, and system boundaries before writing control flow:
    - Parse and validate raw external inputs (CLI, config, JSON, network, DB rows) once at boundaries into typed domain values; trust internal types inside.
    - Keep business logic in pure functions behind thin imperative adapters.
    - Subtract dead code, unused branches, and redundant validators before layering new behavior.
-   - Separate per-actor mutable state before reaching for locks or serialization. Done when the domain model and boundary contract fit in a short type/interface sketch.
+   - Separate per-actor mutable state before reaching for locks or serialization. Done when the domain model, subtraction candidates, and boundary contract fit in a short type/interface sketch.
 
 3. **Sketch two distinct candidate shapes and pick by invariants.** Write down at least **two** genuinely different designs (types, signatures, module boundaries, failure modes) instead of locking onto the first idea. Compare them against three invariants:
    - **Single owner per state** (no synchronized shadow state).
@@ -33,12 +33,12 @@ rg -n "<entrypoint-or-type>" .
 
 4. **Settle empirical forks by running code, not debating.** If the choice between two shapes depends on runtime behavior, library semantics, or performance, build a tiny throwaway scratch prototype outside the production path to observe it directly. Reserve user questions strictly for product or preference choices that an experiment cannot settle. Done when every empirical uncertainty is resolved by an observed run or explicitly recorded.
 
-5. **Emit a bounded implementation handoff.** Output a concise spec covering:
-   - goal and smallest change that meets it;
+5. **Emit a bounded implementation handoff with a Retirement / Deletion Contract.** Output a concise spec covering:
+   - goal and smallest change that meets it (or why deletion/consolidation replaces the proposed addition);
    - chosen data shapes, signatures, and owning files;
-   - what gets deleted or migrated in the same wave;
+   - **Deletion Leaf (required for every dual-write, shadow-table, staged migration, or read-model design):** name the exact legacy tables, indexes, triggers, fallback branches, feature flags/env vars, and backfill loops to delete, plus the exact sunset trigger. Reject designs that leave permanent dual-paths;
    - concrete observable tests (behavior, negative/positive pairs, boundary errors) and proof commands;
-   - explicit non-goals and open risks. Done when an implementer can build and verify the change without guessing contracts.
+   - explicit non-goals and open risks. Done when an implementer can build, delete, and verify the change without guessing contracts.
 
 ## Error recovery
 

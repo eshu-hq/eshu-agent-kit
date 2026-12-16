@@ -37,6 +37,7 @@ suites=(
 	scripts/tests/test-global-muse-hooks.sh
 	scripts/tests/test-global-agy-hooks.sh
 	scripts/tests/test-agy-hooks.sh
+	scripts/tests/test-agy-skill-submodule-paths.sh
 	scripts/tests/test-agy-agent-tools.sh
 	scripts/tests/test-codex-hooks.sh
 	scripts/tests/test-global-claude-hooks.sh
