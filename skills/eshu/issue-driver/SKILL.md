@@ -76,7 +76,7 @@ immediately; stop a reviewer when its PR merges or closes.
 1. Implement and commit with focused verification from
    `docs/public/reference/local-testing.md` (runtime changes also require
    performance/no-regression and operator evidence; for any newly added Go
-   package, run `ESHU_MUTATION_BASE_REF=origin/main bash scripts/verify-go-mutation.sh`
+   package, run `ESHU_MUTATION_BASE=origin/main bash scripts/verify-go-mutation.sh`
    locally before the opening push). Before editing any hot query, queue, or
    backfill file, run `git log --oneline -n 10 -- <file>` and escalate to
    `architect` + `correct` if it already has 2+ perf/contention/stall fixes in

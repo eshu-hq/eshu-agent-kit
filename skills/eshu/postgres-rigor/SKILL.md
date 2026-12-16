@@ -70,11 +70,11 @@ delete complexity** first (full details in
   `fact_work_items`, and `ingestion_scopes` (prefer one generation-level event
   per commit); any unavoidable cutover trigger must stay gated when its consumer
   defaults to `false`.
-- **No ad-hoc maintenance loops:** register every background backfill/repair job
-  on one shared lag-aware scheduler (`StableKeyFillProbe`: replica lag,
+- **No ad-hoc maintenance loops:** wire `StableKeyFillProbe` (replica lag,
   `pg_stat_progress_create_index`, WAL budget, `statement_timeout`, bounded
-  shutdown) — no new standalone goroutines, dedicated lock pools, or bespoke
-  cursor tables without an explicit waiver.
+  shutdown) and register on the shared lag-aware scheduler once introduced — no
+  new unthrottled standalone goroutines, dedicated lock pools, or bespoke cursor
+  tables without an explicit waiver.
 - **PG18 & partial-migration traps:**
   - `NOT VALID NOT NULL` still aborts MVCC `UPDATE` / `ON CONFLICT DO UPDATE`
     touching untouched columns on legacy `NULL` rows with `SQLSTATE 23502`

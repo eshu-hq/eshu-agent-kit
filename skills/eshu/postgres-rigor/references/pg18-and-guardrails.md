@@ -45,13 +45,13 @@ removing obsolete machinery solves the root problem:
 
 ## No Ad-Hoc Maintenance Loops
 
-- Every background maintenance or backfill job must register on one shared
-  lag-aware scheduler reusing `StableKeyFillProbe` (replica lag,
-  `pg_stat_progress_create_index`, WAL budget, mandatory `statement_timeout`,
-  and bounded shutdown).
-- Do not add standalone goroutines, dedicated advisory-lock connection pools, or
-  bespoke cursor/progress tables without an explicit waiver recorded in the
-  design handoff.
+- Every background maintenance or backfill job must wire `StableKeyFillProbe`
+  (replica lag, `pg_stat_progress_create_index`, WAL budget, mandatory
+  `statement_timeout`, and bounded shutdown) and register on the shared
+  lag-aware scheduler once introduced.
+- Do not add new unthrottled standalone goroutines, dedicated advisory-lock
+  connection pools, or bespoke cursor/progress tables without an explicit waiver
+  recorded in the design handoff.
 
 ## PostgreSQL 18 And Partial-Migration Traps
 
@@ -75,9 +75,11 @@ removing obsolete machinery solves the root problem:
    abort concurrent first-inserts of the same key with `23505`. Keep one unique
    arbiter per live table; introduce a replacement key on a shadow table at
    cutover.
-4. **`security_invoker = true` views check the caller's column grants:** adding a
-   new column to a table behind a `security_invoker = true` view breaks reader
-   roles unless every reader role receives explicit `GRANT SELECT (<col>)` first.
+4. **`security_invoker = true` views check the caller's column grants:**
+   referencing a newly added column in a `security_invoker = true` view's SQL
+   (`SELECT`, `WHERE`, or `JOIN`) raises `SQLSTATE 42501` unless every reader
+   role already has explicit `GRANT SELECT (<col>)` on the underlying table
+   (merely adding an unreferenced column to the table is safe).
 5. **Qualify `to_regclass(...)` with `current_schema()`:** never call
    unqualified `to_regclass('table_name')` in migrations, bootstrap probes, or
    live tests. Under `SET search_path TO isolated_schema, public`, an unqualified
