@@ -475,7 +475,7 @@ R_SCTE="${WORK}/short-cte"
 init_repo "${R_SCTE}" "git@github.com:eshu-hq/eshu.git" 0
 mkdir -p "${R_SCTE}/pkg/q"
 printf 'package q\nconst q = `WITH hb AS (SELECT 1), leased AS (SELECT 2) SELECT * FROM hb, leased`\n' >"${R_SCTE}/pkg/q/q.go"
-printf 'package q\nimport "testing"\n// leased comment\nfunc TestVars(t *testing.T) { hb := "x"; leased := "state='\''leased'\''"; _, _ = hb, leased }\n' >"${R_SCTE}/pkg/q/vars_test.go"
+printf 'package q\nimport "testing"\n// leased comment; delete from leased\nfunc TestVars(t *testing.T) { hb := "x"; leased := "state='\''leased'\''"; v := "FROM (VALUES ('\''leased'\''))"; _, _, _ = hb, leased, v }\n' >"${R_SCTE}/pkg/q/vars_test.go"
 git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed short CTEs and Go vars"
 git -C "${R_SCTE}" update-ref refs/remotes/origin/main HEAD
 git -C "${R_SCTE}" checkout -q -b feat/scte
@@ -483,7 +483,7 @@ printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
 printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
 git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire hb and leased CTEs"
 expect_allow "git push GREEN: single-word removed CTEs do not match Go vars/comments/literals" "${R_SCTE}" "git push"
-for _scte_expr in '`leased AS (`' '`SELECT * FROM hb`' 'strings.Contains(q, "leased")'; do
+for _scte_expr in '`leased AS (`' '`SELECT * FROM hb`' '`SELECT * FROM hb, leased`' '`join hb`' '`delete from leased`' '`from leased`' 'strings.Contains(q, "leased")' 'assert.Contains(t, q, "leased")' 'require.Contains(t, q, "leased", "msg")'; do
 	git -C "${R_SCTE}" checkout -q -B feat/scte-red main
 	printf 'package q\nimport ("strings"; "testing")\nfunc TestShape(t *testing.T) { _ = %s; _ = strings.Contains }\n' "${_scte_expr}" >"${R_SCTE}/pkg/q/shape_test.go"
 	git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed ${_scte_expr}"

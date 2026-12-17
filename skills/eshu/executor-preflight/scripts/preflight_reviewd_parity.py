@@ -366,10 +366,12 @@ def matches_removed_cte_ref(ident, content):
 
     Compound snake_case CTE names (`"_" in ident`) match by word boundary.
     Single-word CTE names (like `hb` or `leased`) skip comment-only lines and
-    match explicit CTE definitions (`<ident> AS (`), SQL relation clauses
-    (`FROM|JOIN|UPDATE|INTO|TABLE <ident>` or `SELECT ... FROM <ident>`), or
-    `Contains(..., "<ident>")` assertions so Go variables, comments, and SQL
-    state string literals (`'leased'`) do not false-positive.
+    match explicit CTE definitions (`<ident> AS (`), case-insensitive SQL
+    relation clauses (`from|join|update|into|table <ident>` and comma-separated
+    `from|join` relation lists before `where|set|values|returning|order|group|
+    having|limit`), or 2/3/4-arg `(Not)Contains(..., "<ident>")` assertions so
+    Go variables, comments, and SQL state literals (`'leased'`) do not
+    false-positive.
     """
     esc = re.escape(ident)
     if "_" in ident:
@@ -378,9 +380,12 @@ def matches_removed_cte_ref(ident, content):
         return False
     return bool(
         re.search(rf"(?i)\b{esc}\s+AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(", content)
-        or re.search(rf'\b(?:FROM|JOIN|UPDATE|INTO|TABLE)\s+"?{esc}\b', content)
-        or re.search(rf'(?i)\bselect\b[^\n]*\bfrom\s+"?{esc}\b', content)
-        or re.search(rf'\bContains\([^,\n]*,\s*[`"]\s*{esc}\s*[`"]\s*\)', content)
+        or re.search(rf'(?i)\b(?:from|join|update|into|table)\s+"?{esc}\b', content)
+        or re.search(
+            rf'(?i)\b(?:from|join)\b(?:(?!\b(?:where|set|values|returning|order|group|having|limit)\b)[^\n])*?,\s*"?{esc}\b',
+            content,
+        )
+        or re.search(rf'\b(?:Not)?Contains\([^\n]*,\s*[`"]\s*{esc}\s*[`"]\s*[,)]', content)
     )
 
 
