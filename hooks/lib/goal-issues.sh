@@ -128,7 +128,8 @@ gi_candidates() { # sid cwd
 # header naming another session means "no goal for me", NOT "try the next file"
 # -- the Stop hook allows the stop there rather than falling through.
 gi_resolve_goal_file() { # sid cwd
-	local cand hdr
+	local cand hdr cands
+	cands="$(gi_candidates "$1" "$2")"
 	while IFS= read -r cand; do
 		[ -f "${cand}" ] || continue
 		if goal_file_retired "${cand}"; then
@@ -142,13 +143,13 @@ gi_resolve_goal_file() { # sid cwd
 		fi
 		printf '%s' "${cand}"
 		return 0
-	done < <(gi_candidates "$1" "$2")
+	done <<<"${cands}"
 	return 1
 }
 
 # The RETIRED goal file this session owns, for the Stop hook's DONE check.
 gi_retired_goal_file() { # sid cwd
-	local cand hdr own_path legacy_own shared_claude shared_agents shared_harness sid_safe harness
+	local cand hdr own_path legacy_own shared_claude shared_agents shared_harness sid_safe harness cands
 	sid_safe="$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-')"
 	harness="$(kit_harness 2>/dev/null || echo claude)"
 	own_path="$(kit_goal_write_path "${2:-}" "$1" 2>/dev/null || printf '%s/.claude/active-goal.%s' "${2:-}" "${sid_safe}")"
@@ -156,6 +157,7 @@ gi_retired_goal_file() { # sid cwd
 	shared_claude="${2:-}/.claude/active-goal"
 	shared_agents="${2:-}/.agents/active-goal"
 	shared_harness="${2:-}/.${harness}/active-goal"
+	cands="$(gi_candidates "$1" "$2")"
 	while IFS= read -r cand; do
 		[ -f "${cand}" ] || continue
 		goal_file_retired "${cand}" || continue
@@ -169,7 +171,7 @@ gi_retired_goal_file() { # sid cwd
 			printf '%s' "${cand}"
 			return 0
 		fi
-	done < <(gi_candidates "$1" "$2")
+	done <<<"${cands}"
 	return 1
 }
 

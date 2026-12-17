@@ -44,8 +44,8 @@ cases=0
 fresh() { # new hermetic env + clean markers
 	cases=$((cases + 1))
 	local b="${work}/c${cases}"
-	export HOME="${b}/home" XDG_DATA_HOME="${b}/xdg" XDG_CONFIG_HOME="${b}/cfg" TMPDIR="${b}/tmp"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}"
+	export HOME="${b}/home" XDG_DATA_HOME="${b}/xdg" XDG_CONFIG_HOME="${b}/cfg" XDG_STATE_HOME="${b}/home/.local/state" TMPDIR="${b}/tmp"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}"
 	LOG="${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl"
 	rm -f /tmp/claude-skill-loaded-agyt0001-000-*
 }

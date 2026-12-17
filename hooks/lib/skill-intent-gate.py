@@ -64,34 +64,59 @@ def _has_flag(toks, *flags):
     return any(t in flags for t in toks)
 
 
+GIT_VALUE_FLAGS = frozenset({
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
+    "--config-env", "--super-prefix", "--exec-path",
+})
+GH_VALUE_FLAGS = frozenset({"-R", "--repo", "--hostname"})
+
+
+def _strip_leading_flags(toks, value_flags):
+    """Drop leading global option tokens (and their values) until the subcommand."""
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t == "--":
+            return toks[i + 1 :]
+        if not t.startswith("-") or t == "-":
+            break
+        if t in value_flags and i + 1 < len(toks):
+            i += 2
+        else:
+            i += 1
+    return toks[i:]
+
+
 def _match_segment(toks):
     if not toks:
         return [], ""
     head = os.path.basename(toks[0])
 
-    # 1. `gh pr create` -> code-review + executor-preflight
-    if head == "gh" and len(toks) >= 3 and toks[1] == "pr" and toks[2] == "create":
-        if not _has_flag(toks[3:], "-h", "--help"):
-            return (
-                ["eshu-code-review", "eshu-executor-preflight"],
-                "opening a PR requires pre-push review and executor preflight",
-            )
-
-    # 2. `gh api graphql` with resolveReviewThread -> resolve-review-threads
-    if head == "gh" and len(toks) >= 3 and toks[1] == "api":
-        if not _has_flag(toks[2:], "-h", "--help"):
-            joined = " ".join(toks[2:])
+    if head == "gh":
+        rest = _strip_leading_flags(toks[1:], GH_VALUE_FLAGS)
+        if not rest:
+            return [], ""
+        sub = rest[0]
+        # 1. `gh [global-flags] pr [flags] create` -> code-review + executor-preflight
+        if sub == "pr":
+            pr_rest = _strip_leading_flags(rest[1:], GH_VALUE_FLAGS)
+            if pr_rest and pr_rest[0] == "create" and not _has_flag(rest[1:], "-h", "--help"):
+                return (
+                    ["eshu-code-review", "eshu-executor-preflight"],
+                    "opening a PR requires pre-push review and executor preflight",
+                )
+        # 2. `gh [global-flags] api ... resolveReviewThread` -> resolve-review-threads
+        if sub == "api" and not _has_flag(rest[1:], "-h", "--help"):
+            joined = " ".join(rest[1:])
             if "resolveReviewThread" in joined:
                 return (
                     ["resolve-review-threads"],
                     "resolving PR review threads requires verified-at-HEAD classification",
                 )
 
-    # 3. `git tag vX.Y.Z` (creating a release tag, not listing/deleting/verifying) -> release
+    # 3. `git [global-flags] tag vX.Y.Z` (creating a release tag) -> release
     if head == "git":
-        rest = toks[1:]
-        while len(rest) >= 2 and rest[0] in ("-C", "-c", "--git-dir", "--work-tree"):
-            rest = rest[2:]
+        rest = _strip_leading_flags(toks[1:], GIT_VALUE_FLAGS)
         if rest and rest[0] == "tag":
             targs = rest[1:]
             if not _has_flag(targs, "-l", "--list", "-d", "--delete", "-v", "--verify", "-h", "--help"):

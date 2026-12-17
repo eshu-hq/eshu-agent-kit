@@ -175,6 +175,13 @@ d = json.loads(sys.stdin.read())
 assert d["decision"] == "deny" and "eshu-code-review" in d["reason"] and "eshu-executor-preflight" in d["reason"], d
 ' <<<"${out}"
 
+agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"gh --repo o/r pr create --title x"}}}' "${agy_sid}" "${repo}" "${art_dir}")"
+check "Wave 3 blocks gh --repo o/r pr create despite leading global flag" python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+assert d["decision"] == "deny" and "eshu-code-review" in d["reason"] and "eshu-executor-preflight" in d["reason"], d
+' <<<"${out}"
+
 agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"gh pr create --help"}}}' "${agy_sid}" "${repo}" "${art_dir}")"
 check "Wave 3 allows gh pr create --help" test "${rc}" -eq 0 -a -z "${out}"
 
@@ -183,8 +190,8 @@ agy_run_hook skill-loaded "$(printf '{"conversationId":"%s","cwd":"%s","artifact
 agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"gh pr create --fill"}}}' "${agy_sid}" "${repo}" "${art_dir}")"
 check "Wave 3 allows gh pr create after loading required skills" test "${rc}" -eq 0 -a -z "${out}"
 
-agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"gh api graphql -f query=\\"mutation { resolveReviewThread(input:{threadId:\\\\\\"T1\\\\\\"}) { thread { isResolved } } }\\""}}}' "${agy_sid}" "${repo}" "${art_dir}")"
-check "Wave 3 blocks resolveReviewThread until resolve-review-threads loads" python3 -c '
+agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"gh -R o/r api graphql -f query=\\"mutation { resolveReviewThread(input:{threadId:\\\\\\"T1\\\\\\"}) { thread { isResolved } } }\\""}}}' "${agy_sid}" "${repo}" "${art_dir}")"
+check "Wave 3 blocks resolveReviewThread (including with -R global flag) until resolve-review-threads loads" python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read())
 assert d["decision"] == "deny" and "resolve-review-threads" in d["reason"], d
@@ -192,6 +199,13 @@ assert d["decision"] == "deny" and "resolve-review-threads" in d["reason"], d
 
 agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git tag v1.2.3"}}}' "${agy_sid}" "${repo}" "${art_dir}")"
 check "Wave 3 blocks git tag v1.2.3 until eshu-release loads" python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+assert d["decision"] == "deny" and "eshu-release" in d["reason"], d
+' <<<"${out}"
+
+agy_run_hook skill-nudge "$(printf '{"conversationId":"%s","cwd":"%s","artifactDirectoryPath":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git --no-pager tag v1.2.3"}}}' "${agy_sid}" "${repo}" "${art_dir}")"
+check "Wave 3 blocks git --no-pager tag v1.2.3 despite leading global flag" python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read())
 assert d["decision"] == "deny" and "eshu-release" in d["reason"], d

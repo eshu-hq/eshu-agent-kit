@@ -13,8 +13,11 @@ trap 'rm -rf "${work}"' EXIT
 
 export HOME="${work}/home"
 export XDG_DATA_HOME="${work}/xdg"
+export XDG_STATE_HOME="${work}/xdg-state"
+export XDG_CONFIG_HOME="${work}/xdg-cfg"
+export CODEX_HOME="${work}/codex"
 export TMPDIR="${work}/tmp"
-mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${TMPDIR}"
+mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_STATE_HOME}" "${XDG_CONFIG_HOME}" "${CODEX_HOME}" "${TMPDIR}"
 unset KIT_PR_WATCH_OFF CLAUDE_HOOK_ALLOW ESHU_SKILLS_TELEMETRY_OFF KIT_GLOBAL_HOOK KIT_HARNESS
 
 passed=0

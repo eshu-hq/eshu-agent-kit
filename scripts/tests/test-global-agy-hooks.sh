@@ -36,10 +36,10 @@ cases=0
 fresh() { # new hermetic env; sets B (case dir), R (repo), G (global hooks.json)
 	cases=$((cases + 1))
 	B="${work}/c${cases}"
-	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" TMPDIR="${B}/tmp"
+	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" XDG_STATE_HOME="${B}/home/.local/state" TMPDIR="${B}/tmp"
 	R="${B}/repo"
 	G="${HOME}/.gemini/config/hooks.json"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}" "${R}"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}" "${R}"
 	git -C "${R}" init -q
 }
 inst() { "${kit}/install.sh" "$@" </dev/null >"${B}/out" 2>"${B}/err"; }

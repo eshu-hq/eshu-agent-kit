@@ -148,11 +148,12 @@ kit_user_goal_paths() {
 
 # kit_is_user_goal_path <path> -- 0 when path is a machine-wide goal file.
 kit_is_user_goal_path() {
-	local target="${1:-}" cand
+	local target="${1:-}" cand paths
 	[ -n "${target}" ] || return 1
+	paths="$(kit_user_goal_paths)"
 	while IFS= read -r cand; do
 		[ -n "${cand}" ] && [ "${target}" = "${cand}" ] && return 0
-	done < <(kit_user_goal_paths)
+	done <<<"${paths}"
 	[ -n "${HOME:-}" ] && [ "${target}" = "${HOME}/.claude/active-goal" ] && return 0
 	return 1
 }

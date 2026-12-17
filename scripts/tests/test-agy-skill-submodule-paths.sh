@@ -29,8 +29,8 @@ check() {
 	if "$@"; then ok "$d"; else no "$d"; fi
 }
 
-export HOME="${work}/home" XDG_DATA_HOME="${work}/xdg" XDG_CONFIG_HOME="${work}/cfg" TMPDIR="${work}/tmp"
-mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}"
+export HOME="${work}/home" XDG_DATA_HOME="${work}/xdg" XDG_CONFIG_HOME="${work}/cfg" XDG_STATE_HOME="${work}/home/.local/state" TMPDIR="${work}/tmp"
+mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}"
 
 repo="${work}/repo"
 ext_kit="${work}/external-kit"

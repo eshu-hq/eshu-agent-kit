@@ -104,7 +104,10 @@ print(g("transcript_path"))
 . "$(dirname "${BASH_SOURCE[0]}")/lib/skills-insights-events.sh" 2>/dev/null || true
 
 # Harness-scoped goal lookup (matches goal-refresh.sh and goal-issues.sh).
+# Buffer candidates before looping: breaking out of a `< <(...)` process
+# substitution triggers `printf: write error: Broken pipe` on stderr in Bash 5.
 goal_file=""
+goal_candidates="$(kit_goal_candidates "${session_id}" "${cwd}")"
 while IFS= read -r candidate; do
 	[ -n "${candidate}" ] || continue
 	if [ -f "${candidate}" ]; then
@@ -116,7 +119,7 @@ while IFS= read -r candidate; do
 		goal_file="${candidate}"
 		break
 	fi
-done < <(kit_goal_candidates "${session_id}" "${cwd}")
+done <<<"${goal_candidates}"
 # Nothing active. If this session's own goal was just retired, run its DONE gates.
 [ -n "${goal_file}" ] || {
 	retired_goal="$(gi_retired_goal_file "${session_id}" "${cwd}")"

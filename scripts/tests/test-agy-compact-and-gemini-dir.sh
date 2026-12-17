@@ -37,9 +37,9 @@ cases=0
 fresh() {
 	cases=$((cases + 1))
 	B="${work}/c${cases}"
-	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" TMPDIR="${B}/tmp"
+	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" XDG_STATE_HOME="${B}/home/.local/state" TMPDIR="${B}/tmp"
 	R="${B}/repo"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}" "${R}"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}" "${R}"
 	git -C "${R}" init -q
 	printf 'v0.0.0-test\n' >"${R}/.agent-kit-version"
 	LOG="${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl"

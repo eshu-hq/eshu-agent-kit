@@ -8,8 +8,10 @@ trap 'rm -rf "${work}"; rm -f /tmp/claude-skill-loaded-cdx133-* /tmp/claude-skil
 
 export HOME="${work}/home"
 export XDG_DATA_HOME="${work}/xdg"
+export XDG_STATE_HOME="${HOME}/.local/state"
+export CODEX_HOME="${HOME}/.codex"
 export TMPDIR="${work}/tmp"
-mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${TMPDIR}"
+mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_STATE_HOME}" "${CODEX_HOME}" "${TMPDIR}"
 
 passed=0
 failed=0

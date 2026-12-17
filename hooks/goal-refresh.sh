@@ -88,6 +88,7 @@ have_cwd=1
 cwd_prefix="${cwd:--}"
 goal_write="$(kit_goal_write_path "${cwd_prefix}" "${session_id}")"
 goal_file=""
+goal_candidates="$(kit_goal_candidates "${session_id}" "${cwd_prefix}")"
 while IFS= read -r candidate; do
 	[ -n "${candidate}" ] || continue
 	case "${candidate}" in
@@ -102,7 +103,7 @@ while IFS= read -r candidate; do
 		goal_file="${candidate}"
 		break
 	fi
-done < <(kit_goal_candidates "${session_id}" "${cwd_prefix}")
+done <<<"${goal_candidates}"
 
 # A resolved goal file may belong to somebody else: a session with no goal of
 # its own still RESOLVES the checkout-shared file, and retiring or amending it
