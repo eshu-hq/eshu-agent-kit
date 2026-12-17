@@ -115,8 +115,13 @@ def detect_hot_files(repo_dir, merge_base, changed_files, run_git_fn):
     hot = []
     for rel in changed_files:
         if is_go_runtime_file(rel):
-            if is_hot_path_by_location(rel) or is_hot_go_content(_read_head(repo_dir, rel, run_git_fn)):
-                if not _is_comment_only_diff(_file_diff_u0(repo_dir, merge_base, rel, run_git_fn)):
+            fdiff = _file_diff_u0(repo_dir, merge_base, rel, run_git_fn)
+            if not _is_comment_only_diff(fdiff):
+                if (
+                    is_hot_path_by_location(rel)
+                    or is_hot_go_content(_read_head(repo_dir, rel, run_git_fn))
+                    or is_hot_go_content(fdiff)
+                ):
                     hot.append(rel)
             continue
         if is_runtime_config_file(rel):

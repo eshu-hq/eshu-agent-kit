@@ -232,7 +232,7 @@ def grandfathered_live_tests(repo_dir, merge_base, gated_files, pg_live_gate_re,
     base_wf = parity_mod.parse_workflow_paths(wf_raw) if wf_raw is not None else set()
     return {
         rel for rel in preexisting
-        if rel not in base_canonical and not (rel in base_inv and rel in base_wf)
+        if rel not in base_canonical and rel not in base_inv and rel not in base_wf
     }
 
 

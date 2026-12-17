@@ -38,11 +38,12 @@ agy_sibling() { # <sibling-basename> -> path of the shared kit hook
 # reads $HOME (or the invoking agy process's --gemini-dir) only and ANY doubt
 # or exception returns 1 (fire):
 #  - HOME is set, non-empty and absolute (no fallback: agy may have read another);
-#  - if the invoking agy ancestor (within 3 process hops) passed --gemini-dir
-#    <dir> pointing elsewhere (e.g. T3 Code's isolated userdata dir), check
-#    <dir>/config/hooks.json instead of blindly trusting ~/.gemini/config/hooks.json
-#    (a symlink there is accepted only when it resolves to the non-symlink
-#    ~/.gemini/config/hooks.json; if absent, return 1 so the repo copy fires);
+#  - if any invoking agy ancestor (walking to PID 1 within the same HOME)
+#    passed --gemini-dir <dir> pointing elsewhere (e.g. T3 Code's isolated
+#    userdata dir), check <dir>/config/hooks.json instead of blindly trusting
+#    ~/.gemini/config/hooks.json (a symlink there is accepted only when it
+#    resolves to the non-symlink ~/.gemini/config/hooks.json; if absent,
+#    return 1 so the repo copy fires);
 #  - the active hooks.json parses as strictly as Go (no NaN/Infinity/out-of-range
 #    numbers/BOM) and has no two keys equal after casefold at ANY level (Go
 #    matches struct keys case-insensitively; this also covers a top-level case
@@ -108,17 +109,28 @@ def _gemini_dir_from_argv(argv):
         if tok.startswith("--gemini-dir="):
             return tok.split("=", 1)[1]
     return ""
-def _invoking_gemini_dir():
+def _proc_home(pid):
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as fh:
+            for item in fh.read().split(b"\x00"):
+                if item.startswith(b"HOME="):
+                    return item[5:].decode("utf-8", "replace")
+    except OSError:
+        return None
+    return None
+def _invoking_gemini_dir(cur_home):
     pid = os.getppid()
     seen = set()
-    for _ in range(3):
+    for _ in range(64):
         if pid <= 1 or pid in seen:
             break
         seen.add(pid)
         ppid, argv = _proc_parent_argv(pid)
         gdir = _gemini_dir_from_argv(argv)
         if gdir:
-            return gdir
+            ph = _proc_home(pid)
+            if ph is None or ph == cur_home:
+                return gdir
         pid = ppid
     return ""
 try:
@@ -128,7 +140,7 @@ try:
     default_gemini = os.path.join(home, ".gemini")
     default_path = os.path.join(default_gemini, "config", "hooks.json")
     tree = os.path.join(default_gemini, "config", "agent-kit-hooks")
-    gdir = _invoking_gemini_dir()
+    gdir = _invoking_gemini_dir(home)
     if gdir:
         if not os.path.isabs(gdir):
             raise SystemExit(1)

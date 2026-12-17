@@ -131,6 +131,22 @@ sys.exit(p.returncode)
 ' "--gemini-dir=${t3_eq}" "${cmd_sl}" "${R}/.agents" "${read_pl}")"
 check "custom --gemini-dir=<path> missing hooks.json: repo copy fires" test "$(events)" = 3
 
+# 1f. Deep nesting (6+ hops between --gemini-dir ancestor and hook): repo copy still fires.
+t3_deep="${B}/t3-deep"
+mkdir -p "${t3_deep}/config"
+out="$(python3 -c '
+import os, subprocess, sys
+env = dict(os.environ, _DEEP_CMD=sys.argv[3])
+code = "import os, subprocess, sys; sys.exit(subprocess.call([\"sh\", \"-c\", os.environ[\"_DEEP_CMD\"]]))"
+for _ in range(4):
+    code = f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, \"-c\", {code!r}]))"
+p = subprocess.run([sys.executable, "-c", code], cwd=sys.argv[4], input=sys.argv[5],
+                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+sys.stdout.write(p.stdout)
+sys.exit(p.returncode)
+' --gemini-dir "${t3_deep}" "${cmd_sl}" "${R}/.agents" "${read_pl}")"
+check "custom --gemini-dir across >5 process hops still detected (repo copy fires)" test "$(events)" = 4
+
 # --- Part 2: agy PreInvocation on-compact.sh ---
 fresh
 inst --hooks --repo "${R}"
@@ -182,7 +198,45 @@ assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMe
 ' <<<"${out}"
 check "second CHECKPOINT clears newly loaded skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
 
-# 2f. Non-kit repo (no .agent-kit-version): still clears stale markers, emits neutral empty output.
+# 2f. Transcript rotation (new file/inode with count=1 after prev=2) -> fires as new epoch.
+touch "/tmp/claude-skill-loaded-${sid12}-rotated"
+rm -f "${tr_file}"
+printf '{"step_index":0,"type":"CHECKPOINT","content":"rotated epoch"}\n' >"${tr_file}"
+run_on_compact "${R}" "$(cp_pl 0)"
+check "rotated transcript (new inode, count=1 < prev=2) injects compaction reminder" python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
+' <<<"${out}"
+check "rotated transcript clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-rotated"
+
+# 2g. In-place transcript truncation (same inode, smaller size, count=1 after prev=2) -> fires.
+printf '{"step_index":1,"type":"CHECKPOINT","content":"second checkpoint with extra padding payload"}\n' >>"${tr_file}"
+run_on_compact "${R}" "$(cp_pl 0)"
+touch "/tmp/claude-skill-loaded-${sid12}-truncated"
+printf '{"step_index":0,"type":"CHECKPOINT","content":"short"}\n' >"${tr_file}"
+run_on_compact "${R}" "$(cp_pl 0)"
+check "truncated transcript (smaller size, count=1 < prev=2) injects compaction reminder" python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
+' <<<"${out}"
+check "truncated transcript clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-truncated"
+
+# 2h. Unwritable state path (state_path is a directory): fires rather than suppressing compaction.
+rm -f "${TMPDIR}/agy-compact-state-${sid}"
+mkdir -p "${TMPDIR}/agy-compact-state-${sid}"
+touch "/tmp/claude-skill-loaded-${sid12}-ro"
+run_on_compact "${R}" "$(cp_pl 0)"
+rmdir "${TMPDIR}/agy-compact-state-${sid}"
+check "unwritable state path still fires compaction reminder instead of suppressing" python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
+' <<<"${out}"
+check "unwritable state path still clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-ro"
+
+# 2i. Non-kit repo (no .agent-kit-version): still clears stale markers, emits neutral empty output.
 rm -f "${R}/.agent-kit-version"
 touch "/tmp/claude-skill-loaded-${sid12}-architect"
 printf '{"step_index":15,"type":"CHECKPOINT","content":"summary 3"}\n' >>"${tr_file}"

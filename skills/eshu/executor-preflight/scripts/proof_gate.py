@@ -208,7 +208,8 @@ def check_live_enrollment(repo_dir, am_files, merge_base=""):
                 "docs/public/reference/local-testing.md",
             ],
         }
-    return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled"}
+    gf_note = f" ({len(grandfathered)} grandfathered at merge_base)" if grandfathered else ""
+    return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled{gf_note}"}
 
 
 def split_diff_by_file(diff_text):

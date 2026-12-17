@@ -230,27 +230,47 @@ def _count_checkpoints(transcript_path):
 def _should_fire_compact(cid, transcript_path):
     """Fire once per newly observed CHECKPOINT in transcriptPath.
 
-    Fails closed (returns False) if state cannot be persisted, so a turn can
-    never inject duplicate compaction reminders on every model invocation.
+    Tracks transcript identity (dev, ino, size) alongside checkpoint count so
+    transcript rotation, replacement, or truncation resets the epoch and never
+    drops a compaction reminder. If state cannot be persisted, fires rather
+    than suppressing so stale skill markers are always cleared.
     """
     count = _count_checkpoints(transcript_path)
     if count <= 0:
         return False
+    try:
+        st = os.stat(transcript_path)
+        dev, ino, size = st.st_dev, st.st_ino, st.st_size
+    except OSError:
+        dev, ino, size = None, None, None
     state_path = os.path.join(
         os.environ.get("TMPDIR") or "/tmp", "agy-compact-state-" + _safe_cid(cid)
     )
-    prev = 0
+    prev_count, prev_dev, prev_ino, prev_size = 0, None, None, None
     try:
         raw = read(state_path)
         if raw:
             parsed = json.loads(raw)
-            if isinstance(parsed, dict) and isinstance(parsed.get("checkpoints"), int):
-                prev = parsed["checkpoints"]
+            if isinstance(parsed, dict):
+                if isinstance(parsed.get("checkpoints"), int):
+                    prev_count = parsed["checkpoints"]
+                prev_dev = parsed.get("dev")
+                prev_ino = parsed.get("ino")
+                prev_size = parsed.get("size")
     except ValueError:
-        prev = 0
-    if count <= prev:
+        pass
+    rotated = (
+        (prev_dev is not None and dev is not None and (prev_dev != dev or prev_ino != ino))
+        or (isinstance(prev_size, int) and size is not None and size < prev_size)
+        or (count < prev_count)
+    )
+    if not rotated and count <= prev_count:
         return False
-    return _atomic_write(state_path, json.dumps({"checkpoints": count}))
+    _atomic_write(
+        state_path,
+        json.dumps({"checkpoints": count, "dev": dev, "ino": ino, "size": size}),
+    )
+    return True
 
 
 def turn_id(cid, active):

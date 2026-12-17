@@ -192,5 +192,23 @@ else
 	fail "GREEN: repo without gate script falsely blocked (rc=${OUT_RC}, stderr=${OUT_STDERR})"
 fi
 
+# 11. Removal of hot token (ON CONFLICT) outside hot prefixes -> RED without markers.
+R6="${WORK}/r6"
+mk_eshu_repo "${R6}" 1
+git -C "${R6}" checkout -q main
+printf 'package misc\n\nconst q = "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING"\nfunc Bar() int { return 1 }\n' >"${R6}/go/internal/misc/bar.go"
+git -C "${R6}" add -A && git -C "${R6}" commit -q -m "seed hot token in misc"
+git -C "${R6}" update-ref refs/remotes/origin/main HEAD
+git -C "${R6}" checkout -q -B feat/test main
+printf 'package misc\n\nfunc Bar() int { return 2 }\n' >"${R6}/go/internal/misc/bar.go"
+printf 'package misc\n\nimport "testing"\nfunc TestBar(t *testing.T) { _ = Bar() }\n' >"${R6}/go/internal/misc/bar_test.go"
+git -C "${R6}" add -A && git -C "${R6}" commit -q -m "remove ON CONFLICT from misc"
+run_hook "${R6}" "gh pr create --title 't' --body-file ${WORK}/body_none.md"
+if [ "${OUT_RC}" -eq 2 ] && grep -q 'pr-performance-evidence' <<<"${OUT_STDERR}"; then
+	ok "RED: removing hot ON CONFLICT token outside hot prefixes still requires markers"
+else
+	fail "RED: hot token removal was missed (rc=${OUT_RC}, stderr=${OUT_STDERR})"
+fi
+
 printf '\nResults: %d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

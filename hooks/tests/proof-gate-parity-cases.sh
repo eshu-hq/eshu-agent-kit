@@ -441,3 +441,31 @@ on:
 EOF
 git -C "${R_GF}" add -A && git -C "${R_GF}" commit -q -m "regress enrollment of already-enrolled live test"
 expect_block "git push RED: un-enrolling a previously enrolled live test still blocks" "${R_GF}" "git push" "pr-live-enrollment"
+
+# 14d. Partially-enrolled pre-existing live test (workflow-only, missing inventory at merge_base) -> RED.
+R_GFP="${WORK}/grandfathered-partial"
+init_repo "${R_GFP}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_GFP}/scripts/lib/postgres_scheduled_inventory.d" "${R_GFP}/specs/ci-pr-workflows.d" \
+	"${R_GFP}/go/internal/storage/postgres"
+printf '{}\n' >"${R_GFP}/scripts/lib/postgres_scheduled_inventory.d/core.json"
+cat >"${R_GFP}/specs/ci-pr-workflows.d/postgres-scheduled-live.yml" <<'EOF'
+on:
+  pull_request:
+    paths:
+      - go/internal/storage/postgres/workflow_only_live_test.go
+EOF
+cat >"${R_GFP}/go/internal/storage/postgres/workflow_only_live_test.go" <<'EOF'
+package postgres
+import ("os"; "testing")
+func TestWorkflowOnlyLive(t *testing.T) {
+	if os.Getenv("ESHU_POSTGRES_DSN") == "" {
+		t.Skip("ESHU_POSTGRES_DSN is not set")
+	}
+}
+EOF
+git -C "${R_GFP}" add -A && git -C "${R_GFP}" commit -q -m "seed partially-enrolled workflow-only live test"
+git -C "${R_GFP}" update-ref refs/remotes/origin/main HEAD
+git -C "${R_GFP}" checkout -q -b feat/gfp
+printf '\n// touch partial\n' >>"${R_GFP}/go/internal/storage/postgres/workflow_only_live_test.go"
+git -C "${R_GFP}" add -A && git -C "${R_GFP}" commit -q -m "touch partially-enrolled live test"
+expect_block "git push RED: partially-enrolled pre-existing live test is NOT grandfathered" "${R_GFP}" "git push" "pr-live-enrollment"
