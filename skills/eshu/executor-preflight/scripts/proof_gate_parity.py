@@ -59,6 +59,7 @@ KNOWN_SKIP_CHECKS = frozenset({
     "cited-shas",
     "proof-rows",
     "pr-shape",
+    "pr-performance-evidence",
 })
 NON_WAIVABLE_CHECKS = frozenset({"repo-prepush-proof-gate"})
 REPO_GATE_TIMEOUT_SECS = 15

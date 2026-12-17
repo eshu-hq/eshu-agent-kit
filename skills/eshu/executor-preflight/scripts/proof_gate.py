@@ -27,6 +27,7 @@ if SCRIPT_DIR not in sys.path:
 
 import preflight_reviewd_parity as parity  # noqa: E402
 import proof_gate_parity as gate_parity  # noqa: E402
+import proof_gate_perf_evidence as perf_evidence  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
 PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
@@ -448,6 +449,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
     if mode == "pr" and body_file and os.path.isfile(body_file):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
         checks.append(rules.check_proof_rows(req_ids, req_triggers, proof_text))
+        checks.append(perf_evidence.check_pr_performance_evidence(repo_dir, merge_base, changed_files, body_file, body_text, run_git))
 
     gate_parity.apply_skip_waivers(checks)
 
