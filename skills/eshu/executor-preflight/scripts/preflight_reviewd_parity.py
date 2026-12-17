@@ -361,6 +361,17 @@ def extract_removed_ctes_for_file(diff_text):
     return removed_names
 
 
+def removed_cte_ref_re(ident):
+    """Match compound snake_case CTE names by word boundary; require explicit
+    `<ident> AS [NOT MATERIALIZED] (` syntax for single-word CTE names so
+    short/generic tokens like `hb` or `leased` do not match Go variables,
+    comments, or SQL string literals across unrelated *_test.go files.
+    """
+    if "_" in ident:
+        return re.compile(rf"\b{re.escape(ident)}\b")
+    return re.compile(rf"(?i)\b{re.escape(ident)}\s+AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(")
+
+
 def check_removed_sql_refs(repo_dir, base_ref):
     merge_base, err = resolve_merge_base(repo_dir, base_ref)
     if err:
@@ -413,7 +424,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
         path, lineno, content = parts
         if path in changed_files:
             continue
-        matched = [ident for ident in sorted(removed_ctes) if re.search(rf"\b{re.escape(ident)}\b", content)]
+        matched = [ident for ident in sorted(removed_ctes) if removed_cte_ref_re(ident).search(content)]
         if not matched:
             continue
         for ident in matched:

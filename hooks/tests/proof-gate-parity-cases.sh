@@ -469,3 +469,26 @@ git -C "${R_GFP}" checkout -q -b feat/gfp
 printf '\n// touch partial\n' >>"${R_GFP}/go/internal/storage/postgres/workflow_only_live_test.go"
 git -C "${R_GFP}" add -A && git -C "${R_GFP}" commit -q -m "touch partially-enrolled live test"
 expect_block "git push RED: partially-enrolled pre-existing live test is NOT grandfathered" "${R_GFP}" "git push" "pr-live-enrollment"
+
+# 15. Single-word removed CTEs (hb, leased) require explicit `<ident> AS (` in untouched tests.
+R_SCTE="${WORK}/short-cte"
+init_repo "${R_SCTE}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_SCTE}/pkg/q"
+printf 'package q\nconst q = `WITH hb AS (SELECT 1), leased AS (SELECT 2) SELECT * FROM hb, leased`\n' >"${R_SCTE}/pkg/q/q.go"
+printf 'package q\nimport "testing"\n// leased comment\nfunc TestVars(t *testing.T) { hb := "x"; leased := "state='\''leased'\''"; _, _ = hb, leased }\n' >"${R_SCTE}/pkg/q/vars_test.go"
+git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed short CTEs and Go vars"
+git -C "${R_SCTE}" update-ref refs/remotes/origin/main HEAD
+git -C "${R_SCTE}" checkout -q -b feat/scte
+printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
+printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
+git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire hb and leased CTEs"
+expect_allow "git push GREEN: single-word removed CTEs do not match Go vars/comments/literals" "${R_SCTE}" "git push"
+git -C "${R_SCTE}" checkout -q main
+printf 'package q\nimport ("strings"; "testing")\nfunc TestShape(t *testing.T) { _ = strings.Contains(q, "leased AS (") }\n' >"${R_SCTE}/pkg/q/shape_test.go"
+git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed explicit leased AS assertion"
+git -C "${R_SCTE}" update-ref refs/remotes/origin/main HEAD
+git -C "${R_SCTE}" checkout -q -B feat/scte-as main
+printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
+printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
+git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire leased CTE without updating explicit AS test"
+expect_block "git push RED: single-word removed CTE still blocks on explicit AS clause assertion" "${R_SCTE}" "git push" "removed-sql-refs"

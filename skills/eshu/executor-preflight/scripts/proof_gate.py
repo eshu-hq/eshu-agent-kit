@@ -259,7 +259,7 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
         if path in changed_set:
             continue
         for ident in sorted(removed_ctes):
-            if re.search(rf"\b{re.escape(ident)}\b", content):
+            if parity.removed_cte_ref_re(ident).search(content):
                 srcs = ", ".join(removed_ctes[ident])
                 hits.append(f"{path}:{lineno}: references removed CTE '{ident}' (from {srcs})")
                 bad_files.add(path)
