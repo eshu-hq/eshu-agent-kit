@@ -54,8 +54,9 @@ if (
 		bash "${repo}/.codex/hooks/skill-loaded.sh" &&
 		printf '{"session_id":"%s","tool_name":"read_skill","tool_input":{"name":"concurrency-deadlock-rigor"}}' "${sid}" |
 		bash "${repo}/.codex/hooks/skill-loaded.sh"
-) && [ -f "/tmp/claude-skill-loaded-${sid}-postgres-rigor" ] &&
-	[ -f "/tmp/claude-skill-loaded-${sid}-concurrency-deadlock-rigor" ] &&
+) && [ -f "${HOME}/.codex/state/agent-kit/${sid}/skills/postgres-rigor" ] &&
+	[ -f "${HOME}/.codex/state/agent-kit/${sid}/skills/concurrency-deadlock-rigor" ] &&
+	[ ! -e "/tmp/claude-skill-loaded-${sid}-postgres-rigor" ] &&
 	grep -q '"skill": "postgres-rigor"' "${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl" &&
 	grep -q '"skill": "concurrency-deadlock-rigor"' "${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl"; then
 	ok "Codex skill-loaded writes markers and logs skill-load events for SKILL.md and read_skill"
@@ -118,11 +119,12 @@ rm -f /tmp/claude-skill-loaded-cdx170-00001-*
 	no "Codex relative write to an ungoverned file is allowed"
 [ "$(nudge_rc exec_command '{"cmd":"cat go/internal/queue/claim.go"}')" = 0 ] &&
 	ok "Codex read-only command is allowed" || no "Codex read-only command is allowed"
-touch "/tmp/claude-skill-loaded-${nsid}-concurrency-deadlock-rigor" "/tmp/claude-skill-loaded-${nsid}-eshu-postgres-rigor"
+mkdir -p "${HOME}/.codex/state/agent-kit/${nsid}/skills"
+touch "${HOME}/.codex/state/agent-kit/${nsid}/skills/concurrency-deadlock-rigor" "${HOME}/.codex/state/agent-kit/${nsid}/skills/eshu-postgres-rigor"
 [ "$(nudge_rc exec_command '{"cmd":"sed -i s/a/b/ claim.go","workdir":"'"${repo}"'/go/internal/queue"}')" = 0 ] &&
 	ok "Codex shell write is allowed once the governing skills are loaded" ||
 	no "Codex shell write is allowed once the governing skills are loaded"
-rm -f /tmp/claude-skill-loaded-cdx170-00001-*
+rm -rf "${HOME}/.codex/state/agent-kit/${nsid}/skills"
 move_err=""
 move_rc=0
 move_err="$(

@@ -93,6 +93,8 @@ print(g("transcript_path"))
 # codex against the opened PR: `/goal done` leaves a DONE tombstone at the
 # per-session path, and an existence-only lookup selected it ahead of a live
 # checkout-shared goal forever.
+# shellcheck source=hooks/lib/harness-paths.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/harness-paths.sh" 2>/dev/null || true
 # shellcheck source=hooks/lib/goal-issues.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-issues.sh" 2>/dev/null || exit 0
 # shellcheck source=hooks/lib/goal-targets.sh
@@ -101,45 +103,20 @@ print(g("transcript_path"))
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib/skills-insights-events.sh" 2>/dev/null || true
 
-# Goal file: an explicit override, then this session's own goal in the worktree
-# it is in, then the worktree's shared goal, then a single per-user goal. The
-# worktree form is what makes concurrent agents in different worktrees able to
-# hold different goals at once; the per-session form does the same for agents
-# sharing ONE worktree.
-#
-# The per-session file comes FIRST because sessions are not per-checkout.
-# Three agents in one clone shared a single `.claude/active-goal`, and the
-# SESSION header -- there so a goal cannot outlive the session that set it --
-# meant the two that did not own the file got a silent exit 0: no enforcement,
-# and nothing saying so. Measured on a live machine: three sessions in one
-# checkout, one goal file, one session actually held to it.
-#
-# The session id is sanitized before it reaches a path. It arrives in the hook
-# payload rather than from the agent, but a value that becomes a filename is
-# worth constraining wherever it came from.
-sid_safe="$(printf '%s' "${session_id}" | tr -c 'A-Za-z0-9._-' '-')"
+# Harness-scoped goal lookup (matches goal-refresh.sh and goal-issues.sh).
 goal_file=""
-for candidate in \
-	"${CLAUDE_GOAL_FILE:-}" \
-	"${cwd}/.claude/active-goal.${sid_safe}" \
-	"${cwd}/.claude/active-goal" \
-	"${HOME:+${HOME}/.claude/active-goal}"; do
+while IFS= read -r candidate; do
 	[ -n "${candidate}" ] || continue
 	if [ -f "${candidate}" ]; then
-		# A retired candidate is passed over, so an active one further down the
-		# list can be found -- but NOT an explicit CLAUDE_GOAL_FILE. The owner
-		# naming a file means that file; falling through from it to a different
-		# goal would be the override silently selecting something else. A
-		# retired override is honoured as retired, which the DONE checks below
-		# then act on.
 		if [ "${candidate}" != "${CLAUDE_GOAL_FILE:-}" ] &&
+			[ "${candidate}" != "${KIT_GOAL_FILE:-}" ] &&
 			goal_file_retired "${candidate}"; then
 			continue
 		fi
 		goal_file="${candidate}"
 		break
 	fi
-done
+done < <(kit_goal_candidates "${session_id}" "${cwd}")
 # Nothing active. If this session's own goal was just retired, run its DONE gates.
 [ -n "${goal_file}" ] || {
 	retired_goal="$(gi_retired_goal_file "${session_id}" "${cwd}")"
@@ -323,14 +300,16 @@ esac
 # all. Progress is tool calls appended to the transcript since
 # the last nudge, read from a stored byte offset rather than by re-reading the
 # file -- these run to 8MB.
-state_dir="${TMPDIR:-/tmp}"
-# sid_safe, not the raw id: the goal path was sanitized and this one was not,
-# so a session id containing a slash made the counter write fail and `|| exit 0`
-# ALLOWED the stop -- enforcement silently off, which is the exact failure the
-# sanitizing exists to prevent. prompt_id gets the same treatment for the same
-# reason.
+sid_safe="$(kit_safe_sid "${session_id}" 2>/dev/null || printf '%s' "${session_id}" | tr -c 'A-Za-z0-9._-' '-')"
 pid_safe="$(printf '%s' "${prompt_id}" | tr -c 'A-Za-z0-9._-' '-')"
-counter="${state_dir}/claude-goal-nudge-${sid_safe}-${pid_safe}"
+if [ "$(kit_harness 2>/dev/null || echo claude)" = "claude" ] && [ -z "${KIT_STATE_DIR:-}" ]; then
+	state_dir="${TMPDIR:-/tmp}"
+	counter="${state_dir}/claude-goal-nudge-${sid_safe}-${pid_safe}"
+else
+	state_dir="$(kit_state_dir "${session_id}")"
+	mkdir -p "${state_dir}" 2>/dev/null || true
+	counter="${state_dir}/goal-nudge-${pid_safe}"
+fi
 count=0
 offset=0
 if [ -f "${counter}" ]; then

@@ -275,15 +275,14 @@ uninstall_opencode_note() {
 }
 
 uninstall_hooks_global_muse() {
-	local force="${1:-0}" cfg settings tree managed expected val
+	local force="${1:-0}" cfg settings tree managed expected val d
 	cfg="$(muse_config_dir)"
 	settings="$cfg/settings.json"
 	tree="$cfg/agent-kit-hooks"
 	managed="$tree/managed-hooks.json"
-	uninstall_managed_tree "$tree/.claude/hooks" "$force"
-	uninstall_managed_tree "$tree/.claude/hooks/lib" "$force"
-	uninstall_managed_tree "$tree/.muse/hooks" "$force"
-	uninstall_managed_tree "$tree/.muse/hooks/lib" "$force"
+	for d in core core/lib .claude/hooks .claude/hooks/lib .muse/hooks .muse/hooks/lib; do
+		uninstall_managed_tree "$tree/$d" "$force"
+	done
 	if [ -e "$managed" ] || [ -L "$managed" ]; then
 		if command -v python3 >/dev/null 2>&1; then
 			expected="$(mktemp)" || return 1
@@ -297,12 +296,9 @@ uninstall_hooks_global_muse() {
 			uninstall_keeping "$managed" "cannot verify without python3; remove by hand"
 		fi
 	fi
-	uninstall_rmdir "$tree/.claude/hooks/lib"
-	uninstall_rmdir "$tree/.claude/hooks"
-	uninstall_rmdir "$tree/.claude"
-	uninstall_rmdir "$tree/.muse/hooks/lib"
-	uninstall_rmdir "$tree/.muse/hooks"
-	uninstall_rmdir "$tree/.muse"
+	for d in core/lib core .claude/hooks/lib .claude/hooks .claude .muse/hooks/lib .muse/hooks .muse; do
+		uninstall_rmdir "$tree/$d"
+	done
 	uninstall_rmdir "$tree"
 	if [ -e "$settings" ]; then
 		val="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("managed_hooks_path", ""))' "$settings" 2>/dev/null)" || val="UNREADABLE"

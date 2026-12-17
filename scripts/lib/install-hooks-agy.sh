@@ -192,11 +192,17 @@ install_hooks_global_agy() {
 		return 1
 	}
 	agy_hooks_json check "$hooks" global "$tree" >/dev/null || return 1
-	mkdir -p "$tree/.claude/hooks/lib"
-	link_files "$KIT_DIR/hooks/*.sh" "$tree/.claude/hooks"
-	link_files "$KIT_DIR/hooks/lib/*" "$tree/.claude/hooks/lib"
-	prune_dir "$tree/.claude/hooks" "$KIT_DIR/hooks/*.sh"
-	prune_dir "$tree/.claude/hooks/lib" "$KIT_DIR/hooks/lib/*"
+	mkdir -p "$tree/core/lib"
+	link_files "$KIT_DIR/hooks/*.sh" "$tree/core"
+	link_files "$KIT_DIR/hooks/lib/*" "$tree/core/lib"
+	prune_dir "$tree/core" "$KIT_DIR/hooks/*.sh"
+	prune_dir "$tree/core/lib" "$KIT_DIR/hooks/lib/*"
+	# Clean up legacy .claude/hooks kit symlinks from pre-core global installs.
+	if [ -d "$tree/.claude" ]; then
+		prune_dir "$tree/.claude/hooks/lib" "/nonexistent-never-matches" 2>/dev/null || true
+		prune_dir "$tree/.claude/hooks" "/nonexistent-never-matches" 2>/dev/null || true
+		rmdir "$tree/.claude/hooks/lib" "$tree/.claude/hooks" "$tree/.claude" 2>/dev/null || true
+	fi
 	agy_link_tree "$tree"
 	agy_hooks_json apply "$hooks" global "$tree" || return 1
 	local gkey="${KIT_HOOK_KEY:-eshu-agent-kit}-global"
@@ -267,11 +273,11 @@ uninstall_note_global_agy() { # a broad uninstall never removes global hooks
 
 uninstall_hooks_global_agy() { # <force>
 	local tree="$HOME/.gemini/config/agent-kit-hooks" d
-	for d in .claude/hooks .claude/hooks/lib .agy/hooks .agy/hooks/lib; do
+	for d in core core/lib .claude/hooks .claude/hooks/lib .agy/hooks .agy/hooks/lib; do
 		uninstall_managed_tree "$tree/$d" "${1:-0}"
 	done
 	agy_uninstall_json "$HOME/.gemini/config/hooks.json" global "$tree"
-	for d in .claude/hooks/lib .claude/hooks .claude .agy/hooks/lib .agy/hooks .agy; do
+	for d in core/lib core .claude/hooks/lib .claude/hooks .claude .agy/hooks/lib .agy/hooks .agy; do
 		uninstall_rmdir "$tree/$d"
 	done
 	uninstall_rmdir "$tree"

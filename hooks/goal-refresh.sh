@@ -74,57 +74,35 @@ have_cwd=1
 # leaves a DONE tombstone at the per-session path, and an existence-only lookup
 # selected it ahead of a live checkout-shared goal forever (reported by codex
 # against the opened PR).
+# shellcheck source=hooks/lib/harness-paths.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/harness-paths.sh" 2>/dev/null || true
 # shellcheck source=hooks/lib/goal-issues.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-issues.sh" 2>/dev/null || exit 0
 # shellcheck source=hooks/lib/goal-targets.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/goal-targets.sh" 2>/dev/null || exit 0
 
-# The SAME ordered lookup the Stop hook uses. When these two disagree, a goal
-# is enforced from a path that is never refreshed -- a $HOME-scoped goal would
-# block turns while going stale, which is the worst of both halves.
-#
-# For WRITING a new goal there is no ambiguity: an explicit override wins,
-# otherwise this session's own file in the worktree. The producer never writes
-# $HOME, because a machine-wide goal file would be inherited by every
-# concurrent session in every other worktree.
-#
-# The per-session file comes first, and is what `/goal` WRITES. Sessions are
-# not per-checkout: three agents in one clone shared a single
-# `.claude/active-goal`, so the last `/goal` won and the SESSION header then
-# denied the losers any enforcement at all -- silently. Parallel sessions need
-# parallel goals, and the checkout-shared file stays the owner's hand-written
-# form, which the producer never touches.
-#
-# The session id is sanitized before it becomes part of a path.
-sid_safe="$(printf '%s' "${session_id}" | tr -c 'A-Za-z0-9._-' '-')"
+# Harness-scoped goal lookup (same order as goal-continue.sh and goal-issues.sh):
+# non-Claude harnesses write into their harness state dir outside git; Claude
+# writes into `<cwd>/.claude/active-goal.<sid>`. Shared repo/user goals fall back
+# from harness dir -> .agents/ -> legacy .claude/.
 cwd_prefix="${cwd:--}"
-goal_write="${CLAUDE_GOAL_FILE:-${cwd_prefix}/.claude/active-goal.${sid_safe}}"
+goal_write="$(kit_goal_write_path "${cwd_prefix}" "${session_id}")"
 goal_file=""
-for candidate in \
-	"${CLAUDE_GOAL_FILE:-}" \
-	"${cwd_prefix}/.claude/active-goal.${sid_safe}" \
-	"${cwd_prefix}/.claude/active-goal" \
-	"${HOME}/.claude/active-goal"; do
+while IFS= read -r candidate; do
 	[ -n "${candidate}" ] || continue
-	# With no cwd the two worktree candidates are paths built from a dash.
 	case "${candidate}" in
-	"-/.claude/"*) continue ;;
+	"-/."*) continue ;;
 	esac
 	if [ -f "${candidate}" ]; then
-		# A retired candidate is passed over, so an active one further down the
-		# list can be found -- but NOT an explicit CLAUDE_GOAL_FILE. The owner
-		# naming a file means that file; falling through from it to a different
-		# goal would be the override silently selecting something else. A
-		# retired override is honoured as retired, which the DONE checks below
-		# then act on.
 		if [ "${candidate}" != "${CLAUDE_GOAL_FILE:-}" ] &&
+			[ "${candidate}" != "${KIT_GOAL_FILE:-}" ] &&
 			goal_file_retired "${candidate}"; then
 			continue
 		fi
 		goal_file="${candidate}"
 		break
 	fi
-done
+done < <(kit_goal_candidates "${session_id}" "${cwd_prefix}")
 
 # A resolved goal file may belong to somebody else: a session with no goal of
 # its own still RESOLVES the checkout-shared file, and retiring or amending it
@@ -187,7 +165,7 @@ writable_goal_target() { # path action
 	# concurrent session in every other worktree, so retiring or amending it
 	# reaches all of them. An explicit CLAUDE_GOAL_FILE is the owner naming a
 	# target on purpose.
-	if [ -z "${CLAUDE_GOAL_FILE:-}" ] && [ "$1" = "${HOME}/.claude/active-goal" ]; then
+	if [ -z "${CLAUDE_GOAL_FILE:-}" ] && [ -z "${KIT_GOAL_FILE:-}" ] && kit_is_user_goal_path "$1"; then
 		printf 'goal-refresh: refusing to write %s into the machine-wide goal file %s from this worktree; %s.\n' \
 			"$2" "$1" "${remedy_elsewhere}" >&2
 		return 1
@@ -306,11 +284,11 @@ except Exception:
 			printf 'goal-refresh: /goal consent <acts> -- <goal text> needs a non-empty acts list and a non-empty goal; nothing written.\n' >&2
 			exit 0
 		fi
-		# Same target/permission rule as the plain `/goal <text>` producer
-		# below: have_cwd or CLAUDE_GOAL_FILE, never
-		# writable_goal_target's must-already-exist rule -- this form's
-		# whole point is starting a goal that does not exist yet.
-		[ "${have_cwd}" = "1" ] || [ -n "${CLAUDE_GOAL_FILE:-}" ] || exit 0
+		# Non-Claude harnesses write into their harness state dir (no cwd required);
+		# Claude writes into `<cwd>/.claude/active-goal.<sid>`, which needs cwd.
+		if [ "$(kit_harness)" = "claude" ] && [ -z "${KIT_STATE_DIR:-}" ]; then
+			[ "${have_cwd}" = "1" ] || [ -n "${CLAUDE_GOAL_FILE:-}" ] || [ -n "${KIT_GOAL_FILE:-}" ] || exit 0
+		fi
 		mkdir -p "$(dirname "${goal_write}")" 2>/dev/null || exit 0
 		{
 			printf 'SESSION: %s\n' "${session_id}"
@@ -330,10 +308,9 @@ except Exception:
 	esac
 	;;
 '/goal '* | 'GOAL: '*)
-	# Writing is what needs a cwd; without one there is no worktree to
-	# write the goal into, and CLAUDE_GOAL_FILE is the way to name a
-	# target anyway.
-	[ "${have_cwd}" = "1" ] || [ -n "${CLAUDE_GOAL_FILE:-}" ] || exit 0
+	if [ "$(kit_harness)" = "claude" ] && [ -z "${KIT_STATE_DIR:-}" ]; then
+		[ "${have_cwd}" = "1" ] || [ -n "${CLAUDE_GOAL_FILE:-}" ] || [ -n "${KIT_GOAL_FILE:-}" ] || exit 0
+	fi
 	goal_text="${prompt#*[ :]}"
 	goal_text="${goal_text# }"
 	# Persist prepared /goal file contents, not just their path, so later

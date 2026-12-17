@@ -12,7 +12,7 @@ set -uo pipefail
 
 kit="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"; rm -f /tmp/claude-skill-loaded-11111111-222-*' EXIT
+trap 'rm -rf "${work}"; rm -f /tmp/claude-skill-loaded-11111111-222-* "${HOME}/.local/state/muse/agent-kit/${sid}/skills/"*' EXIT
 
 export HOME="${work}/home"
 # Hook budget/refusal counters live under TMPDIR keyed by session+turn id;
@@ -137,31 +137,32 @@ rg -q 'LAST TURN FAILED \(server_error\)' <<<"${out}" &&
 [ ! -e "${repo}/.claude/active-goal.${sid}.resume" ] &&
 	ok "surfaced note is consumed" || no "surfaced note is consumed"
 
-# 4e. A StopFailure payload writes the resume note through the wrapper.
-rm -f "${repo}/.claude/active-goal.${sid}.resume"
+# 4e. A StopFailure payload writes the resume note into Muse's own state dir (never .claude/).
+muse_resume="${HOME}/.local/state/muse/agent-kit/${sid}/resume-note"
+rm -f "${muse_resume}" "${repo}/.claude/active-goal.${sid}.resume"
 printf '{"hook_event_name":"StopFailure","session_id":"SID","turn_id":"t9","cwd":"REPO","failure_category":"server_error","failure_details":"the model failed"}' |
 	sed -e "s|SID|${sid}|g" -e "s|REPO|${repo}|g" |
 	bash "${MH}/stop-failure.sh" >/dev/null 2>&1
-rg -q 'LAST TURN FAILED \(server_error\)' "${repo}/.claude/active-goal.${sid}.resume" &&
-	ok "stop-failure wrapper records the dead turn" || no "stop-failure wrapper records the dead turn"
-rm -f "${repo}/.claude/active-goal.${sid}.resume"
+rg -q 'LAST TURN FAILED \(server_error\)' "${muse_resume}" && [ ! -e "${repo}/.claude/active-goal.${sid}.resume" ] &&
+	ok "stop-failure wrapper records the dead turn inside Muse state dir" || no "stop-failure wrapper records the dead turn inside Muse state dir"
+rm -f "${muse_resume}"
 
 # 4f. An unrecognized StopFailure shape still leaves a note, never an error.
 printf '{"hook_event_name":"StopFailure","session_id":"SID","cwd":"REPO","weird":"1"}' |
 	sed -e "s|SID|${sid}|g" -e "s|REPO|${repo}|g" |
 	bash "${MH}/stop-failure.sh" >/dev/null 2>&1
-[ -f "${repo}/.claude/active-goal.${sid}.resume" ] &&
+[ -f "${muse_resume}" ] &&
 	ok "unknown StopFailure shape degrades gracefully" || no "unknown StopFailure shape degrades gracefully"
-rm -f "${repo}/.claude/active-goal.${sid}.resume"
+rm -f "${muse_resume}"
 
 # 4f2. A dual envelope through the wrapper records the safe text, not raw.
 printf '{"hook_event_name":"StopFailure","session_id":"SID","cwd":"REPO","failure_category":"server_error","failure_details":"RAW-PRIVATE-XYZ","safe_details":"safe summary"}' |
 	sed -e "s|SID|${sid}|g" -e "s|REPO|${repo}|g" |
 	bash "${MH}/stop-failure.sh" >/dev/null 2>&1
-note="$(cat "${repo}/.claude/active-goal.${sid}.resume" 2>/dev/null)"
+note="$(cat "${muse_resume}" 2>/dev/null)"
 rg -q 'safe summary' <<<"${note}" && ! rg -q 'RAW-PRIVATE-XYZ' <<<"${note}" &&
 	ok "wrapper prefers safe text end to end" || no "wrapper prefers safe text end to end"
-rm -f "${repo}/.claude/active-goal.${sid}.resume"
+rm -f "${muse_resume}"
 
 # 4g. An empty goal file cannot restate, but the note still gets its
 # one announcement instead of lingering silently.
@@ -236,7 +237,7 @@ else
 	no "skill-nudge allows the write after read_skill records the load"
 fi
 # A relative path resolves against the payload cwd before the table lookup.
-rm -f /tmp/claude-skill-loaded-11111111-222-*
+rm -f /tmp/claude-skill-loaded-11111111-222-* "${HOME}/.local/state/muse/agent-kit/${sid}/skills/"*
 rel_in='{"hook_event_name":"PreToolUse","tool_name":"write_file","tool_input":{"path":"sub/y.go","content":"x"},"tool_use_id":"u1","session_id":"SID","turn_id":"t1","cwd":"REPO","transcript_path":null}'
 if with_ids "${rel_in}" | bash "${MH}/skill-nudge.sh" >/dev/null 2>&1; then
 	no "skill-nudge resolves a relative path against payload cwd"
@@ -310,7 +311,7 @@ done
 
 # 9. Global nudge enforces the builtin table and never sources the repo's
 # own nudge table (repo code must not run under machine-wide authority).
-rm -f /tmp/claude-skill-loaded-11111111-222-*
+rm -f /tmp/claude-skill-loaded-11111111-222-* "${HOME}/.local/state/muse/agent-kit/${sid}/skills/"*
 printf 'touch "%s/nudge-sentinel"\nnudge_ids_for() { IDS=""; NOTE=""; }\n' "${work}" >"${grepo}/.agents/nudge-table.sh"
 gnudge='{"hook_event_name":"PreToolUse","tool_name":"TOOL","tool_input":{"path":"GREPO/x.go","content":"x"},"tool_use_id":"u1","session_id":"SID","turn_id":"t1","cwd":"GREPO","transcript_path":null}'
 if gp "${gnudge/TOOL/write_file}" | bash "${GMH}/skill-nudge.sh" >/dev/null 2>&1; then
@@ -340,7 +341,7 @@ out="$(gp "${gstop2}" | bash "${GMH}/goal-continue.sh" 2>/dev/null)"
 printf '{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"exec \\"$r/.muse/hooks/goal-continue.sh\\""}]}]}}\n' >"${grepo}/.muse/hooks.json"
 out="$(gp "${gstop3}" | bash "${GMH}/goal-continue.sh" 2>/dev/null)"
 [ -z "${out}" ] && ok "partial project file defers its Stop entry" || no "partial project file defers its Stop entry"
-rm -f /tmp/claude-skill-loaded-11111111-222-*
+rm -f /tmp/claude-skill-loaded-11111111-222-* "${HOME}/.local/state/muse/agent-kit/${sid}/skills/"*
 if gp "${gnudge/TOOL/write_file}" | bash "${GMH}/skill-nudge.sh" >/dev/null 2>&1; then
 	no "partial project file leaves other hooks to the global copy"
 else
@@ -368,13 +369,15 @@ rm -f "${grepo}/.muse/hooks.json"
 # 11b. Deferral covers StopFailure too: a project hooks.json that registers
 # the StopFailure wrapper quiets the global copy for that event only.
 gfail='{"hook_event_name":"StopFailure","session_id":"SID","turn_id":"t9","cwd":"GREPO","failure_category":"server_error","failure_details":"boom"}'
+gmuse_resume="${HOME}/.local/state/muse/agent-kit/${sid}/resume-note"
+rm -f "${gmuse_resume}" "${grepo}/.claude/active-goal.${sid}.resume"
 out="$(gp "${gfail}" | bash "${GMH}/stop-failure.sh" 2>/dev/null)"
-[ -f "${grepo}/.claude/active-goal.${sid}.resume" ] &&
-	ok "global stop-failure records without project hooks" || no "global stop-failure records without project hooks"
-rm -f "${grepo}/.claude/active-goal.${sid}.resume"
+[ -f "${gmuse_resume}" ] && [ ! -e "${grepo}/.claude/active-goal.${sid}.resume" ] &&
+	ok "global stop-failure records inside Muse state dir without project hooks" || no "global stop-failure records inside Muse state dir without project hooks"
+rm -f "${gmuse_resume}"
 printf '{"hooks":{"StopFailure":[{"matcher":"","hooks":[{"type":"command","command":"exec \\"$r/.muse/hooks/stop-failure.sh\\""}]}]}}\n' >"${grepo}/.muse/hooks.json"
 out="$(gp "${gfail}" | bash "${GMH}/stop-failure.sh" 2>/dev/null)"
-[ -z "${out}" ] && [ ! -e "${grepo}/.claude/active-goal.${sid}.resume" ] &&
+[ -z "${out}" ] && [ ! -e "${gmuse_resume}" ] &&
 	ok "project StopFailure entry defers the global copy" || no "project StopFailure entry defers the global copy"
 rm -f "${grepo}/.muse/hooks.json"
 

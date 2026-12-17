@@ -13,24 +13,37 @@
 # holds no other copy of these paths.
 # shellcheck shell=bash
 
+# shellcheck source=hooks/lib/harness-paths.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/harness-paths.sh" 2>/dev/null || true
+
 # resume_note_path <dir> <session-id> -- print the note path for this
-# session. Same transform as goal-refresh.sh's sid_safe; the writer and
-# the reader share this one definition.
+# session inside the active harness's own directory boundary.
 resume_note_path() {
+	if declare -F kit_resume_note_path >/dev/null 2>&1; then
+		kit_resume_note_path "${1:-}" "${2:-}"
+		return 0
+	fi
 	printf '%s/.claude/active-goal.%s.resume\n' "${1:-}" "$(printf '%s' "${2:-}" | tr -c 'A-Za-z0-9._-' '-' 2>/dev/null)"
 }
 
 # resume_note_load <dir> <session-id> <have-cwd: 1|0> -- set the globals
 # resume_file and resume_note (empty when there is nothing pending).
 resume_note_load() {
+	local cand legacy
 	resume_file=""
 	resume_note=""
-	[ "${3:-}" = "1" ] || return 0
-	resume_file="$(resume_note_path "$1" "$2")"
-	[ -f "${resume_file}" ] || {
-		resume_file=""
+	if [ "${3:-}" != "1" ] && [ "$(kit_harness 2>/dev/null || echo claude)" = "claude" ] && [ -z "${KIT_STATE_DIR:-}" ]; then
 		return 0
-	}
+	fi
+	cand="$(resume_note_path "$1" "$2")"
+	if [ -f "${cand}" ]; then
+		resume_file="${cand}"
+	elif [ "${3:-}" = "1" ]; then
+		legacy="$(printf '%s/.claude/active-goal.%s.resume' "${1:-}" "$(printf '%s' "${2:-}" | tr -c 'A-Za-z0-9._-' '-' 2>/dev/null)")"
+		[ -f "${legacy}" ] && resume_file="${legacy}"
+	fi
+	[ -n "${resume_file}" ] || return 0
 	resume_note="$(head -c 2000 "${resume_file}" 2>/dev/null)"
 	return 0
 }
