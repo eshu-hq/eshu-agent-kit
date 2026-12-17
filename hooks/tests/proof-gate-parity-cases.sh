@@ -470,7 +470,7 @@ printf '\n// touch partial\n' >>"${R_GFP}/go/internal/storage/postgres/workflow_
 git -C "${R_GFP}" add -A && git -C "${R_GFP}" commit -q -m "touch partially-enrolled live test"
 expect_block "git push RED: partially-enrolled pre-existing live test is NOT grandfathered" "${R_GFP}" "git push" "pr-live-enrollment"
 
-# 15. Single-word removed CTEs (hb, leased) require explicit `<ident> AS (` in untouched tests.
+# 15. Single-word removed CTEs (hb, leased) match SQL clauses / Contains, not Go vars/literals.
 R_SCTE="${WORK}/short-cte"
 init_repo "${R_SCTE}" "git@github.com:eshu-hq/eshu.git" 0
 mkdir -p "${R_SCTE}/pkg/q"

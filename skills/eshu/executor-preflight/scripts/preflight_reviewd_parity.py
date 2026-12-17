@@ -29,12 +29,12 @@ PR_WORKFLOW_SPEC = "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"
 POSTGRES_STORAGE_PREFIX = "go/internal/storage/postgres/"
 
 # CTE extraction regexes on comment-stripped removed diff hunks.
-RE_WITH_UPPER = re.compile(r"\bWITH\s+(?:RECURSIVE\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+AS\b")
+RE_WITH_UPPER = re.compile(r'\bWITH\s+(?:RECURSIVE\s+)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s+AS\b')
 RE_WITH_PAREN = re.compile(
-    r"(?i:\bwith\s+(?:recursive\s+)?)([A-Za-z_][A-Za-z0-9_]*)(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\("
+    r'(?i:\bwith\s+(?:recursive\s+)?)"?([A-Za-z_][A-Za-z0-9_]*)"?(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\('
 )
 RE_COMMA_CTE = re.compile(
-    r",\s*([A-Za-z_][A-Za-z0-9_]*)(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\("
+    r',\s*"?([A-Za-z_][A-Za-z0-9_]*)"?(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\('
 )
 
 # Disposable env trap regexes for readiness.json-enrolled live tests.
@@ -333,7 +333,7 @@ def extract_removed_ctes_for_file(diff_text):
             if current_removed:
                 removed_hunks.append(current_removed)
                 current_removed = []
-            added_lines.append(line[1:])
+            added_lines.append(strip_line_comment(line[1:]))
         else:
             if current_removed:
                 removed_hunks.append(current_removed)
@@ -355,38 +355,14 @@ def extract_removed_ctes_for_file(diff_text):
                     continue
                 if ident in seen:
                     continue
-                if not re.search(rf"\b{re.escape(ident)}\b", added_text):
+                if not re.search(rf'(?<![A-Za-z0-9_])"?{re.escape(ident)}"?(?i:\s+as\b)', added_text):
                     seen.add(ident)
                     removed_names.append(ident)
     return removed_names
 
 
-def matches_removed_cte_ref(ident, content):
-    """Return True when an untouched *_test.go line references removed CTE ident.
-
-    Compound snake_case CTE names (`"_" in ident`) match by word boundary.
-    Single-word CTE names (like `hb` or `leased`) skip comment-only lines and
-    match explicit CTE definitions (`<ident> AS (`), case-insensitive SQL
-    relation clauses (`from|join|update|into|table <ident>` and comma-separated
-    `from|join` relation lists before `where|set|values|returning|order|group|
-    having|limit`), or 2/3/4-arg `(Not)Contains(..., "<ident>")` assertions so
-    Go variables, comments, and SQL state literals (`'leased'`) do not
-    false-positive.
-    """
-    esc = re.escape(ident)
-    if "_" in ident:
-        return bool(re.search(rf"\b{esc}\b", content))
-    if content.lstrip().startswith(("//", "/*", "*")):
-        return False
-    return bool(
-        re.search(rf"(?i)\b{esc}\s+AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(", content)
-        or re.search(rf'(?i)\b(?:from|join|update|into|table)\s+"?{esc}\b', content)
-        or re.search(
-            rf'(?i)\b(?:from|join)\b(?:(?!\b(?:where|set|values|returning|order|group|having|limit)\b)[^\n])*?,\s*"?{esc}\b',
-            content,
-        )
-        or re.search(rf'\b(?:Not)?Contains\([^\n]*,\s*[`"]\s*{esc}\s*[`"]\s*[,)]', content)
-    )
+matches_removed_cte_ref = gate_parity.matches_removed_cte_ref
+match_removed_cte_hit = gate_parity.match_removed_cte_hit
 
 
 def check_removed_sql_refs(repo_dir, base_ref):
@@ -431,6 +407,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
 
     hits = []
     hit_locs = []
+    file_cache = {}
     for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
@@ -441,7 +418,10 @@ def check_removed_sql_refs(repo_dir, base_ref):
         path, lineno, content = parts
         if path in changed_files:
             continue
-        matched = [ident for ident in sorted(removed_ctes) if matches_removed_cte_ref(ident, content)]
+        matched = [
+            ident for ident in sorted(removed_ctes)
+            if match_removed_cte_hit(repo_dir, path, lineno, ident, content, file_cache, git_show_head)
+        ]
         if not matched:
             continue
         for ident in matched:

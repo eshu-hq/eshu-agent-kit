@@ -248,7 +248,7 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
     if gres.returncode not in (0, 1):
         return {"name": "removed-sql-refs", "status": "FAIL", "detail": f"git grep failed: {gres.stderr.strip()}", "files": [], "reread": []}
 
-    hits, bad_files = [], set()
+    hits, bad_files, file_cache = [], set(), {}
     for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
@@ -259,7 +259,7 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
         if path in changed_set:
             continue
         for ident in sorted(removed_ctes):
-            if parity.matches_removed_cte_ref(ident, content):
+            if parity.match_removed_cte_hit(repo_dir, path, lineno, ident, content, file_cache, _read_head_file):
                 srcs = ", ".join(removed_ctes[ident])
                 hits.append(f"{path}:{lineno}: references removed CTE '{ident}' (from {srcs})")
                 bad_files.add(path)
