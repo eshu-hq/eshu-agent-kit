@@ -36,10 +36,10 @@ cases=0
 fresh() { # new hermetic env; sets B (case dir), R (repo), G (global hooks.json)
 	cases=$((cases + 1))
 	B="${work}/c${cases}"
-	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" TMPDIR="${B}/tmp"
+	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" XDG_STATE_HOME="${B}/home/.local/state" TMPDIR="${B}/tmp"
 	R="${B}/repo"
 	G="${HOME}/.gemini/config/hooks.json"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}" "${R}"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}" "${R}"
 	git -C "${R}" init -q
 }
 inst() { "${kit}/install.sh" "$@" </dev/null >"${B}/out" 2>"${B}/err"; }
@@ -181,13 +181,16 @@ check "global install creates ~/.gemini/config/hooks.json with only the global k
 check "global commands are absolute into the tree with KIT_GLOBAL_HOOK=1" python3 - "${G}" "${tree}" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))["eshu-agent-kit-global"]
-cmds = [h["command"] for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"]] + [h["command"] for h in doc["PreInvocation"] + doc["Stop"]]
-assert len(cmds) == 13, cmds
+cmds = (
+    [h["command"] for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"]]
+    + [h["command"] for h in doc["SessionStart"] + doc["PreInvocation"] + doc["Stop"]]
+)
+assert len(cmds) == 18, cmds
 for c in cmds:
     assert "h=%s/.agy/hooks/" % sys.argv[2] in c and "KIT_GLOBAL_HOOK=1 exec" in c, c
-assert [h["timeout"] for h in doc["Stop"]] == [30] and [h["timeout"] for h in doc["PreInvocation"]] == [10, 10] and all(h["timeout"] == 10 for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"])
+assert [h["timeout"] for h in doc["Stop"]] == [30] and [h["timeout"] for h in doc["PreInvocation"]] == [10, 10, 10] and [h["timeout"] for h in doc["SessionStart"]] == [10] and all(h["timeout"] == 10 for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"])
 PY
-check "global tree links siblings and wrappers into the kit" test "$(readlink "${tree}/.claude/hooks/skill-nudge.sh")" = "${kit}/hooks/skill-nudge.sh" -a "$(readlink "${tree}/.agy/hooks/goal-continue.sh")" = "${kit}/hooks/agy/goal-continue.sh"
+check "global tree links core hooks and wrappers into the kit (no .claude/ dir)" test "$(readlink "${tree}/core/skill-nudge.sh")" = "${kit}/hooks/skill-nudge.sh" -a "$(readlink "${tree}/.agy/hooks/goal-continue.sh")" = "${kit}/hooks/agy/goal-continue.sh" -a ! -e "${tree}/.claude"
 check "global install warns about the missing trust step" rg -q 'no trust step' "${B}/err"
 b="$(sum "${G}")"
 inst --hooks --global agy
@@ -259,7 +262,9 @@ cmd_of() { # <hooks.json> <key> -> the skill-loaded command
 	python3 -c '
 import json, sys
 for g in json.load(open(sys.argv[1]))[sys.argv[2]]["PostToolUse"]:
-    print(g["hooks"][0]["command"])' "$1" "$2"
+    for h in g["hooks"]:
+        if "skill-loaded.sh" in h["command"]:
+            print(h["command"]); raise SystemExit(0)' "$1" "$2"
 }
 (cd "${HOME}/.gemini/config" && payload "${R}" | sh -c "$(cmd_of "${G}" eshu-agent-kit-global)" >"${B}/g.out" 2>/dev/null)
 check "the global copy fires inside a repo that registers the kit key" test "$(events)" = 1 -a -z "$(cat "${B}/g.out")"

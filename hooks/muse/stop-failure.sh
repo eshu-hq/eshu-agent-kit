@@ -15,7 +15,7 @@ set -uo pipefail
 # shellcheck source=hooks/muse/lib/muse-root.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/muse-root.sh"
 
-CLAUDE_HOOK="$(muse_repo_root)/.claude/hooks/stop-failure.sh"
+CLAUDE_HOOK="$(muse_core_hook stop-failure.sh 2>/dev/null || true)"
 payload="$(cat)"
 
 translated="$(printf '%s' "${payload}" | python3 -c '

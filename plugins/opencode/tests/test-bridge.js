@@ -261,19 +261,23 @@ describe("prompt hook (session.hook('prompt'))", () => {
 describe("dead-turn recorder (session.execution.failed & session.error)", () => {
   it("records a resume note on V2 session.execution.failed", async () => {
     const repo = repoWithGoal("ses9", "Hold the line.\n");
-    const host = await setupHost(repo);
-    host.emit({
-      type: "session.execution.failed",
-      location: { directory: repo },
-      data: {
-        sessionID: "ses9",
-        error: { type: "provider.no-route", message: "model unavailable" },
-      },
+    const xdgState = join(work, "xdg-state-fail1");
+    await withEnv({ XDG_STATE_HOME: xdgState }, async () => {
+      const host = await setupHost(repo);
+      host.emit({
+        type: "session.execution.failed",
+        location: { directory: repo },
+        data: {
+          sessionID: "ses9",
+          error: { type: "provider.no-route", message: "model unavailable" },
+        },
+      });
+      host.closeEvents();
+      await host.cleanup();
     });
-    host.closeEvents();
-    await host.cleanup();
-    const note = join(repo, ".claude", "active-goal.ses9.resume");
+    const note = join(xdgState, "opencode", "agent-kit", "ses9", "resume-note");
     assert.equal(existsSync(note), true);
+    assert.equal(existsSync(join(repo, ".claude", "active-goal.ses9.resume")), false);
     assert.match(readFileSync(note, "utf8"), /LAST TURN FAILED/);
     assert.match(readFileSync(note, "utf8"), /provider\.no-route/);
     assert.match(readFileSync(note, "utf8"), /model unavailable/);
@@ -281,26 +285,33 @@ describe("dead-turn recorder (session.execution.failed & session.error)", () => 
 
   it("prefers the numeric status when the error carries one", async () => {
     const repo = repoWithGoal("ses9", "Hold the line.\n");
-    const host = await setupHost(repo);
-    host.emit({
-      type: "session.error",
-      properties: {
-        sessionID: "ses9",
-        error: { status: 429, type: "provider.rate-limit", message: "slow down" },
-      },
+    const xdgState = join(work, "xdg-state-fail2");
+    await withEnv({ XDG_STATE_HOME: xdgState }, async () => {
+      const host = await setupHost(repo);
+      host.emit({
+        type: "session.error",
+        properties: {
+          sessionID: "ses9",
+          error: { status: 429, type: "provider.rate-limit", message: "slow down" },
+        },
+      });
+      host.closeEvents();
+      await host.cleanup();
     });
-    host.closeEvents();
-    await host.cleanup();
-    const note = join(repo, ".claude", "active-goal.ses9.resume");
+    const note = join(xdgState, "opencode", "agent-kit", "ses9", "resume-note");
     assert.match(readFileSync(note, "utf8"), /\(429\)/);
   });
 
   it("ignores non-error events and errors without sessionID", async () => {
-    const host = await setupHost(work);
-    host.emit({ type: "session.idle", data: { sessionID: "s" } });
-    host.emit({ type: "session.execution.failed", data: {} });
-    host.closeEvents();
-    await host.cleanup();
+    const xdgState = join(work, "xdg-state-fail3");
+    await withEnv({ XDG_STATE_HOME: xdgState }, async () => {
+      const host = await setupHost(work);
+      host.emit({ type: "session.idle", data: { sessionID: "s" } });
+      host.emit({ type: "session.execution.failed", data: {} });
+      host.closeEvents();
+      await host.cleanup();
+    });
+    assert.equal(existsSync(join(xdgState, "opencode", "agent-kit", "s", "resume-note")), false);
     assert.equal(existsSync(join(work, ".claude", "active-goal.s.resume")), false);
   });
 });
@@ -371,14 +382,15 @@ describe("compaction hook (session.hook('compaction'))", () => {
 describe("skill-load observer (tool.hook('execute.after'))", () => {
   it("records skill-load telemetry with KIT_HARNESS=opencode for skill tool and SKILL.md read", async () => {
     const xdgData = join(work, "xdg-data");
+    const xdgState = join(work, "xdg-state-skills");
     const sid = "ocv2test1234";
-    const markerA = `/tmp/claude-skill-loaded-${sid}-code-review`;
-    const markerB = `/tmp/claude-skill-loaded-${sid}-golang-engineering`;
+    const markerA = join(xdgState, "opencode", "agent-kit", sid, "skills", "code-review");
+    const markerB = join(xdgState, "opencode", "agent-kit", sid, "skills", "golang-engineering");
     rmSync(markerA, { force: true });
     rmSync(markerB, { force: true });
     try {
       await withEnv(
-        { XDG_DATA_HOME: xdgData, ESHU_SKILLS_TELEMETRY_OFF: undefined },
+        { XDG_DATA_HOME: xdgData, XDG_STATE_HOME: xdgState, ESHU_SKILLS_TELEMETRY_OFF: undefined },
         async () => {
           const host = await setupHost(work);
           const after = host.toolHooks.get("execute.after");

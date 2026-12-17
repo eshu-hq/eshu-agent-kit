@@ -29,8 +29,8 @@ check() {
 	if "$@"; then ok "$d"; else no "$d"; fi
 }
 
-export HOME="${work}/home" XDG_DATA_HOME="${work}/xdg" XDG_CONFIG_HOME="${work}/cfg" TMPDIR="${work}/tmp"
-mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}"
+export HOME="${work}/home" XDG_DATA_HOME="${work}/xdg" XDG_CONFIG_HOME="${work}/cfg" XDG_STATE_HOME="${work}/home/.local/state" TMPDIR="${work}/tmp"
+mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}"
 
 repo="${work}/repo"
 ext_kit="${work}/external-kit"
@@ -96,11 +96,11 @@ check "skill-nudge never points to external symlink target" bash -c '! rg -q --f
 # 2. PostToolUse skill-loaded accepts both eshu/ and core/ submodule SKILL.md paths.
 run skill-loaded "$(pl agy-posttool-read.json 'd["toolCall"]["args"]["Path"] = d["cwd"] + "/eshu-agent-kit/skills/eshu/postgres-rigor/SKILL.md"')"
 check "submodule eshu skill read is neutral" test -z "${out}" -a "${rc}" -eq 0
-check "submodule eshu skill read writes loaded marker" test -f "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
+check "submodule eshu skill read writes loaded marker" test -f "${HOME}/.local/state/agy/agent-kit/${sid}/skills/postgres-rigor" -a ! -e "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
 
 run skill-loaded "$(pl agy-posttool-read.json 'd["toolCall"]["args"]["Path"] = d["cwd"] + "/eshu-agent-kit/skills/core/architect/SKILL.md"')"
 check "submodule core skill read is neutral" test -z "${out}" -a "${rc}" -eq 0
-check "submodule core skill read writes loaded marker" test -f "/tmp/claude-skill-loaded-${sid12}-architect"
+check "submodule core skill read writes loaded marker" test -f "${HOME}/.local/state/agy/agent-kit/${sid}/skills/architect" -a ! -e "/tmp/claude-skill-loaded-${sid12}-architect"
 
 # 3. Retrying the edit now succeeds (neutral empty stdout) once submodule SKILL.md was loaded.
 run skill-nudge "$(pl agy-pretool-edit.json 'd["toolCall"]["args"]["Path"] = d["cwd"] + "/go/internal/storage/postgres/foo.go"')"

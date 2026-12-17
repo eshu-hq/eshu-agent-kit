@@ -6,12 +6,22 @@
 # Sourced by hooks/pr-watch-nudge.sh and hooks/pr-watch-guard.sh.
 # Fail-open contract: never exit non-zero or corrupt a session on I/O errors.
 
+# shellcheck source=hooks/lib/harness-paths.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/harness-paths.sh" 2>/dev/null || true
+
 prw_sid12() {
 	printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-12
 }
 
 prw_state_file() { # <session_id>
-	local sid12
+	local sid12 sdir
+	if declare -F kit_state_dir >/dev/null 2>&1 && { [ "$(kit_harness)" != "claude" ] || [ -n "${KIT_STATE_DIR:-}" ]; }; then
+		sdir="$(kit_state_dir "$1")"
+		mkdir -p "${sdir}" 2>/dev/null || true
+		printf '%s/pr-watch.tsv\n' "${sdir}"
+		return 0
+	fi
 	sid12="$(prw_sid12 "$1")"
 	[ -n "${sid12}" ] || return 1
 	printf '%s/kit-pr-watch-%s.tsv\n' "${TMPDIR:-/tmp}" "${sid12}"

@@ -1,5 +1,12 @@
 {
   "eshu-agent-kit": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "h=../.agy/hooks/session-start.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+        "timeout": 10
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "edit_file|write_file",
@@ -17,6 +24,16 @@
           {
             "type": "command",
             "command": "h=../.agy/hooks/worktree-edit-guard.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=../.agy/hooks/skill-nudge.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
             "timeout": 10
           }
         ]
@@ -92,6 +109,11 @@
         "type": "command",
         "command": "h=../.agy/hooks/on-compact.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
         "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "h=../.agy/hooks/goal-refresh.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+        "timeout": 10
       }
     ],
     "PostToolUse": [
@@ -101,6 +123,26 @@
           {
             "type": "command",
             "command": "h=../.agy/hooks/skill-loaded.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=../.agy/hooks/eshu-doc-staleness.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=../.agy/hooks/issue-capture.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
             "timeout": 10
           }
         ]

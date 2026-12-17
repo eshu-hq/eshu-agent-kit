@@ -20,10 +20,21 @@ KIT_AGY_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 KIT_AGY_TREE_ROOT="$(cd "${KIT_AGY_SCRIPT_DIR}/../.." 2>/dev/null && pwd)"
 unset _kit_agy_src
 
-agy_sibling() { # <sibling-basename> -> path of the shared kit hook
+agy_sibling() { # <sibling-basename> -> path of the shared kit core hook
 	local cand
-	for cand in "${KIT_AGY_TREE_ROOT}/.claude/hooks/$1" "${KIT_AGY_SCRIPT_DIR}/../$1"; do
+	for cand in "${KIT_AGY_TREE_ROOT}/core/$1" "${KIT_AGY_TREE_ROOT}/.claude/hooks/$1" "${KIT_AGY_SCRIPT_DIR}/../$1"; do
 		[ -x "${cand}" ] && [ -f "${cand}" ] && {
+			printf '%s\n' "${cand}"
+			return 0
+		}
+	done
+	return 1
+}
+
+agy_core_lib_dir() {
+	local cand
+	for cand in "${KIT_AGY_TREE_ROOT}/core/lib" "${KIT_AGY_TREE_ROOT}/.claude/hooks/lib" "${KIT_AGY_SCRIPT_DIR}/../lib"; do
+		[ -d "${cand}" ] && {
 			printf '%s\n' "${cand}"
 			return 0
 		}
@@ -119,6 +130,14 @@ def _proc_home(pid):
         return None
     return None
 def _invoking_gemini_dir(cur_home):
+    pw_dir = ""
+    try:
+        import pwd
+        pw_dir = pwd.getpwuid(os.getuid()).pw_dir
+    except Exception:
+        pass
+    hermetic_home = bool(pw_dir and os.path.realpath(cur_home) != os.path.realpath(pw_dir)
+                         and not os.path.realpath(cur_home).startswith(os.path.realpath(pw_dir) + os.sep))
     pid = os.getppid()
     seen = set()
     for _ in range(64):
@@ -129,7 +148,13 @@ def _invoking_gemini_dir(cur_home):
         gdir = _gemini_dir_from_argv(argv)
         if gdir:
             ph = _proc_home(pid)
-            if ph is None or ph == cur_home:
+            if ph is not None:
+                if ph == cur_home:
+                    return gdir
+            else:
+                if hermetic_home and os.path.realpath(gdir).startswith(os.path.realpath(pw_dir) + os.sep):
+                    pid = ppid
+                    continue
                 return gdir
         pid = ppid
     return ""
@@ -171,11 +196,17 @@ try:
                 hd["command"] = "h=%s; [ -x \"$h\" ] || exit 0; KIT_GLOBAL_HOOK=1 exec \"$h\"" % shlex.quote(os.path.join(tree, ".agy", "hooks", base))
     if strict(path).get("eshu-agent-kit-global") != want:
         raise SystemExit(1)
-    for rel in (".agy/hooks/" + name + ".sh", ".claude/hooks/" + name + ".sh"):
-        f = os.path.join(tree, rel)
+    core_dir = "core" if os.path.isdir(os.path.join(tree, "core")) else ".claude/hooks"
+    if name != "session-start":
+        for rel in (".agy/hooks/" + name + ".sh", core_dir + "/" + name + ".sh"):
+            f = os.path.join(tree, rel)
+            if not (os.path.isfile(f) and os.access(f, os.X_OK)):
+                raise SystemExit(1)
+    else:
+        f = os.path.join(tree, ".agy/hooks/session-start.sh")
         if not (os.path.isfile(f) and os.access(f, os.X_OK)):
             raise SystemExit(1)
-    for rel in (".agy/hooks/lib/agy-root.sh", ".agy/hooks/lib/agy-translate.py"):
+    for rel in (".agy/hooks/lib/agy-root.sh", ".agy/hooks/lib/agy-translate.py", ".agy/hooks/lib/agy-state.py"):
         f = os.path.join(tree, rel)
         if not (os.path.isfile(f) and os.access(f, os.R_OK)):
             raise SystemExit(1)
@@ -183,7 +214,7 @@ try:
     if os.path.isdir(kit_lib):
         for entry in os.listdir(kit_lib):
             if os.path.isfile(os.path.join(kit_lib, entry)):
-                f = os.path.join(tree, ".claude", "hooks", "lib", entry)
+                f = os.path.join(tree, core_dir, "lib", entry)
                 if not (os.path.isfile(f) and os.access(f, os.R_OK)):
                     raise SystemExit(1)
     raise SystemExit(0)
@@ -197,9 +228,11 @@ except Exception:
 # _agy_pipeline <name> <kind> <event> <payload> -- sets `verdict` (the caller's
 # local) or leaves it empty for neutral.
 _agy_pipeline() {
-	local name="$1" kind="$2" event="$3" payload="$4" sib in tmp rc
+	local name="$1" kind="$2" event="$3" payload="$4" sib="" in tmp rc core_lib state_dir
 	command -v python3 >/dev/null 2>&1 || return 0
-	sib="$(agy_sibling "${name}.sh")" || return 0
+	if [ "${kind}" != "session-start" ]; then
+		sib="$(agy_sibling "${name}.sh")" || return 0
+	fi
 	# Repo copy only: stand down beside a working global install. skill-nudge is
 	# the one wrapper whose copies differ (the global one skips a repo
 	# .agents/nudge-table.sh), so it still runs and the sibling exits at once
@@ -208,15 +241,38 @@ _agy_pipeline() {
 		[ "${name}" = skill-nudge ] || return 0
 		export KIT_GLOBAL_PEER=1
 	fi
-	in="$(printf '%s' "${payload}" | python3 -I "${KIT_AGY_LIB_DIR}/agy-translate.py" in "${kind}" 2>/dev/null)" || return 0
+	core_lib="$(agy_core_lib_dir 2>/dev/null || true)"
+	state_dir="$(printf '%s' "${payload}" | python3 -I -B -c '
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("agy_state", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    raise SystemExit(0)
+if isinstance(d, dict) and d.get("conversationId"):
+    print(mod.resolve_state_dir(d))
+' "${KIT_AGY_LIB_DIR}/agy-state.py" 2>/dev/null)" || state_dir=""
+	export KIT_HARNESS=agy
+	[ -n "${state_dir}" ] && export KIT_STATE_DIR="${state_dir}"
+	[ -n "${core_lib}" ] && export KIT_CORE_LIB_DIR="${core_lib}"
+	in="$(printf '%s' "${payload}" | python3 -I -B "${KIT_AGY_LIB_DIR}/agy-translate.py" in "${kind}" 2>/dev/null)" || return 0
 	[ -n "${in}" ] || return 0
 	tmp="$(mktemp -d 2>/dev/null)" || return 0
-	# Telemetry from the shared sibling attributes to agy through this.
-	export KIT_HARNESS=agy
 	printf '%s' "${in}" >"${tmp}/in"
-	printf '%s' "${in}" | "${sib}" >"${tmp}/out" 2>"${tmp}/err"
-	rc=$?
-	verdict="$(KIT_AGY_IN="${tmp}/in" python3 -I "${KIT_AGY_LIB_DIR}/agy-translate.py" out "${kind}" "${rc}" "${tmp}/out" "${tmp}/err" 2>/dev/null)"
+	: >"${tmp}/out"
+	: >"${tmp}/err"
+	rc=0
+	if [ -n "${sib}" ]; then
+		# For goal-refresh on non-new-turn invocations, skip running goal-refresh.sh
+		# (avoid unnecessary work), still draining outbox & checking drift in build_out.
+		if [ "${kind}" != "goal-refresh" ] || [[ "${in}" == *'"_agy_new_turn": true'* ]]; then
+			printf '%s' "${in}" | "${sib}" >"${tmp}/out" 2>"${tmp}/err"
+			rc=$?
+		fi
+	fi
+	verdict="$(KIT_AGY_IN="${tmp}/in" python3 -I -B "${KIT_AGY_LIB_DIR}/agy-translate.py" out "${kind}" "${rc}" "${tmp}/out" "${tmp}/err" 2>/dev/null)"
 	rm -rf "${tmp}"
 	return 0
 }

@@ -9,7 +9,7 @@ set -uo pipefail
 # shellcheck source=hooks/muse/lib/muse-root.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/muse-root.sh"
 
-CLAUDE_HOOK="$(muse_repo_root)/.claude/hooks/pr-watch-guard.sh"
+CLAUDE_HOOK="$(muse_core_hook pr-watch-guard.sh 2>/dev/null || true)"
 [ -x "${CLAUDE_HOOK}" ] || exit 0
 payload="$(cat)"
 kit_muse_prepare "pr-watch-guard.sh" "${payload}"

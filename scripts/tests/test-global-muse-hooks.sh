@@ -50,8 +50,9 @@ want_ptr="\"$(tree_of "$x1")/managed-hooks.json\""
 key_is "$(settings_of "$x1")" schema_version 1 && key_is "$(settings_of "$x1")" managed_hooks_path "$want_ptr" &&
 	ok "created settings carry schema_version and the pointer" || no "created settings carry schema_version and the pointer"
 [ "$(readlink "$(tree_of "$x1")/.muse/hooks/goal-refresh.sh")" = "${kit}/hooks/muse/goal-refresh.sh" ] &&
-	[ "$(readlink "$(tree_of "$x1")/.claude/hooks/skill-nudge.sh")" = "${kit}/hooks/skill-nudge.sh" ] &&
-	ok "pseudo-root mirrors wrappers and siblings as kit links" || no "pseudo-root mirrors wrappers and siblings as kit links"
+	[ "$(readlink "$(tree_of "$x1")/core/skill-nudge.sh")" = "${kit}/hooks/skill-nudge.sh" ] &&
+	[ ! -e "$(tree_of "$x1")/.claude" ] &&
+	ok "pseudo-root mirrors wrappers and core hooks as kit links (no .claude/ dir)" || no "pseudo-root mirrors wrappers and core hooks as kit links (no .claude/ dir)"
 
 # 2. Managed file parity with the project hooks.json: same 12
 # (event, matcher, basename) entries, absolute commands, no repo discovery.
@@ -72,7 +73,7 @@ def entries(doc):
 
 
 me, pe = entries(managed), entries(project)
-assert me == pe and len(me) == 22, (sorted(me ^ pe), len(me))
+assert me == pe and len(me) == 24, (sorted(me ^ pe), len(me))
 for items in managed["hooks"].values():
     for item in items:
         for hook in item["hooks"]:

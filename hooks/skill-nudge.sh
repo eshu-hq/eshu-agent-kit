@@ -96,11 +96,13 @@ nudge_bash_screen() {
 		"$cmd" == *truncate* ]]
 }
 
-# SID is the 12-character session id the skill markers use. TARGETS holds the
-# paths to check, one per line: an Edit's file_path, else every file the Bash
-# command writes. Either way, nothing to check means exit 0 (fail open).
+# SID_FULL is the full session id (for harness-scoped state dir); SID is the
+# 12-char prefix (for telemetry and Claude /tmp fallback). TARGETS holds edited
+# file paths. Wave 3 command-intent gating also inspects Bash commands.
 SID="na"
+SID_FULL="na"
 PAYLOAD_SID=""
+PAYLOAD_STEP=""
 FP=""
 TARGETS=""
 PAYLOAD_CWD=""
@@ -110,44 +112,55 @@ if [[ "$INPUT" == *'"file_path"'* ]]; then
 	PARSED=$(printf '%s' "$INPUT" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-print(str(d.get("session_id", "na"))[:12])
+sid = str(d.get("session_id", "na") or "na")
+print(sid)
 cwd = d.get("cwd")
 print(cwd if isinstance(cwd, str) else "")
+st = d.get("step_idx")
+print("" if st is None else str(st))
 print((d.get("tool_input") or {}).get("file_path") or "")' 2>/dev/null)
-	SID="${PARSED%%$'\n'*}"
+	SID_FULL="${PARSED%%$'\n'*}"
 	PARSED="${PARSED#*$'\n'}"
 	PAYLOAD_CWD="${PARSED%%$'\n'*}"
+	PARSED="${PARSED#*$'\n'}"
+	PAYLOAD_STEP="${PARSED%%$'\n'*}"
 	[[ "$PARSED" == *$'\n'* ]] && FP="${PARSED#*$'\n'}"
+	[ -n "${SID_FULL:-}" ] || SID_FULL="na"
+	SID="$(kit_sid12 "${SID_FULL}")"
 	[ -n "${SID:-}" ] || SID="na"
 	TARGETS="$FP"
 fi
 if [ -z "$TARGETS" ]; then
-	nudge_bash_screen "$INPUT" || exit 0
-	# The helper names the session, but it is also what may fail, so read the id
-	# here the same way the screen reads the command. A quote inside a JSON
-	# string is always escaped, so an embedded `"session_id":` cannot match.
 	if [[ "$INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
-		PAYLOAD_SID="${BASH_REMATCH[1]:0:12}"
+		SID_FULL="${BASH_REMATCH[1]}"
+		PAYLOAD_SID="${SID_FULL:0:12}"
+		SID="${PAYLOAD_SID:-na}"
 	fi
-	if [ ! -f "$HELPER" ]; then
-		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-missing"
-		exit 0
+	if [[ "$INPUT" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+		PAYLOAD_CWD="${BASH_REMATCH[1]}"
 	fi
-	HELPER_RC=0
-	OUT=$(printf '%s' "$INPUT" | python3 "$HELPER" 2>/dev/null) || HELPER_RC=$?
-	if [ "$HELPER_RC" -ne 0 ]; then
-		# Fail open, but never silently: a helper that crashes is a gate that
-		# stopped working, which is how #170 went unnoticed in the first place.
-		command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-failed" "rc=${HELPER_RC}"
-		exit 0
+	if nudge_bash_screen "$INPUT"; then
+		if [ ! -f "$HELPER" ]; then
+			command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-missing"
+			exit 0
+		fi
+		HELPER_RC=0
+		OUT=$(printf '%s' "$INPUT" | python3 "$HELPER" 2>/dev/null) || HELPER_RC=$?
+		if [ "$HELPER_RC" -ne 0 ]; then
+			command -v si_event >/dev/null 2>&1 && si_event "nudge-helper-error" "${PAYLOAD_SID:-na}" "reason=helper-failed" "rc=${HELPER_RC}"
+			exit 0
+		fi
+		SID="${OUT%%$'\n'*}"
+		OUT="${OUT#*$'\n'}"
+		PAYLOAD_CWD="${OUT%%$'\n'*}"
+		[[ "$OUT" == *$'\n'* ]] && TARGETS="${OUT#*$'\n'}"
+		[ -n "${SID:-}" ] || SID="na"
+		[ "${SID_FULL}" = "na" ] && SID_FULL="${SID}"
 	fi
-	SID="${OUT%%$'\n'*}"
-	OUT="${OUT#*$'\n'}"
-	PAYLOAD_CWD="${OUT%%$'\n'*}"
-	[[ "$OUT" == *$'\n'* ]] && TARGETS="${OUT#*$'\n'}"
-	[ -n "${SID:-}" ] || SID="na"
 fi
-[ -z "${TARGETS:-}" ] && exit 0
+if [ -z "${TARGETS:-}" ] && [[ "$INPUT" != *'"command"'* ]]; then
+	exit 0
+fi
 
 # Owner push-order tokens live under eshu-review/owner-orders/ and only the
 # owner's prompt hook may write there (docs/eshu/owner-order-tokens.md). A write
@@ -391,14 +404,8 @@ nudge_check_path() {
 	[ -z "$IDS" ] && return 0
 
 	# Which required skills are not loaded in THIS context window?
-	# Accept either the harness alias (`eshu-<name>`) or the canonical kit name
-	# (`<name>`) so loading the canonical skill satisfies an alias arm without a
-	# forced double-load.
 	for id in $IDS; do
-		canon="${id#eshu-}"
-		[ -f "/tmp/claude-skill-loaded-${SID}-${id}" ] && continue
-		[ -f "/tmp/claude-skill-loaded-${SID}-${canon}" ] && continue
-		[ -f "/tmp/claude-skill-loaded-${SID}-eshu-${canon}" ] && continue
+		nudge_skill_is_loaded "${SID_FULL}" "${id}" "${PAYLOAD_STEP}" && continue
 		missing="${missing}${missing:+ }${id}"
 	done
 	[ -z "$missing" ] && return 0
@@ -419,22 +426,22 @@ while IFS= read -r target; do
 done <<TARGET_LIST
 $TARGETS
 TARGET_LIST
+# Wave 3: command-intent skill gating on Bash / run_command / bash calls.
+if [[ "$INPUT" == *'"command"'* ]]; then
+	nudge_check_command_intent "$INPUT" "${SID_FULL}" "${PAYLOAD_CWD:-$PWD}" "${PAYLOAD_STEP}"
+fi
 [ -z "$MISSING_ALL" ] && exit 0
 
-# Explicit, deliberate escape hatch. A skill can be genuinely unloadable -- most
-# often when it lives on a branch the session's project directory cannot see --
-# and a permanent block on editing a whole surface is worse than the rule it
-# enforces. This is not an automatic degrade: nothing here relaxes on its own,
-# because a silent fallback would hide exactly the case worth knowing about.
-OVERRIDE="/tmp/claude-skill-override-${SID}"
-[ -f "$OVERRIDE" ] && exit 0
+# Explicit, deliberate escape hatch inside the active harness's boundary.
+OVERRIDE="$(kit_skill_override_path "${SID_FULL}")"
+kit_skill_is_overridden "${SID_FULL}" && exit 0
 
 # Only skill ids are logged; file paths stay out of telemetry by design.
 command -v si_event >/dev/null 2>&1 && si_event "nudge-block" "${SID:-na}" "skills=${MISSING_ALL}"
 printf 'BLOCKED (auto-hook): %s\n' "$BLOCKED_PATHS" >&2
 printf 'That surface is governed by project skill(s) not loaded in this context: %s\n' "$MISSING_ALL" >&2
 [ -n "$NOTES_ALL" ] && printf 'Note: %s\n' "$NOTES_ALL" >&2
-printf 'Invoke each via the Skill tool, then retry. Compaction clears loaded skills, so having loaded it earlier in the session does not count.\n' >&2
+printf 'Load each (%s), then retry. Compaction clears loaded skills, so having loaded it earlier in the session does not count.\n' "$(kit_reload_verb)" >&2
 printf 'TDD applies: failing test first.\n' >&2
 printf 'If a skill genuinely cannot be loaded here, say so and run: touch %s\n' "$OVERRIDE" >&2
 exit 2

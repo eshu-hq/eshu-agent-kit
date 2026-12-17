@@ -14,7 +14,7 @@ set -uo pipefail
 # shellcheck source=hooks/muse/lib/muse-root.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/muse-root.sh"
 
-CLAUDE_HOOK="$(muse_repo_root)/.claude/hooks/issue-capture.sh"
+CLAUDE_HOOK="$(muse_core_hook issue-capture.sh 2>/dev/null || true)"
 [ -x "${CLAUDE_HOOK}" ] || exit 0
 payload="$(cat)"
 kit_muse_prepare "issue-capture.sh" "${payload}"

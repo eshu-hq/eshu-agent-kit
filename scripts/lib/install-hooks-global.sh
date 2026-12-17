@@ -124,15 +124,20 @@ install_hooks_global_muse() {
 		return 1
 	}
 	python3 -c "$MUSE_SETTINGS_PY" check "$settings" "$managed" >/dev/null || return 1
-	mkdir -p "$tree/.claude/hooks/lib" "$tree/.muse/hooks/lib"
-	link_files "$KIT_DIR/hooks/*.sh" "$tree/.claude/hooks"
-	link_files "$KIT_DIR/hooks/lib/*" "$tree/.claude/hooks/lib"
+	mkdir -p "$tree/core/lib" "$tree/.muse/hooks/lib"
+	link_files "$KIT_DIR/hooks/*.sh" "$tree/core"
+	link_files "$KIT_DIR/hooks/lib/*" "$tree/core/lib"
 	link_files "$KIT_DIR/hooks/muse/*.sh" "$tree/.muse/hooks"
 	link_files "$KIT_DIR/hooks/muse/lib/*" "$tree/.muse/hooks/lib"
-	prune_dir "$tree/.claude/hooks" "$KIT_DIR/hooks/*.sh"
-	prune_dir "$tree/.claude/hooks/lib" "$KIT_DIR/hooks/lib/*"
+	prune_dir "$tree/core" "$KIT_DIR/hooks/*.sh"
+	prune_dir "$tree/core/lib" "$KIT_DIR/hooks/lib/*"
 	prune_dir "$tree/.muse/hooks" "$KIT_DIR/hooks/muse/*.sh"
 	prune_dir "$tree/.muse/hooks/lib" "$KIT_DIR/hooks/muse/lib/*"
+	if [ -d "$tree/.claude" ]; then
+		prune_dir "$tree/.claude/hooks/lib" "/nonexistent-never-matches" 2>/dev/null || true
+		prune_dir "$tree/.claude/hooks" "/nonexistent-never-matches" 2>/dev/null || true
+		rmdir "$tree/.claude/hooks/lib" "$tree/.claude/hooks" "$tree/.claude" 2>/dev/null || true
+	fi
 	write_managed_hooks "$managed" "$tree"
 	python3 -c "$MUSE_SETTINGS_PY" apply "$settings" "$managed" || return 1
 	echo "installed global Muse hooks (managed_hooks_path -> $managed)"

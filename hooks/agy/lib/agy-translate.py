@@ -1,31 +1,27 @@
 #!/usr/bin/env python3
-"""Translate between Antigravity (agy) hook envelopes and the kit siblings.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 eshu-hq
+"""Translate between Antigravity (agy) hook envelopes and the kit core hooks.
 
-The kit hooks under .claude/hooks read Claude-shaped snake_case payloads and
-block with exit 2 + stderr. agy sends camelCase JSON and reads ONE JSON object
-on stdout, so each adapter translates in and out:
-
-  agy-translate.py in  <kind>   agy payload on stdin -> sibling payload on
-      stdout; nothing when the event is not applicable (a non-SKILL.md read,
-      an unguarded tool, a Stop that is not a plain turn end, ...), which the
-      wrapper turns into the neutral empty reply.
+  agy-translate.py in  <kind>   agy payload on stdin -> core payload on stdout
   agy-translate.py out <kind> <rc> <stdout-file> <stderr-file>
-      sibling result -> the agy verdict JSON object on stdout.
+                                core result -> agy verdict JSON on stdout
 
-kind: skill-loaded | skill-nudge | guard-live-gate | pr-watch-guard |
-pr-watch-nudge | issue-shape-guard | command-deny | proof-gate |
-worktree-edit-guard | scheduled-prompt-guard | owner-order-mint |
-on-compact | goal-continue. Never
-raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
-empty output). "allow" is never produced
-(agy defines it as an automatic approval).
+Never raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
+empty output). "allow" is never emitted (agy treats it as auto-approval).
 """
-import hashlib
+import importlib.util
 import json
 import os
 import re
 import sys
-import uuid
+
+sys.dont_write_bytecode = True
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("agy_state", os.path.join(_HERE, "agy-state.py"))
+_state = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_state)
 
 SKILL_RE = re.compile(r"/skills/(?:(?:core|eshu)/)?([^/]+)/SKILL\.md$")
 MISSING_SKILLS_RE = re.compile(
@@ -33,7 +29,7 @@ MISSING_SKILLS_RE = re.compile(
 )
 NUDGE_GUIDE = (
     "agy: load each skill named above by calling read_file on its SKILL.md "
-    "(.../skills/<id>/SKILL.md); agy has no Skill tool. Then retry the edit."
+    "(.../skills/<id>/SKILL.md); agy has no Skill tool. Then retry."
 )
 
 
@@ -82,7 +78,7 @@ def _nudge_guide_for(reason):
     if not in_path:
         return NUDGE_GUIDE
     try:
-        payload = json.loads(read(in_path))
+        payload = json.loads(_state.read_text(in_path))
     except ValueError:
         return NUDGE_GUIDE
     if not isinstance(payload, dict):
@@ -103,7 +99,7 @@ def _nudge_guide_for(reason):
     return (
         "agy: load each skill named above by calling read_file on its in-workspace SKILL.md ("
         + ", ".join(resolved)
-        + "); agy has no Skill tool. Then retry the edit."
+        + "); agy has no Skill tool. Then retry."
     )
 
 
@@ -122,36 +118,6 @@ def unquote(val):
     return s
 
 
-def read(path):
-    try:
-        return open(path, encoding="utf-8", errors="replace").read()
-    except OSError:
-        return ""
-
-
-def _safe_cid(cid):
-    return re.sub(r"[^A-Za-z0-9._-]", "-", cid)[:80]
-
-
-def _atomic_write(path, content):
-    tmp = "%s.%d" % (path, os.getpid())
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.replace(tmp, path)
-        return True
-    except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        return False
-
-
-def _cont_path(cid):
-    return os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-cont-" + _safe_cid(cid))
-
-
 def _unquote_tree(node, depth=0):
     if depth > 16:
         return node
@@ -164,161 +130,66 @@ def _unquote_tree(node, depth=0):
     return node
 
 
-def _should_mint_prompt(cid, prompt, init_steps):
-    """Deduplicate PreInvocation so each user prompt mints at most once.
-
-    PreInvocation fires before every model call in a turn with the same
-    lastUserInput and initialNumSteps, and Stop-hook continuations reuse
-    lastUserInput with a larger initialNumSteps. Track the last processed
-    (prompt_hash, initial_steps) and skip both intra-turn repeats and
-    Stop-forced continuations. Fails closed (returns False) if state cannot be
-    persisted, so a turn can never mint repeatedly.
-    """
-    state_path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-mint-state-" + _safe_cid(cid))
-    cont_path = _cont_path(cid)
-    h = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()
-    prev = {}
-    try:
-        raw = read(state_path)
-        if raw:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                prev = parsed
-    except ValueError:
-        prev = {}
-    step_key = init_steps if isinstance(init_steps, int) and not isinstance(init_steps, bool) else None
-    same_prompt = prev.get("prompt_hash") == h
-    if same_prompt:
-        if step_key is None or prev.get("initial_steps") == step_key:
-            return False
-        if os.path.exists(cont_path):
-            _atomic_write(state_path, json.dumps({"prompt_hash": h, "initial_steps": step_key}))
-            try:
-                os.unlink(cont_path)
-            except OSError:
-                pass
-            return False
-    else:
-        try:
-            os.unlink(cont_path)
-        except OSError:
-            pass
-    return _atomic_write(state_path, json.dumps({"prompt_hash": h, "initial_steps": step_key}))
+def _extract_cwd(d):
+    cwd = d.get("cwd")
+    if isinstance(cwd, str) and cwd:
+        return cwd
+    ws = d.get("workspacePaths")
+    return ws[0] if isinstance(ws, list) and ws and isinstance(ws[0], str) else ""
 
 
-def _count_checkpoints(transcript_path):
-    """Count top-level CHECKPOINT records in an agy JSONL transcript."""
-    if not transcript_path or not os.path.isfile(transcript_path):
-        return 0
-    count = 0
-    try:
-        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if '"CHECKPOINT"' not in line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and rec.get("type") == "CHECKPOINT":
-                    count += 1
-    except OSError:
-        return 0
-    return count
-
-
-def _should_fire_compact(cid, transcript_path):
-    """Fire once per newly observed CHECKPOINT in transcriptPath.
-
-    Tracks transcript identity (dev, ino, size) alongside checkpoint count so
-    transcript rotation, replacement, or truncation resets the epoch and never
-    drops a compaction reminder. If state cannot be persisted, fires rather
-    than suppressing so stale skill markers are always cleared.
-    """
-    count = _count_checkpoints(transcript_path)
-    if count <= 0:
-        return False
-    try:
-        st = os.stat(transcript_path)
-        dev, ino, size = st.st_dev, st.st_ino, st.st_size
-    except OSError:
-        dev, ino, size = None, None, None
-    state_path = os.path.join(
-        os.environ.get("TMPDIR") or "/tmp", "agy-compact-state-" + _safe_cid(cid)
-    )
-    prev_count, prev_dev, prev_ino, prev_size = 0, None, None, None
-    try:
-        raw = read(state_path)
-        if raw:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                if isinstance(parsed.get("checkpoints"), int):
-                    prev_count = parsed["checkpoints"]
-                prev_dev = parsed.get("dev")
-                prev_ino = parsed.get("ino")
-                prev_size = parsed.get("size")
-    except ValueError:
-        pass
-    rotated = (
-        (prev_dev is not None and dev is not None and (prev_dev != dev or prev_ino != ino))
-        or (isinstance(prev_size, int) and size is not None and size < prev_size)
-        or (count < prev_count)
-    )
-    if not rotated and count <= prev_count:
-        return False
-    _atomic_write(
-        state_path,
-        json.dumps({"checkpoints": count, "dev": dev, "ino": ino, "size": size}),
-    )
-    return True
-
-
-def turn_id(cid, active):
-    """agy has no turn id: mint one per conversation turn.
-
-    continuationActive false starts a new turn (new id); true reuses the id
-    from the state file, so the sibling's per-turn no-progress budget
-    accumulates. An id that cannot be persisted returns None (neutral): a
-    fresh id on every stop would reset the budget and loop.
-    """
-    path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "agy-turn-" + _safe_cid(cid))
-    tid = read(path).strip() if active else ""
-    if tid:
-        return tid
-    tid = uuid.uuid4().hex[:16]
-    if not _atomic_write(path, tid):
-        return None
-    return tid
+def _core_lib_dir():
+    return os.environ.get("KIT_CORE_LIB_DIR") or ""
 
 
 def build_in(kind, d):
     cid = d.get("conversationId")
     if not isinstance(cid, str) or not cid:
         return None
-    cwd = d.get("cwd")
-    if not isinstance(cwd, str) or not cwd:
-        ws = d.get("workspacePaths")
-        cwd = ws[0] if isinstance(ws, list) and ws and isinstance(ws[0], str) else ""
+    cwd = _extract_cwd(d)
+    sdir = _state.resolve_state_dir(d)
     tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
     args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
     name = tc.get("name")
     base = {"session_id": cid, "cwd": cwd}
-    if kind == "skill-loaded":
+    if isinstance(d.get("stepIdx"), int):
+        base["step_idx"] = d["stepIdx"]
+
+    if kind == "session-start":
+        base.update(hook_event_name="SessionStart", source="startup")
+    elif kind == "skill-loaded":
         if name not in ("read_file", "view_file") or d.get("error"):
-            return None  # a failed read is not a load
+            return None
         path = unquote(args.get("Path")) or unquote(args.get("AbsolutePath"))
         m = SKILL_RE.search(path.replace("\\", "/"))
         if not m:
             return None
         base.update(hook_event_name="PostToolUse", tool_name="Skill", tool_input={"skill": m.group(1)})
-    elif kind in ("skill-nudge", "worktree-edit-guard"):
+    elif kind == "skill-nudge":
+        if name in ("edit_file", "write_file"):
+            path = unquote(args.get("Path"))
+            if not path:
+                return None
+            path = path if path.startswith("/") or not cwd else cwd.rstrip("/") + "/" + path
+            base.update(hook_event_name="PreToolUse", tool_name="Edit", tool_input={"file_path": path})
+        elif name == "run_command":
+            cmd = unquote(args.get("CommandLine"))
+            if not cmd:
+                return None
+            base.update(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": cmd})
+        else:
+            return None
+    elif kind in ("worktree-edit-guard", "eshu-doc-staleness"):
         if name not in ("edit_file", "write_file"):
+            return None
+        if kind == "eshu-doc-staleness" and d.get("error"):
             return None
         path = unquote(args.get("Path"))
         if not path:
             return None
         path = path if path.startswith("/") or not cwd else cwd.rstrip("/") + "/" + path
-        base.update(hook_event_name="PreToolUse", tool_name="Edit", tool_input={"file_path": path})
+        ev = "PostToolUse" if kind == "eshu-doc-staleness" else "PreToolUse"
+        base.update(hook_event_name=ev, tool_name="Edit", tool_input={"file_path": path})
     elif kind in ("guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate"):
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd:
@@ -332,15 +203,32 @@ def build_in(kind, d):
         prompt = d.get("lastUserInput")
         if not isinstance(prompt, str) or not prompt:
             return None
-        if not _should_mint_prompt(cid, prompt, d.get("initialNumSteps")):
+        if not _state.should_dedupe_prompt(sdir, "agy-mint-state.json", prompt, d.get("initialNumSteps"), skip_cont=True):
             return None
         base.update(hook_event_name="UserPromptSubmit", prompt=prompt)
+    elif kind == "goal-refresh":
+        prompt = d.get("lastUserInput")
+        prompt_str = prompt if isinstance(prompt, str) else ""
+        inv = d.get("invocationNum")
+        init_steps = d.get("initialNumSteps")
+        is_new_turn = bool(prompt_str) and (inv == 0 or inv is None) and _state.should_dedupe_prompt(
+            sdir, "agy-refresh-state.json", prompt_str, init_steps, skip_cont=False
+        )
+        base.update(
+            hook_event_name="UserPromptSubmit",
+            prompt=prompt_str if is_new_turn else "",
+            _agy_new_turn=is_new_turn,
+            _agy_init_steps=init_steps,
+        )
     elif kind == "on-compact":
         tp = unquote(d.get("transcriptPath"))
-        if not tp or not _should_fire_compact(cid, tp):
+        fired, cp_step = _state.should_fire_compact(sdir, tp)
+        if not tp or not fired:
             return None
         base.update(hook_event_name="SessionStart", source="compact")
-    elif kind == "pr-watch-nudge":
+        if cp_step is not None:
+            base["checkpoint_step"] = cp_step
+    elif kind in ("pr-watch-nudge", "issue-capture"):
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd or d.get("error"):
             return None
@@ -355,11 +243,9 @@ def build_in(kind, d):
         )
     elif kind == "goal-continue":
         active = d.get("continuationActive")
-        # Act only on a plain turn end, and only when loop protection exists
-        # (continuationActive arrived in agy 1.5.6; absent => never force).
         if d.get("terminationReason") != "NO_TOOL_CALL" or not isinstance(active, bool):
             return None
-        tid = turn_id(cid, active)
+        tid = _state.turn_id(sdir, active)
         if tid is None:
             return None
         base.update(
@@ -373,68 +259,116 @@ def build_in(kind, d):
     return base
 
 
-def _mark_continuation(active):
+def _in_payload():
     in_path = os.environ.get("KIT_AGY_IN") or ""
     if not in_path:
-        return
+        return {}
     try:
-        cid = json.loads(read(in_path)).get("session_id")
+        v = json.loads(_state.read_text(in_path))
+        return v if isinstance(v, dict) else {}
     except ValueError:
-        return
-    if not isinstance(cid, str) or not cid:
-        return
-    cp = _cont_path(cid)
-    if active:
-        _atomic_write(cp, "1")
-    else:
-        try:
-            os.unlink(cp)
-        except OSError:
-            pass
+        return {}
+
+
+def _extract_additional_context(out_path):
+    text = _state.read_text(out_path).strip()
+    if not text:
+        return ""
+    try:
+        v = json.loads(text)
+        ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or ""
+        return ctx if isinstance(ctx, str) else ""
+    except ValueError:
+        return ""
 
 
 def build_out(kind, rc, out_path, err_path):
-    if kind in ("skill-nudge", "worktree-edit-guard", "guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate", "scheduled-prompt-guard"):
+    in_d = _in_payload()
+    sdir = _state.resolve_state_dir(in_d)
+    core_lib = _core_lib_dir()
+
+    if kind in (
+        "skill-nudge",
+        "worktree-edit-guard",
+        "guard-live-gate",
+        "pr-watch-guard",
+        "issue-shape-guard",
+        "command-deny",
+        "proof-gate",
+        "scheduled-prompt-guard",
+    ):
         if rc != 2:
             return {}
-        reason = read(err_path).strip()[:3500] or "blocked by an eshu-agent-kit hook"
+        reason = _state.read_text(err_path).strip()[:3500] or "blocked by an eshu-agent-kit hook"
         if kind == "skill-nudge":
             reason += "\n" + _nudge_guide_for(reason)
         return {"decision": "deny", "reason": reason}
+
     if kind in ("owner-order-mint", "on-compact") and rc == 0:
-        text = read(out_path).strip()
-        try:
-            v = json.loads(text) if text else {}
-            ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or ""
-            if isinstance(ctx, str) and ctx:
-                if kind == "on-compact":
-                    ctx += " (agy: load skills via read_file on their SKILL.md; agy has no Skill tool.)"
-                return {"injectSteps": [{"systemMessage": {"systemMessage": ctx}}]}
-        except ValueError:
-            pass
+        ctx = _extract_additional_context(out_path)
+        if ctx:
+            if kind == "on-compact" and "read_file" not in ctx:
+                ctx += " (agy: load skills via read_file on their SKILL.md; agy has no Skill tool.)"
+            return {"injectSteps": [{"systemMessage": {"systemMessage": ctx}}]}
         return {}
-    if kind == "pr-watch-nudge" and rc == 0:
-        text = read(out_path).strip()
-        try:
-            v = json.loads(text) if text else {}
-            ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or ""
-            if isinstance(ctx, str) and ctx:
-                return {"additionalContext": ctx}
-        except ValueError:
-            pass
+
+    if kind == "session-start":
+        cwd = in_d.get("cwd") or ""
+        goal_file = os.path.join(sdir, "active-goal")
+        args = ["build-anchor", sdir, cwd, "agy", "--reason", "start"]
+        if os.path.isfile(goal_file):
+            args += ["--goal-file", goal_file]
+        ctx = _state.run_session_state(core_lib, args).strip()
+        if ctx:
+            return {"injectSteps": [{"systemMessage": {"systemMessage": ctx}}]}
         return {}
+
+    if kind == "goal-refresh" and rc == 0:
+        parts = []
+        if in_d.get("_agy_new_turn"):
+            ctx = _extract_additional_context(out_path).strip()
+            if ctx:
+                parts.append(ctx)
+        # Always drain any queued PostToolUse notices (e.g. pr-watch-nudge, issue-capture)
+        # immediately before the next model call, since agy PostToolUse has no additionalContext.
+        drained = _state.run_session_state(core_lib, ["outbox-drain", sdir]).strip()
+        if drained:
+            parts.append(drained)
+        # Debounced multi-day / high-step drift Compass Pulse.
+        cwd = in_d.get("cwd") or ""
+        drift_args = ["check-drift", sdir, cwd, "agy"]
+        if isinstance(in_d.get("_agy_init_steps"), int):
+            drift_args += ["--step", str(in_d["_agy_init_steps"])]
+        goal_file = os.path.join(sdir, "active-goal")
+        if os.path.isfile(goal_file):
+            drift_args += ["--goal-file", goal_file]
+        drift = _state.run_session_state(core_lib, drift_args).strip()
+        if drift:
+            parts.append(drift)
+        if parts:
+            return {"injectSteps": [{"systemMessage": {"systemMessage": "\n\n".join(parts)}}]}
+        return {}
+
+    if kind in ("pr-watch-nudge", "issue-capture") and rc == 0:
+        # agy PostToolUse strictly accepts only {} or {"overwriteResult": ...}.
+        # Queue any guidance into the session outbox so PreInvocation injects it cleanly.
+        ctx = _extract_additional_context(out_path).strip()
+        if ctx and core_lib:
+            _state.run_session_state(core_lib, ["outbox-push", sdir, kind, ctx])
+        return {}
+
     if kind == "goal-continue" and rc == 0:
-        text = read(out_path).strip()
+        text = _state.read_text(out_path).strip()
         for cand in (text, text.splitlines()[-1] if text else ""):
             try:
                 v = json.loads(cand)
             except ValueError:
                 continue
             if isinstance(v, dict) and v.get("decision") == "block" and isinstance(v.get("reason"), str):
-                _mark_continuation(True)
+                _state.mark_continuation(sdir, True)
                 return {"decision": "continue", "reason": v["reason"]}
             break
-        _mark_continuation(False)
+        _state.mark_continuation(sdir, False)
     return {}
 
 

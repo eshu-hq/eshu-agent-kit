@@ -14,12 +14,38 @@
 # Captured at source time: the helpers below call each other, which would
 # shift the stack this resolution depends on.
 _kit_muse_src="${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}"
+KIT_MUSE_SCRIPT_DIR="$(cd "$(dirname "${_kit_muse_src}")" 2>/dev/null && pwd)"
 KIT_MUSE_TREE_ROOT="$(cd "$(dirname "${_kit_muse_src}")/../.." 2>/dev/null && pwd)"
 unset _kit_muse_src
+export KIT_HARNESS=muse
 
 muse_repo_root() {
 	[ -n "${KIT_MUSE_TREE_ROOT:-}" ] || return 1
 	printf '%s\n' "${KIT_MUSE_TREE_ROOT}"
+}
+
+# muse_core_hook <basename> -- resolves the shared core hook script without
+# assuming a `.claude/` directory exists inside Muse's global tree.
+muse_core_hook() {
+	local cand
+	for cand in "${KIT_MUSE_TREE_ROOT}/core/$1" "${KIT_MUSE_TREE_ROOT}/.claude/hooks/$1" "${KIT_MUSE_SCRIPT_DIR}/../$1"; do
+		[ -x "${cand}" ] && [ -f "${cand}" ] && {
+			printf '%s\n' "${cand}"
+			return 0
+		}
+	done
+	return 1
+}
+
+muse_core_lib_dir() {
+	local cand
+	for cand in "${KIT_MUSE_TREE_ROOT}/core/lib" "${KIT_MUSE_TREE_ROOT}/.claude/hooks/lib" "${KIT_MUSE_SCRIPT_DIR}/../lib"; do
+		[ -d "${cand}" ] && {
+			printf '%s\n' "${cand}"
+			return 0
+		}
+	done
+	return 1
 }
 
 # _kit_muse_git_root <cwd> -- nearest ancestor holding .git, stopping at

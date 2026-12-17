@@ -37,12 +37,15 @@ cases=0
 fresh() {
 	cases=$((cases + 1))
 	B="${work}/c${cases}"
-	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" TMPDIR="${B}/tmp"
+	export HOME="${B}/home" XDG_DATA_HOME="${B}/xdg" XDG_CONFIG_HOME="${B}/cfg" XDG_STATE_HOME="${B}/home/.local/state" TMPDIR="${B}/tmp"
 	R="${B}/repo"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}" "${R}"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}" "${R}"
 	git -C "${R}" init -q
 	printf 'v0.0.0-test\n' >"${R}/.agent-kit-version"
 	LOG="${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl"
+	SDIR="${HOME}/.local/state/agy/agent-kit/${sid}"
+	MDIR="${SDIR}/skills"
+	mkdir -p "${MDIR}"
 	rm -f /tmp/claude-skill-loaded-agyc0001-000-*
 }
 
@@ -97,7 +100,7 @@ read_pl="$(printf '{"conversationId":"%s","cwd":"%s","hookEventName":"PostToolUs
 t3_dir="${B}/t3-gemini"
 mkdir -p "${t3_dir}/config"
 run_with_gemini_dir "${t3_dir}" skill-loaded "${read_pl}"
-check "custom --gemini-dir missing hooks.json: repo copy fires (no blackout)" test "${rc}" -eq 0 -a "$(events)" = 1 -a -f "/tmp/claude-skill-loaded-${sid12}-publish"
+check "custom --gemini-dir missing hooks.json: repo copy fires (no blackout)" test "${rc}" -eq 0 -a "$(events)" = 1 -a -f "${MDIR}/publish"
 
 # 1b. Custom --gemini-dir with config/hooks.json symlinked to an untrusted file: repo copy MUST still fire.
 evil="${B}/evil-hooks.json"
@@ -157,10 +160,10 @@ cp_pl() {
 }
 
 # 2a. Missing transcriptPath file -> neutral, markers untouched.
-touch "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
+touch "${MDIR}/golang-engineering"
 run_on_compact "${R}" "$(cp_pl 0)"
 check "missing transcript file is neutral" test "${rc}" -eq 0 -a -z "${out}"
-check "missing transcript leaves loaded skill marker intact" test -f "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
+check "missing transcript leaves loaded skill marker intact" test -f "${MDIR}/golang-engineering"
 
 # 2b. Transcript with normal steps and a GENERIC step mentioning CHECKPOINT in text -> neutral.
 cat >"${tr_file}" <<'JSONL'
@@ -169,7 +172,7 @@ cat >"${tr_file}" <<'JSONL'
 JSONL
 run_on_compact "${R}" "$(cp_pl 0)"
 check "transcript without type=CHECKPOINT is neutral" test "${rc}" -eq 0 -a -z "${out}"
-check "non-CHECKPOINT mention does not clear skill marker" test -f "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
+check "non-CHECKPOINT mention does not clear skill marker" test -f "${MDIR}/golang-engineering"
 
 # 2c. First real CHECKPOINT arrives -> clears stale markers and injects systemMessage.
 printf '{"step_index":2,"type":"CHECKPOINT","content":"summary 1"}\n' >>"${tr_file}"
@@ -180,13 +183,13 @@ d = json.loads(sys.stdin.read())
 msg = d["injectSteps"][0]["systemMessage"]["systemMessage"]
 assert "CONTEXT WAS COMPACTED" in msg and "read_file" in msg, msg
 ' <<<"${out}"
-check "first CHECKPOINT clears stale /tmp/claude-skill-loaded marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
+check "first CHECKPOINT clears stale harness skill marker" test ! -e "${MDIR}/golang-engineering"
 
 # 2d. Subsequent PreInvocation at same CHECKPOINT count -> neutral (deduped).
-touch "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
+touch "${MDIR}/postgres-rigor"
 run_on_compact "${R}" "$(cp_pl 2)"
 check "repeated PreInvocation at same checkpoint count is neutral" test "${rc}" -eq 0 -a -z "${out}"
-check "repeated PreInvocation keeps newly reloaded skill marker" test -f "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
+check "repeated PreInvocation keeps newly reloaded skill marker" test -f "${MDIR}/postgres-rigor"
 
 # 2e. Second CHECKPOINT arrives -> fires again and clears newly loaded marker.
 printf '{"step_index":9,"type":"CHECKPOINT","content":"summary 2"}\n' >>"${tr_file}"
@@ -196,10 +199,10 @@ import json, sys
 d = json.loads(sys.stdin.read())
 assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
 ' <<<"${out}"
-check "second CHECKPOINT clears newly loaded skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-postgres-rigor"
+check "second CHECKPOINT clears newly loaded skill marker" test ! -e "${MDIR}/postgres-rigor"
 
 # 2f. Transcript rotation (new file/inode with count=1 after prev=2) -> fires as new epoch.
-touch "/tmp/claude-skill-loaded-${sid12}-rotated"
+touch "${MDIR}/rotated"
 rm -f "${tr_file}"
 printf '{"step_index":0,"type":"CHECKPOINT","content":"rotated epoch"}\n' >"${tr_file}"
 run_on_compact "${R}" "$(cp_pl 0)"
@@ -208,12 +211,12 @@ import json, sys
 d = json.loads(sys.stdin.read())
 assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
 ' <<<"${out}"
-check "rotated transcript clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-rotated"
+check "rotated transcript clears stale skill marker" test ! -e "${MDIR}/rotated"
 
 # 2g. In-place transcript truncation (same inode, smaller size, count=1 after prev=2) -> fires.
 printf '{"step_index":1,"type":"CHECKPOINT","content":"second checkpoint with extra padding payload"}\n' >>"${tr_file}"
 run_on_compact "${R}" "$(cp_pl 0)"
-touch "/tmp/claude-skill-loaded-${sid12}-truncated"
+touch "${MDIR}/truncated"
 printf '{"step_index":0,"type":"CHECKPOINT","content":"short"}\n' >"${tr_file}"
 run_on_compact "${R}" "$(cp_pl 0)"
 check "truncated transcript (smaller size, count=1 < prev=2) injects compaction reminder" python3 -c '
@@ -221,28 +224,28 @@ import json, sys
 d = json.loads(sys.stdin.read())
 assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
 ' <<<"${out}"
-check "truncated transcript clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-truncated"
+check "truncated transcript clears stale skill marker" test ! -e "${MDIR}/truncated"
 
 # 2h. Unwritable state path (state_path is a directory): fires rather than suppressing compaction.
-rm -f "${TMPDIR}/agy-compact-state-${sid}"
-mkdir -p "${TMPDIR}/agy-compact-state-${sid}"
-touch "/tmp/claude-skill-loaded-${sid12}-ro"
+rm -f "${SDIR}/agy-compact-state.json"
+mkdir -p "${SDIR}/agy-compact-state.json"
+touch "${MDIR}/ro"
 run_on_compact "${R}" "$(cp_pl 0)"
-rmdir "${TMPDIR}/agy-compact-state-${sid}"
+rmdir "${SDIR}/agy-compact-state.json"
 check "unwritable state path still fires compaction reminder instead of suppressing" python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read())
 assert "CONTEXT WAS COMPACTED" in d["injectSteps"][0]["systemMessage"]["systemMessage"]
 ' <<<"${out}"
-check "unwritable state path still clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-ro"
+check "unwritable state path still clears stale skill marker" test ! -e "${MDIR}/ro"
 
 # 2i. Non-kit repo (no .agent-kit-version): still clears stale markers, emits neutral empty output.
 rm -f "${R}/.agent-kit-version"
-touch "/tmp/claude-skill-loaded-${sid12}-architect"
+touch "${MDIR}/architect"
 printf '{"step_index":15,"type":"CHECKPOINT","content":"summary 3"}\n' >>"${tr_file}"
 run_on_compact "${R}" "$(cp_pl 0)"
 check "non-kit checkout emits neutral output on CHECKPOINT" test "${rc}" -eq 0 -a -z "${out}"
-check "non-kit checkout still clears stale skill marker" test ! -e "/tmp/claude-skill-loaded-${sid12}-architect"
+check "non-kit checkout still clears stale skill marker" test ! -e "${MDIR}/architect"
 
 printf '\n%s passed, %s failed\n' "${passed}" "${failed}"
 [ "${failed}" -eq 0 ]

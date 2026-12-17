@@ -347,12 +347,15 @@ Project hooks run only for trusted workspaces (unverified for this install).
 
 | agy event | Matcher | Kit hook it runs |
 | --- | --- | --- |
-| `PostToolUse` | `read_file\|view_file` | `skill-loaded.sh`, only for `.../skills/<id>/SKILL.md` |
+| `SessionStart` | none | `session-start.sh` (bootstrap anchor when active goal or `DERIVED:` constraints exist) |
+| `PostToolUse` | `read_file\|view_file` | `skill-loaded.sh`, only for `.../skills/<id>/SKILL.md` (writes inside `artifactDirectoryPath/scratch/agent-kit/`) |
+| `PostToolUse` | `edit_file\|write_file` | `eshu-doc-staleness.sh` |
+| `PostToolUse` | `run_command` | `pr-watch-nudge.sh`, `issue-capture.sh` (returns empty neutral; queues guidance into outbox for `PreInvocation`) |
 | `PreToolUse` | `edit_file\|write_file` | `skill-nudge.sh`, `worktree-edit-guard.sh` |
-| `PreToolUse` | `run_command` | `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh`, `command-deny.sh`, `proof-gate.sh` |
+| `PreToolUse` | `run_command` | `skill-nudge.sh` (Bash writes + Wave 3 command-intent gating), `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh`, `command-deny.sh`, `proof-gate.sh` |
 | `PreToolUse` | `schedule\|invoke_subagent` | `scheduled-prompt-guard.sh` |
-| `PreInvocation` | none | `owner-order-mint.sh` (deduped per turn and across `Stop` continuations), `on-compact.sh` (watches `transcriptPath` for new `CHECKPOINT` entries, clears stale skill markers, and injects the compaction reminder) |
-| `Stop` | none | `goal-continue.sh` |
+| `PreInvocation` | none | `owner-order-mint.sh`, `on-compact.sh` (watches `CHECKPOINT`, clears markers, injects Re-Anchor Card), `goal-refresh.sh` (restates goal once per prompt, drains outbox, emits debounced drift Compass Pulse) |
+| `Stop` | none | `goal-continue.sh` (counts `PLANNER_RESPONSE` `tool_calls` as progress) |
 
 **Adapter contract.** agy speaks camelCase JSON on stdin and reads one JSON
 object on stdout; the kit siblings block with exit 2 and stderr, which agy
@@ -369,15 +372,7 @@ agy defines it as an automatic approval that would skip the user's permission
 prompts. Garbage input, a missing sibling or a missing `python3` print nothing.
 Tool hooks time out at 10 seconds, Stop at 30.
 
-- **Stop guards.** The hook acts only when `terminationReason` is
-  `NO_TOOL_CALL` and `continuationActive` is present (agy 1.5.6 and later);
-  without it there is no loop protection, so it prints nothing. agy has no turn
-  id, so the adapter mints one per turn (new when `continuationActive` is
-  false, reused while true) in `$TMPDIR/agy-turn-<conversation>`.
-  *Known limit:* the no-progress scan (`goal-progress.sh`) does not
-  recognize agy transcript records, so every agy stop counts as no-progress
-  and a goal is released after the 3-stop budget per user message even if
-  the agent kept working.
+- **Stop guards & harness boundaries.** Acts on `NO_TOOL_CALL` with `continuationActive` (agy 1.5.6+). All per-session state (`active-goal`, skill markers, `session-state.json`, turn id, outbox) lives inside `<artifactDirectoryPath>/scratch/agent-kit/` (fallback `${XDG_STATE_HOME:-~/.local/state}/agy/agent-kit/<cid>`), never `.claude/` or `/tmp/claude-*`. `goal-progress.sh` counts `PLANNER_RESPONSE` `tool_calls` as real progress.
 - **Telemetry.** Events go through the same `si_event` log with harness
   `agy`; the skill-loaded marker convention is shared. Hook skill loads count
   reads only, while the transcript extractor also counts edits and writes of

@@ -44,8 +44,8 @@ cases=0
 fresh() { # new hermetic env + clean markers
 	cases=$((cases + 1))
 	local b="${work}/c${cases}"
-	export HOME="${b}/home" XDG_DATA_HOME="${b}/xdg" XDG_CONFIG_HOME="${b}/cfg" TMPDIR="${b}/tmp"
-	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${TMPDIR}"
+	export HOME="${b}/home" XDG_DATA_HOME="${b}/xdg" XDG_CONFIG_HOME="${b}/cfg" XDG_STATE_HOME="${b}/home/.local/state" TMPDIR="${b}/tmp"
+	mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}" "${TMPDIR}"
 	LOG="${XDG_DATA_HOME}/eshu-agent-kit/skills-usage.jsonl"
 	rm -f /tmp/claude-skill-loaded-agyt0001-000-*
 }
@@ -118,7 +118,7 @@ fresh
 run skill-loaded "$(pl agy-posttool-read.json)"
 check "skill read is empty (never allow)" is_neutral
 check "skill read logs one agy skill-load event" test "$(ev_count skill-load golang-engineering)" = 1
-check "skill read writes the shared marker" test -f "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
+check "skill read writes the agy harness marker (not /tmp/claude-*)" test -f "${HOME}/.local/state/agy/agent-kit/${sid}/skills/golang-engineering" -a ! -e "/tmp/claude-skill-loaded-${sid12}-golang-engineering"
 check "skill-load event session is the conversation id prefix" rg -q "\"session\": \"${sid12}\"" "${LOG}"
 
 # 1b. view_file / AbsolutePath, and a JSON-quoted path (agy transcripts quote some args).
@@ -210,7 +210,7 @@ check "no goal releases with empty output" is_neutral
 # 5b. Turn id: minted when continuationActive is false, reused while true.
 printf 'SESSION: %s\nFinish the migration.\n' "${sid}" >"${goalf}"
 fresh
-nfiles() { find "${TMPDIR}" -maxdepth 1 -name 'claude-goal-nudge-*' | wc -l | tr -d ' '; }
+nfiles() { find "${HOME}/.local/state/agy/agent-kit/${sid}" -maxdepth 1 -name 'goal-nudge-*' 2>/dev/null | wc -l | tr -d ' '; }
 run goal-continue "$(pl agy-stop.json)"
 a="$(nfiles)"
 run goal-continue "$(pl agy-stop.json 'd["continuationActive"] = True')"
@@ -369,10 +369,10 @@ peer_case "hooks.json is a symlink" fire 'mv "${G}" "${G}.real" && ln -s "${G}.r
 peer_case "global wrapper missing" fire 'rm -f "${tree}/.agy/hooks/skill-loaded.sh"'
 peer_case "global wrapper not executable" fire 'detach "${tree}/.agy/hooks/skill-loaded.sh" && chmod -x "${tree}/.agy/hooks/skill-loaded.sh"'
 peer_case "global wrapper is a dangling symlink" fire 'ln -sf /nonexistent/x.sh "${tree}/.agy/hooks/skill-loaded.sh"'
-peer_case "global sibling missing" fire 'rm -f "${tree}/.claude/hooks/skill-loaded.sh"'
+peer_case "global sibling missing" fire 'rm -f "${tree}/core/skill-loaded.sh"'
 peer_case "global lib file missing" fire 'rm -f "${tree}/.agy/hooks/lib/agy-root.sh"'
 peer_case "global translate helper missing" fire 'rm -f "${tree}/.agy/hooks/lib/agy-translate.py"'
-peer_case "global .claude/hooks/lib file missing (partial upgrade)" fire 'rm -f "${tree}/.claude/hooks/lib/command-deny-guards.awk"'
+peer_case "global core/lib file missing (partial upgrade)" fire 'rm -f "${tree}/core/lib/command-deny-guards.awk"'
 # A relative HOME that would resolve to a genuine install from the hook's cwd must still fire.
 fresh
 mkdir -p "${repo}/.agents/rh"

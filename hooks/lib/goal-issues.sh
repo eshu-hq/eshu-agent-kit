@@ -101,10 +101,18 @@ gi_retired_header_session() { # file
 	done <"$1"
 }
 
+# shellcheck source=hooks/lib/harness-paths.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/harness-paths.sh" 2>/dev/null || true
+
 # The goal-file candidates, in the order both hooks look: an explicit override,
-# this session's own file, the worktree's shared file, the per-user file. The
-# worktree pair is skipped when there is no cwd, as the refresher does.
+# this session's own file (harness state dir for non-Claude, .claude for Claude),
+# the worktree's shared file, the per-user file.
 gi_candidates() { # sid cwd
+	if declare -F kit_goal_candidates >/dev/null 2>&1; then
+		kit_goal_candidates "$1" "${2:-}"
+		return 0
+	fi
 	local sid_safe
 	sid_safe="$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-')"
 	[ -z "${CLAUDE_GOAL_FILE:-}" ] || printf '%s\n' "${CLAUDE_GOAL_FILE}"
@@ -120,11 +128,13 @@ gi_candidates() { # sid cwd
 # header naming another session means "no goal for me", NOT "try the next file"
 # -- the Stop hook allows the stop there rather than falling through.
 gi_resolve_goal_file() { # sid cwd
-	local cand hdr
+	local cand hdr cands
+	cands="$(gi_candidates "$1" "$2")"
 	while IFS= read -r cand; do
 		[ -f "${cand}" ] || continue
 		if goal_file_retired "${cand}"; then
 			[ "${cand}" = "${CLAUDE_GOAL_FILE:-}" ] && return 1
+			[ "${cand}" = "${KIT_GOAL_FILE:-}" ] && return 1
 			continue
 		fi
 		hdr="$(gi_header_session "${cand}")"
@@ -133,40 +143,35 @@ gi_resolve_goal_file() { # sid cwd
 		fi
 		printf '%s' "${cand}"
 		return 0
-	done < <(gi_candidates "$1" "$2")
+	done <<<"${cands}"
 	return 1
 }
 
 # The RETIRED goal file this session owns, for the Stop hook's DONE check.
-# `/goal done` retires the per-session file, and the lookup passes over a
-# retired file, so the hook arrives here with "no goal" and must find it again.
-#
-# An UNHEADED retired file counts too, at the per-session and shared worktree
-# paths. The agent writes its goal file, so exempting an unheaded DONE would be an
-# escape: rewrite the file without the SESSION header, put DONE first, and the
-# gate never runs while capture keeps filling the sidecar. A DONE headed for
-# ANOTHER session is skipped; it is that session's. The per-user
-# `~/.claude/active-goal` is NOT matched when unheaded: a stale one would refuse
-# the stops of every goal-less session on the machine. The owner's exit is the
-# sidecar (mark a record closed or deferred) or CLAUDE_GOAL_OFF on Claude.
 gi_retired_goal_file() { # sid cwd
-	local cand hdr own_path shared_path sid_safe
+	local cand hdr own_path legacy_own shared_claude shared_agents shared_harness sid_safe harness cands
 	sid_safe="$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-')"
-	own_path="${2:-}/.claude/active-goal.${sid_safe}"
-	shared_path="${2:-}/.claude/active-goal"
+	harness="$(kit_harness 2>/dev/null || echo claude)"
+	own_path="$(kit_goal_write_path "${2:-}" "$1" 2>/dev/null || printf '%s/.claude/active-goal.%s' "${2:-}" "${sid_safe}")"
+	legacy_own="${2:-}/.claude/active-goal.${sid_safe}"
+	shared_claude="${2:-}/.claude/active-goal"
+	shared_agents="${2:-}/.agents/active-goal"
+	shared_harness="${2:-}/.${harness}/active-goal"
+	cands="$(gi_candidates "$1" "$2")"
 	while IFS= read -r cand; do
 		[ -f "${cand}" ] || continue
 		goal_file_retired "${cand}" || continue
 		hdr="$(gi_retired_header_session "${cand}")"
-		if [ "${cand}" = "${CLAUDE_GOAL_FILE:-}" ] || [ "${cand}" = "${own_path}" ] || [ "${hdr}" = "$1" ]; then
+		if [ "${cand}" = "${CLAUDE_GOAL_FILE:-}" ] || [ "${cand}" = "${KIT_GOAL_FILE:-}" ] ||
+			[ "${cand}" = "${own_path}" ] || [ "${cand}" = "${legacy_own}" ] || [ "${hdr}" = "$1" ]; then
 			printf '%s' "${cand}"
 			return 0
 		fi
-		if [ "${cand}" = "${shared_path}" ] && [ -z "${hdr}" ]; then
+		if { [ "${cand}" = "${shared_claude}" ] || [ "${cand}" = "${shared_agents}" ] || [ "${cand}" = "${shared_harness}" ]; } && [ -z "${hdr}" ]; then
 			printf '%s' "${cand}"
 			return 0
 		fi
-	done < <(gi_candidates "$1" "$2")
+	done <<<"${cands}"
 	return 1
 }
 

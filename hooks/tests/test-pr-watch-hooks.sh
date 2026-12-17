@@ -13,8 +13,11 @@ trap 'rm -rf "${work}"' EXIT
 
 export HOME="${work}/home"
 export XDG_DATA_HOME="${work}/xdg"
+export XDG_STATE_HOME="${work}/xdg-state"
+export XDG_CONFIG_HOME="${work}/xdg-cfg"
+export CODEX_HOME="${work}/codex"
 export TMPDIR="${work}/tmp"
-mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${TMPDIR}"
+mkdir -p "${HOME}" "${XDG_DATA_HOME}" "${XDG_STATE_HOME}" "${XDG_CONFIG_HOME}" "${CODEX_HOME}" "${TMPDIR}"
 unset KIT_PR_WATCH_OFF CLAUDE_HOOK_ALLOW ESHU_SKILLS_TELEMETRY_OFF KIT_GLOBAL_HOOK KIT_HARNESS
 
 passed=0
@@ -122,14 +125,17 @@ else
 	no "Claude PostToolUse on gh pr create emits watch-pr.sh guidance"
 fi
 
-# 4. Antigravity (agy) PostToolUse adapter translates camelCase run_command and emits additionalContext.
+# 4. Antigravity (agy) PostToolUse returns neutral empty output (strict protojson)
+# and queues watcher guidance into the session outbox, which PreInvocation delivers via injectSteps.
 asid="agyprw000001-full"
 a_create='{"conversationId":"'"${asid}"'","cwd":"'"${repo}"'","toolCall":{"name":"run_command","args":{"CommandLine":"gh pr create --fill"}},"toolResult":"https://github.com/acme/app/pull/88\n"}'
 a_out="$(cd "${repo}/.agents" && printf '%s' "${a_create}" | bash "${repo}/.agy/hooks/pr-watch-nudge.sh" 2>/dev/null)"
-if grep -q 'additionalContext' <<<"${a_out}" && grep -q -- '--exit-on-event 88' <<<"${a_out}"; then
-	ok "agy PostToolUse translates run_command gh pr create to additionalContext"
+a_pre='{"conversationId":"'"${asid}"'","cwd":"'"${repo}"'","hookEventName":"PreInvocation","invocationNum":1,"initialNumSteps":3,"lastUserInput":"ship"}'
+a_inj="$(cd "${repo}/.agents" && printf '%s' "${a_pre}" | bash "${repo}/.agy/hooks/goal-refresh.sh" 2>/dev/null)"
+if [ -z "${a_out}" ] && grep -q 'injectSteps' <<<"${a_inj}" && grep -q -- '--exit-on-event 88' <<<"${a_inj}"; then
+	ok "agy PostToolUse queues pr-watch-nudge into outbox and PreInvocation delivers injectSteps"
 else
-	no "agy PostToolUse translates run_command gh pr create to additionalContext"
+	no "agy PostToolUse queues pr-watch-nudge into outbox and PreInvocation delivers injectSteps"
 fi
 
 # 5. Codex adapter emits --exit-on-event guidance with KIT_HARNESS=codex.

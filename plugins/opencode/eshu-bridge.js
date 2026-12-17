@@ -203,7 +203,7 @@ async function handleCompaction(deps, input) {
     const envelope = buildPromptEnvelope({ sessionID: input.sessionID, text: "", cwd });
     const context = extractContext(await runSibling(resolveKitDir(), "on-compact.sh", envelope));
     if (context === null) return "silent";
-    if (input.system.some((b) => b && typeof b.text === "string" && b.text === context)) return "silent";
+    if (input.system.some((b) => b && typeof b.text === "string" && (b.text === context || b.text.includes("CONTEXT WAS COMPACTED")))) return "silent";
     input.system.push({ type: "text", text: context });
     return "appended";
   } catch {

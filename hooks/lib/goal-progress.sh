@@ -76,6 +76,14 @@ try:
                 inner = payload.get("record") if isinstance(payload, dict) else None
                 if isinstance(inner, dict) and inner.get("kind") == "terminal":
                     return 1
+        if record.get("type") == "PLANNER_RESPONSE":
+            # Antigravity (agy) transcript: each PLANNER_RESPONSE carries tool_calls.
+            tcalls = record.get("tool_calls")
+            if isinstance(tcalls, list):
+                return sum(
+                    isinstance(tc, dict) and bool(tc.get("name"))
+                    for tc in tcalls
+                )
         return 0
 
     count = 0
