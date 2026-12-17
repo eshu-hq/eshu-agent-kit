@@ -361,15 +361,27 @@ def extract_removed_ctes_for_file(diff_text):
     return removed_names
 
 
-def removed_cte_ref_re(ident):
-    """Match compound snake_case CTE names by word boundary; require explicit
-    `<ident> AS [NOT MATERIALIZED] (` syntax for single-word CTE names so
-    short/generic tokens like `hb` or `leased` do not match Go variables,
-    comments, or SQL string literals across unrelated *_test.go files.
+def matches_removed_cte_ref(ident, content):
+    """Return True when an untouched *_test.go line references removed CTE ident.
+
+    Compound snake_case CTE names (`"_" in ident`) match by word boundary.
+    Single-word CTE names (like `hb` or `leased`) skip comment-only lines and
+    match explicit CTE definitions (`<ident> AS (`), SQL relation clauses
+    (`FROM|JOIN|UPDATE|INTO|TABLE <ident>` or `SELECT ... FROM <ident>`), or
+    `Contains(..., "<ident>")` assertions so Go variables, comments, and SQL
+    state string literals (`'leased'`) do not false-positive.
     """
+    esc = re.escape(ident)
     if "_" in ident:
-        return re.compile(rf"\b{re.escape(ident)}\b")
-    return re.compile(rf"(?i)\b{re.escape(ident)}\s+AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(")
+        return bool(re.search(rf"\b{esc}\b", content))
+    if content.lstrip().startswith(("//", "/*", "*")):
+        return False
+    return bool(
+        re.search(rf"(?i)\b{esc}\s+AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(", content)
+        or re.search(rf'\b(?:FROM|JOIN|UPDATE|INTO|TABLE)\s+"?{esc}\b', content)
+        or re.search(rf'(?i)\bselect\b[^\n]*\bfrom\s+"?{esc}\b', content)
+        or re.search(rf'\bContains\([^,\n]*,\s*[`"]\s*{esc}\s*[`"]\s*\)', content)
+    )
 
 
 def check_removed_sql_refs(repo_dir, base_ref):
@@ -424,7 +436,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
         path, lineno, content = parts
         if path in changed_files:
             continue
-        matched = [ident for ident in sorted(removed_ctes) if removed_cte_ref_re(ident).search(content)]
+        matched = [ident for ident in sorted(removed_ctes) if matches_removed_cte_ref(ident, content)]
         if not matched:
             continue
         for ident in matched:

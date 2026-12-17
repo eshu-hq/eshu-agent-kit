@@ -483,12 +483,13 @@ printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
 printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
 git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire hb and leased CTEs"
 expect_allow "git push GREEN: single-word removed CTEs do not match Go vars/comments/literals" "${R_SCTE}" "git push"
-git -C "${R_SCTE}" checkout -q main
-printf 'package q\nimport ("strings"; "testing")\nfunc TestShape(t *testing.T) { _ = strings.Contains(q, "leased AS (") }\n' >"${R_SCTE}/pkg/q/shape_test.go"
-git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed explicit leased AS assertion"
-git -C "${R_SCTE}" update-ref refs/remotes/origin/main HEAD
-git -C "${R_SCTE}" checkout -q -B feat/scte-as main
-printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
-printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
-git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire leased CTE without updating explicit AS test"
-expect_block "git push RED: single-word removed CTE still blocks on explicit AS clause assertion" "${R_SCTE}" "git push" "removed-sql-refs"
+for _scte_expr in '`leased AS (`' '`SELECT * FROM hb`' 'strings.Contains(q, "leased")'; do
+	git -C "${R_SCTE}" checkout -q -B feat/scte-red main
+	printf 'package q\nimport ("strings"; "testing")\nfunc TestShape(t *testing.T) { _ = %s; _ = strings.Contains }\n' "${_scte_expr}" >"${R_SCTE}/pkg/q/shape_test.go"
+	git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "seed ${_scte_expr}"
+	git -C "${R_SCTE}" update-ref refs/remotes/origin/main HEAD
+	printf 'package q\nconst q = `SELECT 1`\n' >"${R_SCTE}/pkg/q/q.go"
+	printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${R_SCTE}/pkg/q/q_test.go"
+	git -C "${R_SCTE}" add -A && git -C "${R_SCTE}" commit -q -m "retire hb/leased without updating ${_scte_expr}"
+	expect_block "git push RED: single-word removed CTE blocks on ${_scte_expr}" "${R_SCTE}" "git push" "removed-sql-refs"
+done
