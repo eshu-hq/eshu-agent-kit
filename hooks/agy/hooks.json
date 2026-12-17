@@ -87,6 +87,11 @@
         "type": "command",
         "command": "h=../.agy/hooks/owner-order-mint.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
         "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "h=../.agy/hooks/on-compact.sh; [ -x \"$h\" ] || exit 0; exec \"$h\"",
+        "timeout": 10
       }
     ],
     "PostToolUse": [

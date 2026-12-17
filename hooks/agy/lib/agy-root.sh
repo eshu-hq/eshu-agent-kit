@@ -35,13 +35,19 @@ agy_sibling() { # <sibling-basename> -> path of the shared kit hook
 # covers this wrapper, so the REPO copy (KIT_GLOBAL_HOOK unset) may stand down.
 # The global copy never stands down and never reads a path from the payload:
 # a workspace can at worst add a firing, never silence a guard. Every check
-# reads $HOME files only and ANY doubt or exception returns 1 (fire):
+# reads $HOME (or the invoking agy process's --gemini-dir) only and ANY doubt
+# or exception returns 1 (fire):
 #  - HOME is set, non-empty and absolute (no fallback: agy may have read another);
-#  - ~/.gemini/config/hooks.json is a regular, non-symlink file that parses as
-#    strictly as Go (no NaN/Infinity/out-of-range numbers/BOM) and has no two
-#    keys equal after casefold at ANY level (Go matches struct keys
-#    case-insensitively; this also covers a top-level case variant of the
-#    kit key, so do not narrow it to the kit key only);
+#  - if any invoking agy ancestor (walking to PID 1 within the same HOME)
+#    passed --gemini-dir <dir> pointing elsewhere (e.g. T3 Code's isolated
+#    userdata dir), check <dir>/config/hooks.json instead of blindly trusting
+#    ~/.gemini/config/hooks.json (a symlink there is accepted only when it
+#    resolves to the non-symlink ~/.gemini/config/hooks.json; if absent,
+#    return 1 so the repo copy fires);
+#  - the active hooks.json parses as strictly as Go (no NaN/Infinity/out-of-range
+#    numbers/BOM) and has no two keys equal after casefold at ANY level (Go
+#    matches struct keys case-insensitively; this also covers a top-level case
+#    variant of the kit key, so do not narrow it to the kit key only);
 #  - its eshu-agent-kit-global key deep-equals the WHOLE generated global key
 #    (every event, group, matcher, command, timeout, no extra member such as
 #    `enabled`), rebuilt here from the kit template; scripts/lib/install-hooks-agy.sh
@@ -51,7 +57,7 @@ agy_sibling() { # <sibling-basename> -> path of the shared kit hook
 #    kit are the design and are accepted).
 agy_global_peer() {
 	python3 -I -c '
-import copy, json, os, re, shlex, sys
+import copy, json, os, re, shlex, subprocess, sys
 name, mine = sys.argv[1:3]
 def pairs(items):
     keys = [k.casefold() for k, _ in items]
@@ -63,14 +69,100 @@ def strict(path):
         d = json.load(fh, parse_int=float, object_pairs_hook=pairs)
     json.dumps(d, allow_nan=False)
     return d
+def _proc_parent_argv(pid):
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as fh:
+            stat = fh.read()
+        end = stat.rfind(b")")
+        if end < 0:
+            return 0, []
+        fields = stat[end + 2:].split()
+        ppid = int(fields[1]) if len(fields) > 1 else 0
+        with open("/proc/%d/cmdline" % pid, "rb") as fh:
+            raw = fh.read()
+        argv = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
+        return ppid, argv
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(["ps", "-o", "ppid=,args=", "-p", str(pid)],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
+        if r.returncode != 0:
+            return 0, []
+        line = r.stdout.decode("utf-8", "replace").strip()
+        m = re.match(r"(\d+)\s+(.*)", line, re.S)
+        if not m:
+            return 0, []
+        ppid, args_s = int(m.group(1)), m.group(2)
+        try:
+            argv = shlex.split(args_s)
+        except ValueError:
+            argv = args_s.split()
+        return ppid, argv
+    except Exception:
+        return 0, []
+def _gemini_dir_from_argv(argv):
+    for i in range(1, len(argv)):
+        tok = argv[i]
+        if tok == "--gemini-dir" and i + 1 < len(argv):
+            return argv[i + 1]
+        if tok.startswith("--gemini-dir="):
+            return tok.split("=", 1)[1]
+    return ""
+def _proc_home(pid):
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as fh:
+            for item in fh.read().split(b"\x00"):
+                if item.startswith(b"HOME="):
+                    return item[5:].decode("utf-8", "replace")
+    except OSError:
+        return None
+    return None
+def _invoking_gemini_dir(cur_home):
+    pid = os.getppid()
+    seen = set()
+    for _ in range(64):
+        if pid <= 1 or pid in seen:
+            break
+        seen.add(pid)
+        ppid, argv = _proc_parent_argv(pid)
+        gdir = _gemini_dir_from_argv(argv)
+        if gdir:
+            ph = _proc_home(pid)
+            if ph is None or ph == cur_home:
+                return gdir
+        pid = ppid
+    return ""
 try:
     home = os.environ.get("HOME") or ""
     if not os.path.isabs(home):
         raise SystemExit(1)
-    path = os.path.join(home, ".gemini", "config", "hooks.json")
-    tree = os.path.join(home, ".gemini", "config", "agent-kit-hooks")
-    if os.path.islink(path) or not os.path.isfile(path):
-        raise SystemExit(1)
+    default_gemini = os.path.join(home, ".gemini")
+    default_path = os.path.join(default_gemini, "config", "hooks.json")
+    tree = os.path.join(default_gemini, "config", "agent-kit-hooks")
+    gdir = _invoking_gemini_dir(home)
+    if gdir:
+        if not os.path.isabs(gdir):
+            raise SystemExit(1)
+        if os.path.realpath(gdir) == os.path.realpath(default_gemini):
+            path = default_path
+            if os.path.islink(path) or not os.path.isfile(path):
+                raise SystemExit(1)
+        else:
+            active_path = os.path.join(gdir, "config", "hooks.json")
+            if os.path.islink(active_path):
+                if (os.path.islink(default_path) or not os.path.isfile(default_path)
+                        or os.path.realpath(active_path) != os.path.realpath(default_path)):
+                    raise SystemExit(1)
+                path = default_path
+            elif os.path.isfile(active_path):
+                path = active_path
+            else:
+                raise SystemExit(1)
+    else:
+        path = default_path
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise SystemExit(1)
     want = copy.deepcopy(strict(os.path.join(os.path.dirname(os.path.realpath(mine)), "hooks.json"))["eshu-agent-kit"])
     for groups in want.values():
         for g in groups:

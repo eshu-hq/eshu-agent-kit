@@ -106,6 +106,10 @@ CHECK_REMEDIATION = {
         "numeric before/after metrics, an explicit not_applicable reason, or an honest "
         "`<req>: not_run (<what stopped it and where it runs instead>)`."
     ),
+    "pr-performance-evidence": (
+        "Add one performance marker (`Performance Evidence:`, `Benchmark Evidence:`, or `No-Regression Evidence:`) "
+        "and one observability marker (`Observability Evidence:` or `No-Observability-Change:`) to the PR body."
+    ),
 }
 
 REQ_EVIDENCE_RES = {

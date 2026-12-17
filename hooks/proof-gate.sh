@@ -7,7 +7,8 @@
 #
 # Runs zero tests (<1s): enforces reviewd proofreq parity, live-Postgres
 # enrollment, removed SQL CTE references, untested source diffs, added Go
-# escape hatches, PR body shape (`check-shape.sh --pr`), cited commit SHAs,
+# escape hatches, PR body shape (`check-shape.sh --pr`), hot-path performance
+# and observability markers (`pr-performance-evidence`), cited commit SHAs,
 # and ## Proof rows.
 #
 # Fail-open contract: exits 0 outside Eshu-family repos, on missing python3,

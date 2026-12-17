@@ -15,7 +15,7 @@ on stdout, so each adapter translates in and out:
 kind: skill-loaded | skill-nudge | guard-live-gate | pr-watch-guard |
 pr-watch-nudge | issue-shape-guard | command-deny | proof-gate |
 worktree-edit-guard | scheduled-prompt-guard | owner-order-mint |
-goal-continue. Never
+on-compact | goal-continue. Never
 raises: failure prints nothing (in) or `{}` (out; agy_run turns that into
 empty output). "allow" is never produced
 (agy defines it as an automatic approval).
@@ -206,6 +206,73 @@ def _should_mint_prompt(cid, prompt, init_steps):
     return _atomic_write(state_path, json.dumps({"prompt_hash": h, "initial_steps": step_key}))
 
 
+def _count_checkpoints(transcript_path):
+    """Count top-level CHECKPOINT records in an agy JSONL transcript."""
+    if not transcript_path or not os.path.isfile(transcript_path):
+        return 0
+    count = 0
+    try:
+        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"CHECKPOINT"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and rec.get("type") == "CHECKPOINT":
+                    count += 1
+    except OSError:
+        return 0
+    return count
+
+
+def _should_fire_compact(cid, transcript_path):
+    """Fire once per newly observed CHECKPOINT in transcriptPath.
+
+    Tracks transcript identity (dev, ino, size) alongside checkpoint count so
+    transcript rotation, replacement, or truncation resets the epoch and never
+    drops a compaction reminder. If state cannot be persisted, fires rather
+    than suppressing so stale skill markers are always cleared.
+    """
+    count = _count_checkpoints(transcript_path)
+    if count <= 0:
+        return False
+    try:
+        st = os.stat(transcript_path)
+        dev, ino, size = st.st_dev, st.st_ino, st.st_size
+    except OSError:
+        dev, ino, size = None, None, None
+    state_path = os.path.join(
+        os.environ.get("TMPDIR") or "/tmp", "agy-compact-state-" + _safe_cid(cid)
+    )
+    prev_count, prev_dev, prev_ino, prev_size = 0, None, None, None
+    try:
+        raw = read(state_path)
+        if raw:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                if isinstance(parsed.get("checkpoints"), int):
+                    prev_count = parsed["checkpoints"]
+                prev_dev = parsed.get("dev")
+                prev_ino = parsed.get("ino")
+                prev_size = parsed.get("size")
+    except ValueError:
+        pass
+    rotated = (
+        (prev_dev is not None and dev is not None and (prev_dev != dev or prev_ino != ino))
+        or (isinstance(prev_size, int) and size is not None and size < prev_size)
+        or (count < prev_count)
+    )
+    if not rotated and count <= prev_count:
+        return False
+    _atomic_write(
+        state_path,
+        json.dumps({"checkpoints": count, "dev": dev, "ino": ino, "size": size}),
+    )
+    return True
+
+
 def turn_id(cid, active):
     """agy has no turn id: mint one per conversation turn.
 
@@ -268,6 +335,11 @@ def build_in(kind, d):
         if not _should_mint_prompt(cid, prompt, d.get("initialNumSteps")):
             return None
         base.update(hook_event_name="UserPromptSubmit", prompt=prompt)
+    elif kind == "on-compact":
+        tp = unquote(d.get("transcriptPath"))
+        if not tp or not _should_fire_compact(cid, tp):
+            return None
+        base.update(hook_event_name="SessionStart", source="compact")
     elif kind == "pr-watch-nudge":
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd or d.get("error"):
@@ -329,12 +401,14 @@ def build_out(kind, rc, out_path, err_path):
         if kind == "skill-nudge":
             reason += "\n" + _nudge_guide_for(reason)
         return {"decision": "deny", "reason": reason}
-    if kind == "owner-order-mint" and rc == 0:
+    if kind in ("owner-order-mint", "on-compact") and rc == 0:
         text = read(out_path).strip()
         try:
             v = json.loads(text) if text else {}
             ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or ""
             if isinstance(ctx, str) and ctx:
+                if kind == "on-compact":
+                    ctx += " (agy: load skills via read_file on their SKILL.md; agy has no Skill tool.)"
                 return {"injectSteps": [{"systemMessage": {"systemMessage": ctx}}]}
         except ValueError:
             pass

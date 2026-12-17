@@ -174,6 +174,7 @@ if command -v pre-commit >/dev/null 2>&1; then
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_dsn_guard.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_equiv.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_parity.py" \
+		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_perf_evidence.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_rules.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/proof_gate_trust.py" \
 		"${KIT}/skills/eshu/executor-preflight/scripts/preflight_reviewd_parity.py" \

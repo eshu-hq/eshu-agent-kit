@@ -27,6 +27,7 @@ if SCRIPT_DIR not in sys.path:
 
 import preflight_reviewd_parity as parity  # noqa: E402
 import proof_gate_parity as gate_parity  # noqa: E402
+import proof_gate_perf_evidence as perf_evidence  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
 PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
@@ -128,7 +129,7 @@ def _load_pg_live_env_regex(repo_dir):
     return re.compile(rf'\bos\.(?:Getenv|LookupEnv)\(\s*["`](?:{alts})["`]\s*\)')
 
 
-def check_live_enrollment(repo_dir, am_files):
+def check_live_enrollment(repo_dir, am_files, merge_base=""):
     inv_dir_abs = os.path.join(repo_dir, parity.INVENTORY_DIR)
     wf_abs = os.path.join(repo_dir, parity.PR_WORKFLOW_SPEC)
     if not (os.path.isdir(inv_dir_abs) and os.path.isfile(wf_abs)):
@@ -176,9 +177,10 @@ def check_live_enrollment(repo_dir, am_files):
 
     enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, _read_head_file)
     violations.extend(canonical_violations)
+    grandfathered = gate_parity.grandfathered_live_tests(repo_dir, merge_base, gated_files, pg_live_gate_re, run_git, parity)
 
     for rel, content in gated_files.items():
-        if rel not in enrolled_canonical:
+        if rel not in enrolled_canonical and rel not in grandfathered:
             if rel not in enrolled_all:
                 violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
                 bad_files.add(rel)
@@ -206,7 +208,8 @@ def check_live_enrollment(repo_dir, am_files):
                 "docs/public/reference/local-testing.md",
             ],
         }
-    return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled"}
+    gf_note = f" ({len(grandfathered)} grandfathered at merge_base)" if grandfathered else ""
+    return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled{gf_note}"}
 
 
 def split_diff_by_file(diff_text):
@@ -436,7 +439,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
             if dres.returncode == 0:
                 file_diffs = split_diff_by_file(dres.stdout)
         checks = [
-            check_live_enrollment(repo_dir, am_files),
+            check_live_enrollment(repo_dir, am_files, merge_base=merge_base),
             check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
             rules.check_untested_source(
                 am_files, mode, proof_text,
@@ -448,6 +451,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
     if mode == "pr" and body_file and os.path.isfile(body_file):
         checks.append(check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text))
         checks.append(rules.check_proof_rows(req_ids, req_triggers, proof_text))
+        checks.append(perf_evidence.check_pr_performance_evidence(repo_dir, merge_base, changed_files, body_file, body_text, run_git))
 
     gate_parity.apply_skip_waivers(checks)
 

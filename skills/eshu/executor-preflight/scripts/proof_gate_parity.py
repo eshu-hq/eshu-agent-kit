@@ -59,6 +59,7 @@ KNOWN_SKIP_CHECKS = frozenset({
     "cited-shas",
     "proof-rows",
     "pr-shape",
+    "pr-performance-evidence",
 })
 NON_WAIVABLE_CHECKS = frozenset({"repo-prepush-proof-gate"})
 REPO_GATE_TIMEOUT_SECS = 15
@@ -158,10 +159,10 @@ def should_prefer_origin_base(repo_dir, base_ref, run_git_fn, ref_exists_fn=None
     return run_git_fn(repo_dir, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}").returncode != 0
 
 
-def load_canonical_enrollment(repo_dir, run_git_fn, show_head_fn):
-    """Load readiness-runner generated YAML and contention inventory enrollment at HEAD."""
+def load_canonical_enrollment(repo_dir, run_git_fn, show_ref_fn, ref="HEAD"):
+    """Load readiness-runner generated YAML and contention inventory enrollment at ref."""
     enrolled, violations = set(), []
-    c_raw = show_head_fn(repo_dir, CONTENTION_INVENTORY)
+    c_raw = show_ref_fn(repo_dir, CONTENTION_INVENTORY)
     if c_raw is not None:
         try:
             c_data = json.loads(c_raw)
@@ -170,7 +171,7 @@ def load_canonical_enrollment(repo_dir, run_git_fn, show_head_fn):
         except ValueError as exc:
             violations.append(f"{CONTENTION_INVENTORY}: invalid JSON ({exc})")
 
-    ls_res = run_git_fn(repo_dir, "ls-tree", "--name-only", "HEAD", f"{LIVE_TESTS_DIR}/")
+    ls_res = run_git_fn(repo_dir, "ls-tree", "--name-only", ref, f"{LIVE_TESTS_DIR}/")
     rd_files = sorted(
         ln.strip()
         for ln in ls_res.stdout.splitlines()
@@ -179,7 +180,7 @@ def load_canonical_enrollment(repo_dir, run_git_fn, show_head_fn):
         and ln.strip().endswith(".generated.yaml")
     )
     for rd_rel in rd_files:
-        raw = show_head_fn(repo_dir, rd_rel) or ""
+        raw = show_ref_fn(repo_dir, rd_rel) or ""
         cur = ""
         for ln in raw.splitlines():
             s = ln.strip()
@@ -188,6 +189,51 @@ def load_canonical_enrollment(repo_dir, run_git_fn, show_head_fn):
             elif s.startswith("runner:") and cur and s[7:].strip().strip("'\"") == "live-postgres-readiness":
                 enrolled.add(cur)
     return enrolled, violations
+
+
+def grandfathered_live_tests(repo_dir, merge_base, gated_files, pg_live_gate_re, run_git_fn, parity_mod):
+    """Return modified files already live-gated and unenrolled at merge_base."""
+    if not merge_base or not gated_files:
+        return set()
+    preexisting = set()
+    for rel in gated_files:
+        res = run_git_fn(repo_dir, "show", f"{merge_base}:{rel}")
+        if res.returncode != 0:
+            continue
+        base_txt = res.stdout
+        is_pg_live = rel.startswith(parity_mod.POSTGRES_STORAGE_PREFIX) and rel.endswith("_live_test.go")
+        has_gate = bool(
+            RE_TEST_FUNC.search(base_txt)
+            and ((pg_live_gate_re and pg_live_gate_re.search(base_txt)) or RE_LIVE_HELPER.search(base_txt))
+        )
+        if is_pg_live or has_gate:
+            preexisting.add(rel)
+    if not preexisting:
+        return set()
+
+    def _show_base(_repo, path):
+        r = run_git_fn(repo_dir, "show", f"{merge_base}:{path}")
+        return r.stdout if r.returncode == 0 else None
+
+    base_canonical, _ = load_canonical_enrollment(repo_dir, run_git_fn, _show_base, ref=merge_base)
+    base_inv = set()
+    ls_inv = run_git_fn(repo_dir, "ls-tree", "--name-only", merge_base, f"{parity_mod.INVENTORY_DIR}/")
+    for inv_rel in (ln.strip() for ln in ls_inv.stdout.splitlines() if ln.strip().endswith(".json")):
+        raw = _show_base(repo_dir, inv_rel)
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                base_inv.update(data.keys())
+        except ValueError:
+            pass
+    wf_raw = _show_base(repo_dir, parity_mod.PR_WORKFLOW_SPEC)
+    base_wf = parity_mod.parse_workflow_paths(wf_raw) if wf_raw is not None else set()
+    return {
+        rel for rel in preexisting
+        if rel not in base_canonical and rel not in base_inv and rel not in base_wf
+    }
 
 
 def parse_repo_gate_output(stdout_text, stderr_text):

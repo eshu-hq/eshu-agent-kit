@@ -37,6 +37,7 @@ suites=(
 	scripts/tests/test-global-muse-hooks.sh
 	scripts/tests/test-global-agy-hooks.sh
 	scripts/tests/test-agy-hooks.sh
+	scripts/tests/test-agy-compact-and-gemini-dir.sh
 	scripts/tests/test-agy-skill-submodule-paths.sh
 	scripts/tests/test-agy-agent-tools.sh
 	scripts/tests/test-codex-hooks.sh
@@ -82,6 +83,7 @@ suites=(
 	hooks/tests/test-guard-live-gate.sh
 	hooks/tests/test-issue-shape-guard.sh
 	hooks/tests/test-proof-gate.sh
+	hooks/tests/test-proof-gate-perf-evidence.sh
 	hooks/tests/test-muse-wrappers.sh
 	hooks/tests/test-pr-watch-hooks.sh
 	hooks/tests/test-skill-nudge-docs.sh
