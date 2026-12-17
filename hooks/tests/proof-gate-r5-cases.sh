@@ -224,3 +224,69 @@ L: other = ""
 		t.Skip("ESHU_POSTGRES_DSN is not set")
 	}
 }'
+
+# PR #216: multiline wrapped Contains, split FROM list, leading /* */, ONLY/LATERAL/USING,
+# quoted CTE extraction, comment-mention retention, SQL/Go comments, and case-sensitive pin.
+repo_ml="${WORK}/repo-short-cte-multiline"
+init_repo "${repo_ml}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${repo_ml}/pkg/q"
+cat >"${repo_ml}/pkg/q/q.go" <<'GO'
+package q
+const leaseQuery = `WITH "hb" AS (SELECT 1), "leased" AS (SELECT 2) SELECT * FROM hb, leased`
+GO
+cat >"${repo_ml}/pkg/q/edge_test.go" <<'GO'
+package q
+import ("fmt"; "testing")
+func TestEdge(t *testing.T) {
+  _ = `SELECT 1 -- FROM leased`
+  _ = "SELECT 1 /* FROM leased */"
+  _ = `SELECT * FROM HB`
+  leased := "ok" // previously FROM leased
+  _ = fmt.Sprintf("SELECT * FROM other", leased)
+  _ = `SELECT * FROM other`
+  _ = "foo, leased"
+  require.Contains(t, "other", "other")
+  _ = fmt.Sprintf("%s, %q", leased, "leased")
+}
+GO
+git -C "${repo_ml}" add pkg/q/q.go pkg/q/edge_test.go
+git -C "${repo_ml}" commit -q -m "seed quoted CTEs and green edge cases"
+git -C "${repo_ml}" update-ref refs/remotes/origin/main HEAD
+git -C "${repo_ml}" checkout -q -b feat/ml-green
+cat >"${repo_ml}/pkg/q/q.go" <<'GO'
+package q
+// leased and hb were retired
+const leaseQuery = `SELECT subhb AS x`
+GO
+printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${repo_ml}/pkg/q/q_test.go"
+git -C "${repo_ml}" add pkg/q/q.go pkg/q/q_test.go
+git -C "${repo_ml}" commit -q -m "retire quoted CTEs with comment mentioning them"
+expect_allow "PR216 GREEN: SQL/Go comments, cross-statement neighbors, fmt.Sprintf, and uppercase HB do not false-positive" "${repo_ml}" "git push"
+for pair in \
+	$'wrapped-contains|require.Contains(\n  t, leaseQuery,\n  "leased",\n)' \
+	$'split-from|_ = `SELECT *\n  FROM hb, -- split list\n    leased`' \
+	$'lead-block|/* check */ _ = `SELECT * FROM hb`' \
+	$'from-only|_ = `SELECT * FROM ONLY leased`' \
+	$'update-only|_ = `UPDATE ONLY leased SET x = 1`' \
+	$'join-lateral|_ = `SELECT * FROM t JOIN LATERAL hb ON true`' \
+	$'using-cte|_ = `DELETE FROM t USING leased`' \
+	$'concat-from|_ = "SELECT * FROM " + "leased"'; do
+	label="${pair%%|*}"
+	body="${pair#*|}"
+	git -C "${repo_ml}" checkout -q main
+	printf 'package q\nimport "testing"\nfunc TestEdge(t *testing.T) {\n%s\n}\n' "${body}" >"${repo_ml}/pkg/q/edge_test.go"
+	git -C "${repo_ml}" add pkg/q/edge_test.go
+	git -C "${repo_ml}" commit -q -m "seed ${label}"
+	git -C "${repo_ml}" update-ref refs/remotes/origin/main HEAD
+	git -C "${repo_ml}" checkout -q -B "feat/ml-${label}" main
+	printf 'package q\n// leased and hb retired\n/*\nconst oldQ = `WITH leased AS (SELECT 1)`\n*/\nconst leaseQuery = `SELECT subhb AS x` // keep hb as backup\n' >"${repo_ml}/pkg/q/q.go"
+	printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${repo_ml}/pkg/q/q_test.go"
+	git -C "${repo_ml}" add pkg/q/q.go pkg/q/q_test.go
+	git -C "${repo_ml}" commit -q -m "retire for ${label}"
+	expect_block "PR216 RED: single-word CTE blocks on ${label} (with quoted CTE + comment)" "${repo_ml}" "git push" "removed-sql-refs"
+done
+if python3 -B -c "import sys; sys.path.insert(0, '${KIT}/skills/eshu/executor-preflight/scripts'); import proof_gate_equiv as m; assert m.match_removed_cte_hit('/x', 'p', 'bad', 'leased', '    \"leased\",', {}, lambda r, p: 'x') is False"; then
+	ok "PR216 GREEN: non-numeric lineno returns False without ValueError"
+else
+	no "PR216 GREEN: non-numeric lineno returns False without ValueError"
+fi

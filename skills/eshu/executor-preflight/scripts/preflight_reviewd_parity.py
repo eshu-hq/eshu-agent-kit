@@ -29,12 +29,12 @@ PR_WORKFLOW_SPEC = "specs/ci-pr-workflows.d/postgres-scheduled-live.yml"
 POSTGRES_STORAGE_PREFIX = "go/internal/storage/postgres/"
 
 # CTE extraction regexes on comment-stripped removed diff hunks.
-RE_WITH_UPPER = re.compile(r"\bWITH\s+(?:RECURSIVE\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+AS\b")
+RE_WITH_UPPER = re.compile(r'\bWITH\s+(?:RECURSIVE\s+)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s+AS\b')
 RE_WITH_PAREN = re.compile(
-    r"(?i:\bwith\s+(?:recursive\s+)?)([A-Za-z_][A-Za-z0-9_]*)(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\("
+    r'(?i:\bwith\s+(?:recursive\s+)?)"?([A-Za-z_][A-Za-z0-9_]*)"?(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\('
 )
 RE_COMMA_CTE = re.compile(
-    r",\s*([A-Za-z_][A-Za-z0-9_]*)(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\("
+    r',\s*"?([A-Za-z_][A-Za-z0-9_]*)"?(?i:\s+as(?:\s+(?:not\s+)?materialized)?)\s*\('
 )
 
 # Disposable env trap regexes for readiness.json-enrolled live tests.
@@ -342,7 +342,7 @@ def extract_removed_ctes_for_file(diff_text):
     if current_removed:
         removed_hunks.append(current_removed)
 
-    added_text = "\n".join(added_lines)
+    added_text = strip_cte_comments("\n".join(added_lines))
     removed_names = []
     seen = set()
 
@@ -355,10 +355,15 @@ def extract_removed_ctes_for_file(diff_text):
                     continue
                 if ident in seen:
                     continue
-                if not re.search(rf"\b{re.escape(ident)}\b", added_text):
+                if not re.search(rf'(?<![A-Za-z0-9_])"?{re.escape(ident)}"?(?i:\s+as\b)', added_text):
                     seen.add(ident)
                     removed_names.append(ident)
     return removed_names
+
+
+matches_removed_cte_ref = gate_parity.matches_removed_cte_ref
+match_removed_cte_hit = gate_parity.match_removed_cte_hit
+strip_cte_comments = gate_parity.strip_cte_comments
 
 
 def check_removed_sql_refs(repo_dir, base_ref):
@@ -403,6 +408,7 @@ def check_removed_sql_refs(repo_dir, base_ref):
 
     hits = []
     hit_locs = []
+    file_cache = {}
     for line in _split_lf(gres.stdout):
         if not line.startswith("HEAD:"):
             continue
@@ -413,7 +419,10 @@ def check_removed_sql_refs(repo_dir, base_ref):
         path, lineno, content = parts
         if path in changed_files:
             continue
-        matched = [ident for ident in sorted(removed_ctes) if re.search(rf"\b{re.escape(ident)}\b", content)]
+        matched = [
+            ident for ident in sorted(removed_ctes)
+            if match_removed_cte_hit(repo_dir, path, lineno, ident, content, file_cache, git_show_head)
+        ]
         if not matched:
             continue
         for ident in matched:

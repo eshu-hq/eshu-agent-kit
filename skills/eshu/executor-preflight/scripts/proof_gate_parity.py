@@ -28,6 +28,9 @@ py_equivalent = _equiv.py_equivalent
 filter_non_behavioral_uncovered = _equiv.filter_non_behavioral_uncovered
 strip_go_line_comments = _equiv.strip_go_line_comments
 line_has_unwaived_t_skip = _equiv.line_has_unwaived_t_skip
+matches_removed_cte_ref = _equiv.matches_removed_cte_ref
+match_removed_cte_hit = _equiv.match_removed_cte_hit
+strip_cte_comments = _equiv.strip_cte_comments
 
 REPO_GATE_REL = _trust.REPO_GATE_REL
 is_root_trusted = _trust.is_root_trusted
