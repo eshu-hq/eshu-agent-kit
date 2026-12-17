@@ -65,11 +65,22 @@ removing obsolete machinery solves the root problem:
    and any production `ON CONFLICT DO UPDATE` writer omits assigning the column
    (or lacks an `UPDATE (<col>)` column grant), defer the `NOT VALID` migration
    atomically until the backfill completes.
-2. **Partial / deferred migration DML proof:** whenever a PR pauses or defers a
-   migration mid-sequence, enumerate every live production DML writer
-   (`INSERT`, `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`) and least-privilege
-   role grant on the affected table, and prove each DML shape against a
-   pre-backfill row in a live PG18 test in the paused state.
+2. **Partial / deferred migration DML and reader proof:** whenever a PR pauses
+   or defers a migration or constraint mid-sequence (for example, for an online
+   backfill):
+   - Enumerate every live production DML writer (`INSERT`,
+     `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`), every least-privilege role
+     grant, and every live production reader or retention query (`SELECT`,
+     `WHERE`, `NOT EXISTS`, pruning or cleanup `DELETE`) across the entire repo
+     (`go/` and `sdk/`) touching the affected column. Confirm that no reader or
+     retention query filters unconditionally on that column (`col = ...`,
+     `col IN (...)`, `col <> ...`, `IS NOT DISTINCT FROM`) while unbackfilled
+     `NULL` rows can still exist.
+   - Prove both writer DML and reader/retention queries in the paused state in
+     a live PG18 test against a **mixed `NULL` + populated** table, not a
+     freshly seeded 100%-populated schema (fresh-schema tests miss silent empty
+     results and false or missed retention deletes on unbackfilled `NULL`
+     rows).
 3. **Dual unique indexes under `ON CONFLICT` raise `SQLSTATE 23505`:**
    PostgreSQL checks the `ON CONFLICT (...)` arbiter index with
    `UNIQUE_CHECK_PARTIAL` but every non-arbiter unique index with
