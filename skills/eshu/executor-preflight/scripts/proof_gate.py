@@ -129,7 +129,7 @@ def _load_pg_live_env_regex(repo_dir):
     return re.compile(rf'\bos\.(?:Getenv|LookupEnv)\(\s*["`](?:{alts})["`]\s*\)')
 
 
-def check_live_enrollment(repo_dir, am_files):
+def check_live_enrollment(repo_dir, am_files, merge_base=""):
     inv_dir_abs = os.path.join(repo_dir, parity.INVENTORY_DIR)
     wf_abs = os.path.join(repo_dir, parity.PR_WORKFLOW_SPEC)
     if not (os.path.isdir(inv_dir_abs) and os.path.isfile(wf_abs)):
@@ -177,9 +177,10 @@ def check_live_enrollment(repo_dir, am_files):
 
     enrolled_canonical, canonical_violations = gate_parity.load_canonical_enrollment(repo_dir, run_git, _read_head_file)
     violations.extend(canonical_violations)
+    grandfathered = gate_parity.grandfathered_live_tests(repo_dir, merge_base, gated_files, pg_live_gate_re, run_git, parity)
 
     for rel, content in gated_files.items():
-        if rel not in enrolled_canonical:
+        if rel not in enrolled_canonical and rel not in grandfathered:
             if rel not in enrolled_all:
                 violations.append(f"{rel}: DSN/live-gated test is not enrolled in {parity.INVENTORY_DIR}/*.json")
                 bad_files.add(rel)
@@ -437,7 +438,7 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
             if dres.returncode == 0:
                 file_diffs = split_diff_by_file(dres.stdout)
         checks = [
-            check_live_enrollment(repo_dir, am_files),
+            check_live_enrollment(repo_dir, am_files, merge_base=merge_base),
             check_removed_sql_from_diff(repo_dir, set(changed_files), file_diffs),
             rules.check_untested_source(
                 am_files, mode, proof_text,

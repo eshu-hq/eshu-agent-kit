@@ -367,3 +367,77 @@ Doc-only change; no source files touched.
 EOF
 
 expect_allow "gh pr create --base main GREEN: prefers origin/main over stale local main" "${R_STALE}" "gh pr create --base main --title 'docs' --body-file ${WORK}/pr-stale-base.md"
+
+# ============================================================================
+# 14. Grandfathered pre-existing unenrolled live tests vs new/converted/regressed
+# ============================================================================
+
+R_GF="${WORK}/grandfathered-live"
+init_repo "${R_GF}" "git@github.com:eshu-hq/eshu.git" 0
+mkdir -p "${R_GF}/scripts/lib/postgres_scheduled_inventory.d" "${R_GF}/specs/ci-pr-workflows.d" \
+	"${R_GF}/go/internal/reducer/advisory/group" "${R_GF}/go/internal/storage/postgres"
+cat >"${R_GF}/scripts/lib/postgres_scheduled_inventory.d/core.json" <<'EOF'
+{
+  "go/internal/storage/postgres/enrolled_live_test.go": {"lane": "scheduled-storage"}
+}
+EOF
+cat >"${R_GF}/specs/ci-pr-workflows.d/postgres-scheduled-live.yml" <<'EOF'
+on:
+  pull_request:
+    paths:
+      - go/internal/storage/postgres/enrolled_live_test.go
+EOF
+cat >"${R_GF}/go/internal/reducer/advisory/group/parity_live_test.go" <<'EOF'
+package group
+import ("os"; "testing")
+func TestParityLive(t *testing.T) {
+	if os.Getenv("ESHU_POSTGRES_TEST_DSN") == "" {
+		t.Skip("ESHU_POSTGRES_TEST_DSN is not set")
+	}
+}
+EOF
+cat >"${R_GF}/go/internal/storage/postgres/enrolled_live_test.go" <<'EOF'
+package postgres
+import ("os"; "testing")
+func TestEnrolledLive(t *testing.T) {
+	if os.Getenv("ESHU_POSTGRES_DSN") == "" {
+		t.Skip("ESHU_POSTGRES_DSN is not set")
+	}
+}
+EOF
+cat >"${R_GF}/go/internal/storage/postgres/plain_unit_test.go" <<'EOF'
+package postgres
+import "testing"
+func TestPlainUnit(t *testing.T) {}
+EOF
+git -C "${R_GF}" add -A && git -C "${R_GF}" commit -q -m "base with grandfathered, enrolled, and unit tests"
+git -C "${R_GF}" update-ref refs/remotes/origin/main HEAD
+git -C "${R_GF}" checkout -q -b feat/gf
+
+# 14a. Maintenance edit to pre-existing unenrolled live test -> GREEN.
+printf '\n// maintenance edit\n' >>"${R_GF}/go/internal/reducer/advisory/group/parity_live_test.go"
+git -C "${R_GF}" add -A && git -C "${R_GF}" commit -q -m "touch grandfathered dual-backend live test"
+expect_allow "git push GREEN: maintenance edit to pre-existing grandfathered live test allowed" "${R_GF}" "git push"
+
+# 14b. Converting an existing non-live unit test into a live-gated test -> RED.
+cat >"${R_GF}/go/internal/storage/postgres/plain_unit_test.go" <<'EOF'
+package postgres
+import ("os"; "testing")
+func TestPlainUnit(t *testing.T) {
+	_ = os.Getenv("ESHU_POSTGRES_DSN")
+}
+EOF
+git -C "${R_GF}" add -A && git -C "${R_GF}" commit -q -m "convert unit test to live-gated"
+expect_block "git push RED: existing unit test converted to live-gated still requires enrollment" "${R_GF}" "git push" "pr-live-enrollment"
+git -C "${R_GF}" reset -q --hard HEAD~1
+
+# 14c. Dropping an already-enrolled live test from postgres-scheduled-live.yml while modifying it -> RED.
+printf '\n// edit enrolled test\n' >>"${R_GF}/go/internal/storage/postgres/enrolled_live_test.go"
+cat >"${R_GF}/specs/ci-pr-workflows.d/postgres-scheduled-live.yml" <<'EOF'
+on:
+  pull_request:
+    paths:
+      - go/go.mod
+EOF
+git -C "${R_GF}" add -A && git -C "${R_GF}" commit -q -m "regress enrollment of already-enrolled live test"
+expect_block "git push RED: un-enrolling a previously enrolled live test still blocks" "${R_GF}" "git push" "pr-live-enrollment"
