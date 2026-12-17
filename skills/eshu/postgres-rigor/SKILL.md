@@ -80,9 +80,15 @@ delete complexity** first (full details in
 - **PG18 & partial-migration traps:**
   - `NOT VALID NOT NULL` still aborts MVCC `UPDATE` / `ON CONFLICT DO UPDATE`
     touching untouched columns on legacy `NULL` rows with `SQLSTATE 23502`
-    (`ExecConstraints`). Any PR pausing/deferring a migration MUST enumerate
-    every live DML writer (`INSERT`, `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`)
-    and prove each shape against a pre-backfill row on live PG18.
+    (`ExecConstraints`). Any PR pausing/deferring a migration or constraint
+    mid-sequence MUST enumerate every live DML writer (`INSERT`,
+    `ON CONFLICT DO UPDATE`, `UPDATE`, `DELETE`), least-privilege role grant,
+    and every repo-wide reader or retention query (`SELECT`, `WHERE`,
+    `NOT EXISTS`, pruning/cleanup `DELETE` across `go/` and `sdk/`) touching
+    the affected column, confirm no reader/retention query unconditionally
+    filters out `NULL` rows while unbackfilled `NULL` rows can exist, and prove
+    both writers and readers against a mixed `NULL` + populated table in the
+    paused state on live PG18.
   - Dual unique indexes under `ON CONFLICT` abort concurrent inserts with
     `SQLSTATE 23505`.
   - `security_invoker = true` views enforce the caller's column grants.
