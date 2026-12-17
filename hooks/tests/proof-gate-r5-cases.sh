@@ -269,7 +269,8 @@ for pair in \
 	$'from-only|_ = `SELECT * FROM ONLY leased`' \
 	$'update-only|_ = `UPDATE ONLY leased SET x = 1`' \
 	$'join-lateral|_ = `SELECT * FROM t JOIN LATERAL hb ON true`' \
-	$'using-cte|_ = `DELETE FROM t USING leased`'; do
+	$'using-cte|_ = `DELETE FROM t USING leased`' \
+	$'concat-from|_ = "SELECT * FROM " + "leased"'; do
 	label="${pair%%|*}"
 	body="${pair#*|}"
 	git -C "${repo_ml}" checkout -q main
@@ -278,9 +279,14 @@ for pair in \
 	git -C "${repo_ml}" commit -q -m "seed ${label}"
 	git -C "${repo_ml}" update-ref refs/remotes/origin/main HEAD
 	git -C "${repo_ml}" checkout -q -B "feat/ml-${label}" main
-	printf 'package q\n// leased and hb retired\nconst leaseQuery = `SELECT subhb AS x`\n' >"${repo_ml}/pkg/q/q.go"
+	printf 'package q\n// leased and hb retired\n/*\nconst oldQ = `WITH leased AS (SELECT 1)`\n*/\nconst leaseQuery = `SELECT subhb AS x` // keep hb as backup\n' >"${repo_ml}/pkg/q/q.go"
 	printf 'package q\nimport "testing"\nfunc TestQ(t *testing.T) {}\n' >"${repo_ml}/pkg/q/q_test.go"
 	git -C "${repo_ml}" add pkg/q/q.go pkg/q/q_test.go
 	git -C "${repo_ml}" commit -q -m "retire for ${label}"
 	expect_block "PR216 RED: single-word CTE blocks on ${label} (with quoted CTE + comment)" "${repo_ml}" "git push" "removed-sql-refs"
 done
+if python3 -B -c "import sys; sys.path.insert(0, '${KIT}/skills/eshu/executor-preflight/scripts'); import proof_gate_equiv as m; assert m.match_removed_cte_hit('/x', 'p', 'bad', 'leased', '    \"leased\",', {}, lambda r, p: 'x') is False"; then
+	ok "PR216 GREEN: non-numeric lineno returns False without ValueError"
+else
+	no "PR216 GREEN: non-numeric lineno returns False without ValueError"
+fi

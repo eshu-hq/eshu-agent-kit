@@ -333,7 +333,7 @@ def extract_removed_ctes_for_file(diff_text):
             if current_removed:
                 removed_hunks.append(current_removed)
                 current_removed = []
-            added_lines.append(strip_line_comment(line[1:]))
+            added_lines.append(line[1:])
         else:
             if current_removed:
                 removed_hunks.append(current_removed)
@@ -342,7 +342,7 @@ def extract_removed_ctes_for_file(diff_text):
     if current_removed:
         removed_hunks.append(current_removed)
 
-    added_text = "\n".join(added_lines)
+    added_text = strip_cte_comments("\n".join(added_lines))
     removed_names = []
     seen = set()
 
@@ -363,6 +363,7 @@ def extract_removed_ctes_for_file(diff_text):
 
 matches_removed_cte_ref = gate_parity.matches_removed_cte_ref
 match_removed_cte_hit = gate_parity.match_removed_cte_hit
+strip_cte_comments = gate_parity.strip_cte_comments
 
 
 def check_removed_sql_refs(repo_dir, base_ref):

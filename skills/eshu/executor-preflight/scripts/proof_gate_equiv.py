@@ -274,10 +274,16 @@ def filter_non_behavioral_uncovered(repo_dir, merge_base, uncovered, modified_sa
 _RE_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _RE_SQL_LINE_COMMENT = re.compile(r"--[^\n]*")
 _RE_GO_LINE_COMMENT = re.compile(r"(?<!:)//[^\n]*")
+_RE_CTE_COMMENTS = re.compile(r"/\*.*?\*/|(?<!:)//[^\n]*|--[^\n]*", re.DOTALL)
 _RE_CONTAINS_CALL = re.compile(r"\b(?:Not)?Contains\(")
 _RE_WINDOW_STOP = re.compile(r"^\s*func\b")
 _RE_GO_STMT_BEFORE_QUOTE = re.compile(r"(?:=|:=|\breturn\b|\()")
 _RE_FROM_OR_JOIN = re.compile(r"(?i:\b(?:from|join)\b)")
+
+
+def strip_cte_comments(text):
+    """Strip /* ... */ block comments and Go // or SQL -- line comments in one left-to-right pass."""
+    return _RE_CTE_COMMENTS.sub(" ", text)
 
 
 def _has_contains_ref(probe, hit_clean, esc):
@@ -319,13 +325,14 @@ def matches_removed_cte_ref(ident, content, context=""):
     Single-word CTE names (like `hb` or `leased`) strip inline block and Go
     line comments, skip comment-only hit lines, and match explicit CTE
     definitions (`<ident> AS (`), SQL relation clauses (case-insensitive
-    `from|join|update|into|table|using` with optional `only`/`lateral`, plus
-    comma-separated `from|join` lists before `where|set|values|returning|order|
-    group|having|limit`), or 2/3/4-arg `(Not)Contains(..., "<ident>")`
-    assertions (intentionally fail-closed on non-SQL Contains calls). Keywords
-    are matched case-insensitively while `ident` stays case-sensitive to match
-    `git grep -w -F`. When `context` carries preceding statement lines, wrapped
-    `Contains(...)` and split `FROM a,\\n b` lists match too.
+    `from|join|update|into|table|using` with optional `only`/`lateral` and
+    string-concat `+` joiners, plus comma-separated `from|join` lists before
+    `where|set|values|returning|order|group|having|limit`), or 2/3/4-arg
+    `(Not)Contains(..., "<ident>")` assertions (intentionally fail-closed on
+    non-SQL Contains calls). Keywords are matched case-insensitively while
+    `ident` stays case-sensitive to match `git grep -w -F`. When `context`
+    carries preceding statement lines, wrapped `Contains(...)` and split
+    `FROM a,\\n b` lists match too.
     """
     esc = re.escape(ident)
     if "_" in ident:
@@ -341,9 +348,12 @@ def matches_removed_cte_ref(ident, content, context=""):
     sql_probe = " ".join(_RE_SQL_LINE_COMMENT.sub(" ", probe).splitlines())
     return bool(
         re.search(rf'(?i:\b(?:with\s+(?:recursive\s+)?)?)"?{esc}"?(?i:\s+as(?:\s+(?:not\s+)?materialized)?\s*\()', sql_probe)
-        or re.search(rf'(?i:\b(?:(?:from|update)\s+(?:only\s+)?|join\s+(?:lateral\s+)?|into\s+|table\s+|using\s+))"?{esc}\b', sql_probe)
         or re.search(
-            rf'(?i:\b(?:from|join)\b)(?:(?!(?i:\b(?:where|set|values|returning|order|group|having|limit)\b))(?:"[^"\n]*"|[^\n"`]))*?,\s*(?:"\s*\+\s*")?"?{esc}\b',
+            rf'(?i:\b(?:(?:from|update)(?:\s+only)?|join(?:\s+lateral)?|into|table|using))(?:\s+(?:["`]\s*\+\s*["`]\s*)?|["`]\s*\+\s*["`]\s+)"?{esc}\b',
+            sql_probe,
+        )
+        or re.search(
+            rf'(?i:\b(?:from|join)\b)(?:(?!(?i:\b(?:where|set|values|returning|order|group|having|limit)\b))(?:"[^"\n]*"|[^\n"`]))*?,\s*(?:["`]\s*\+\s*["`]\s*)?"?{esc}\b',
             sql_probe,
         )
         or _has_contains_ref(probe, hit_clean, esc)
@@ -359,11 +369,14 @@ def match_removed_cte_hit(repo_dir, path, lineno, ident, content, file_cache, sh
     hit_clean = _RE_GO_LINE_COMMENT.sub(" ", _RE_BLOCK_COMMENT.sub(" ", content))
     if not hit_clean.strip() or hit_clean.lstrip().startswith(("//", "/*", "*")):
         return False
+    try:
+        idx = int(lineno) - 1
+    except (TypeError, ValueError):
+        return False
     if path not in file_cache:
         raw = show_head_fn(repo_dir, path)
         file_cache[path] = raw.splitlines() if raw is not None else []
     lines = file_cache[path]
-    idx = int(lineno) - 1
     prev = []
     for j in range(idx - 1, max(-1, idx - 4), -1):
         if j < 0 or j >= len(lines):
