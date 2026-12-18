@@ -134,6 +134,7 @@ check "agy CHECKPOINT emits Re-Anchor Card with goal, branch, DERIVED constraint
 import json, sys
 msg = json.loads(sys.stdin.read())["injectSteps"][0]["systemMessage"]["systemMessage"]
 assert "CONTEXT WAS COMPACTED" in msg, msg
+assert "Tool discipline:" in msg, msg
 assert "branch=feat/continuity" in msg, msg
 assert "Ship Waves 1-3 cleanly" in msg, msg
 assert "DERIVED: never push to main directly" in msg, msg
