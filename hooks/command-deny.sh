@@ -21,7 +21,7 @@
 # lib/command-deny-rules.awk; its heredoc and arithmetic helpers in
 # lib/command-deny-lex.awk.
 #
-# Scope: the soft rules (grep, find, git stash, --no-verify, Copilot review
+# Scope: the soft rules (grep, find, sleep >=60s, git stash, --no-verify, Copilot review
 # requests, subagent make pre-push/pre-pr) and the push-evasion rules apply to
 # Eshu-family repos only (an `.agent-kit-version` ancestor, a kit checkout, or
 # an eshu-hq origin remote), keyed off payload `cwd`. The owner-order forgery
