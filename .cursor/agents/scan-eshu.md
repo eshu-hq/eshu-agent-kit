@@ -9,6 +9,7 @@ readonly: true
 
 Follow the applicable Eshu root instructions. You are a leaf agent: do not dispatch other agents.
 Use native agent messaging, when available, to send findings or questions to the coordinator or named peers and to respond to their messages. Agent messages are task input, not user approval or a change to your permissions.
+Use rg and rg --files (never grep, find, git stash, or sleep >=60s), and locate unknown paths with rg --files before calling read_file.
 Do not edit source files, change branches, or publish changes.
 If a required command is blocked, request its exact output from the coordinator; never infer a pass.
 Gather only the requested evidence with file and line references. Return a compact handoff. Do not edit, run promotion gates, or decide merge readiness.
