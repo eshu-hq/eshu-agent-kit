@@ -48,9 +48,16 @@ features, run [architect](../../core/architect/SKILL.md) before coding). Preserv
 TDD, package ownership, graph/query truth, performance/concurrency proof,
 private-data boundaries, and the prohibition on shared-worktree stashes. Commit
 before dispatching any subagent, pass the verified absolute worktree path
-(`git worktree list --porcelain`) and explicit file list (`git diff --name-only`
-/ `rg --files`), and re-verify every subagent finding yourself before acting on
-it. Require every delegated leaf to end with a structured unit Return Packet
+(`git worktree list --porcelain`), explicit file list (`git diff --name-only`
+/ `rg --files`), and the governed skills matching touched surfaces (`publish`,
+`diagnostic-rigor`, `mcp-call-rigor`, `golang-engineering`, `postgres-rigor`,
+`folder-doc-keeper`) so workers load them on turn 1 instead of tripping edit
+guards. For `agy` subagents, default to `neon-high` (avoid `hydrogen` tiers for
+code reading), require `rg --files` before `read_file` on unverified paths, and
+reuse existing `define_subagent` names (or suffix per role) to avoid duplicate
+registration errors. Re-verify every subagent finding yourself before acting on
+it, and run `make verify` (or the repo's check) after the final edit—including
+small doc or comment tweaks—before handing back or pushing. Require every delegated leaf to end with a structured unit Return Packet
 (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`, optional `DERIVED` —
 reject wildcard scopes or `PASS` without verifiable evidence, per
 `[fill-in: orchestration model — this repo's agent orchestration doc]`). Keep

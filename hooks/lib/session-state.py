@@ -248,6 +248,11 @@ def _build_anchor_text(state, state_dir, cwd, harness, goal_file, reason):
             if s not in ordered:
                 ordered.append(s)
         lines.append(_reload_instruction(harness, cwd, ordered[:8]))
+    if reason in ("compact", "resume", "drift"):
+        lines.append(
+            "Tool discipline: use rg / rg --files (never grep, find, git stash, or sleep >=60s); "
+            "locate unknown paths with rg --files before read_file; re-run make verify (or repo check) after the final edit."
+        )
     return "\n".join(lines)
 
 

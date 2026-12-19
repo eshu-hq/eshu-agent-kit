@@ -412,6 +412,8 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 		hit("grep is blocked here; use rg (ripgrep) for content search.")
 	} else if (base == "find") {
 		hit("find is blocked here; use rg --files (or the Glob tool) for file discovery.")
+	} else if (base == "sleep") {
+		sleeprules(d, k, n)
 	} else if (base == "git") {
 		gitrules(d, k, n)
 	} else if (base == "gh") {
@@ -437,5 +439,29 @@ function evalseg(d,   k, n, w, b, f, cmd, base, j)
 		cmd = ""
 		for (j = k + 1; j <= n; j++) cmd = cmd " " W[d, j]
 		enqueue(cmd)
+	}
+}
+
+function sleeprules(d, k, n,   j, w, num, unit, total)
+{
+	total = 0
+	for (j = k + 1; j <= n; j++) {
+		w = W[d, j]
+		if (w == "--") continue
+		if (w ~ /^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$/) {
+			unit = substr(w, length(w), 1)
+			if (unit == "s" || unit == "m" || unit == "h" || unit == "d") {
+				num = substr(w, 1, length(w) - 1) + 0
+				if (unit == "m") num *= 60
+				else if (unit == "h") num *= 3600
+				else if (unit == "d") num *= 86400
+			} else {
+				num = w + 0
+			}
+			total += num
+		}
+	}
+	if (total >= 60) {
+		hit("sleep >=60s is blocked here; use reactive wakeup (schedule, watch_pull_request, or NotificationTimeoutSeconds) instead of shell sleep polling.")
 	}
 }

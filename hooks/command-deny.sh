@@ -4,8 +4,9 @@
 #
 # hooks/command-deny.sh - PreToolUse hook for Bash. Refuses commands that
 # repo rules forbid and only the harness can enforce:
-#   - `grep` (use rg), `find` (use rg --files), `git stash` (all worktrees
-#     share one stash stack), and `--no-verify` on git (fix the failing hook);
+#   - `grep` (use rg), `find` (use rg --files), `sleep >=60s` (use reactive
+#     wakeup/schedule/watch_pull_request), `git stash` (all worktrees share one
+#     stash stack), and `--no-verify` on git (fix the failing hook);
 #   - Copilot review requests: `gh pr edit --add-reviewer`, `gh pr create
 #     --reviewer`, and `gh api` writes to pulls/<n>/requested_reviewers whose
 #     reviewers[] or team_reviewers[] value names copilot;
@@ -20,7 +21,7 @@
 # lib/command-deny-rules.awk; its heredoc and arithmetic helpers in
 # lib/command-deny-lex.awk.
 #
-# Scope: the soft rules (grep, find, git stash, --no-verify, Copilot review
+# Scope: the soft rules (grep, find, sleep >=60s, git stash, --no-verify, Copilot review
 # requests, subagent make pre-push/pre-pr) and the push-evasion rules apply to
 # Eshu-family repos only (an `.agent-kit-version` ancestor, a kit checkout, or
 # an eshu-hq origin remote), keyed off payload `cwd`. The owner-order forgery
@@ -90,7 +91,7 @@ case "${CMD_TEXT}" in
 esac
 if [ "${want}" = 0 ]; then
 	case "${flat}" in
-	*grep* | *find* | *stash* | *no-verify* | *commit* | *pre-p* | *[Cc][Oo][Pp][Ii][Ll][Oo][Tt]* | *tmux*) want=1 ;;
+	*grep* | *find* | *sleep* | *stash* | *no-verify* | *commit* | *pre-p* | *[Cc][Oo][Pp][Ii][Ll][Oo][Tt]* | *tmux*) want=1 ;;
 	*[Pp][Uu][Ss][Hh]* | *[Oo][Ww][Nn][Ee][Rr]* | *[Ee][Ss][Hh][Uu]*) want=1 ;;
 	*'$('* | *'`'* | *[*?[]* | *.[Gg][Ii][Tt]*)
 		case "${flat}" in
