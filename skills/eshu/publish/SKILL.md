@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Write or rewrite Eshu issues, PRs, commits, review comments, decision records, reports, and documentation for capable colleagues. Preserve technical accuracy, evidence, and required artifact formats; apply the repository communication standard silently.
+description: Write or rewrite Eshu issues, PRs, commits, review comments, decision records, reports, README.md, CHANGELOG.md, and docs/ pages for capable colleagues. Preserve technical accuracy, evidence, and required artifact formats; apply the repository communication standard silently.
 ---
 
 # Publish
