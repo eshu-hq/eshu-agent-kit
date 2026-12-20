@@ -5,8 +5,8 @@ Run `./install.sh --help` for the full flag reference, part combinations (`--ski
 ## Remote versioned install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --version v0.2.0 --global
-npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
+curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --version v0.3.0 --global
+npx -y github:eshu-hq/eshu-agent-kit#v0.3.0 --global
 ```
 
 Passing `--version <tag|latest|pin|main>`, `--stage`, `curl | bash`, or `npx` stages an immutable copy under `~/.local/share/eshu-agent-kit/versions/<tag>/` (respecting `XDG_DATA_HOME` and `ESHU_AGENT_KIT_DATA_DIR`), verifies `SHA256SUMS` on release tarballs (failing closed on mismatch, with shallow git-tag fallback), and updates `current` on global installs. Pass `--refresh` to re-fetch; upgrades prune stale links automatically unless `--no-prune` is passed.
