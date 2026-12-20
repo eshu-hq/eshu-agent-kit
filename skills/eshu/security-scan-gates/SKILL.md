@@ -51,7 +51,7 @@ Re-check the run logs after any toolchain bump; version pins below rot fast.
 ## Scanner guides
 
 - [Trivy](references/trivy.md): SARIF severity trap, `limit-severities-for-sarif`, fixture skip-dirs.
-- [Go toolchain scanners](references/go-toolchain.md): govulncheck package mode, gosec SSA recovery, stdlib CVEs, nancy.
+- [Go toolchain scanners](references/go-toolchain.md): govulncheck package mode, gosec SSA recovery, stdlib CVEs, nancy, and the Go patch bump playbook (mirror-first 2-PR flow, ci-tools, satellites).
 - [gosec suppressions](references/gosec-nosec.md): `#nosec` placement, G201/G202/G703 proof rule.
 - [Workflow runs](references/workflow.md): `workflow_run` concurrency groups.
 
