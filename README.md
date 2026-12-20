@@ -1,6 +1,6 @@
 # eshu-agent-kit
 
-Status: v0.2.0, the pinned release in [VERSION](VERSION). Releases are
+Status: v0.3.0, the pinned release in [VERSION](VERSION). Releases are
 SemVer git tags with verified tarballs, and a repo records the tag it uses in one pin file.
 
 This is one shared kit of skills, subagent roles, hooks, and rules for
@@ -53,7 +53,7 @@ On any harness, install a versioned copy without managing a local clone (stages 
 curl -fsSL https://raw.githubusercontent.com/eshu-hq/eshu-agent-kit/main/install.sh | bash -s -- --global
 
 # Universal npx installer (Node >= 18, pinned by SemVer tag)
-npx -y github:eshu-hq/eshu-agent-kit#v0.2.0 --global
+npx -y github:eshu-hq/eshu-agent-kit#v0.3.0 --global
 
 # Or from a local checkout
 ./install.sh --global              # auto-detected harnesses (pass --all for all 6)
