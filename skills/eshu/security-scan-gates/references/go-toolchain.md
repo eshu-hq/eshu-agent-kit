@@ -32,10 +32,11 @@ master still hit it.
 
 ## Go patch toolchain bump playbook (`eshu` + satellites)
 
-Worked example: eshu#12487 (Go 1.26.11 -> 1.26.12, `x/net` v0.62.0 -> v0.64.0).
-PR 1 = eshu#12495, PR 2 = eshu#12501. Placeholders: `<old>`, `<new>`, `<digest>`. Look
-digests up at bump time: official tags are rebuilt, so a later lookup that
-differs from an existing pin is expected, not a defect.
+Worked example: tracking issue eshu#12487 (Go 1.26.11 -> 1.26.12, `x/net`
+v0.62.0 -> v0.64.0), shipped as PR 1 (eshu#12495) and PR 2 (eshu#12501).
+Placeholders: `<old>`, `<new>`, `<digest>`. Look digests up at bump time:
+official tags are rebuilt, so a later lookup that differs from an existing pin
+is expected, not a defect.
 
 Why two PRs: every `ESHU_GO_IMAGE` consumer pins
 `ghcr.io/eshu-hq/ci-mirror-golang@sha256:<digest>`, and that digest must exist in
@@ -48,9 +49,9 @@ From `go/` (CI's working directory), run `govulncheck -scan package ./...`, then
 re-check, as `security-scan.yml` does). CI skips the nested module, so also run
 `(cd go/coreserve && govulncheck -scan package ./...)`. Match the govulncheck
 version the failing run's log prints (`security-scan.yml` installs `@latest`).
-The `ci-tools` image and `eshu-mcp`'s CI pin v1.9.0; check another satellite's
-workflow for its pin before assuming it. Take each advisory's "Fixed in"
-version: stdlib -> the `go` directive, `golang.org/x/*`
+The `ci-tools` image and `eshu-mcp`'s CI both pin v1.9.0; check other
+satellites' workflows for their pin before assuming it. Take each advisory's
+"Fixed in" version: stdlib -> the `go` directive, `golang.org/x/*`
 -> a module bump. Done when the report names every target version.
 
 ### 1. PR 1: mirror pin only
@@ -124,15 +125,20 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
 
    ```bash
    img=ghcr.io/eshu-hq/ci-tools@sha256:<index>
+   tmp="$(mktemp -d)"
    crane manifest "$img" | jq -r '.manifests[] | .platform.architecture + " " + .digest'
-   for p in linux/amd64 linux/arm64; do for f in packages downloads; do
-     docker run --rm --platform "$p" "$img" cat /usr/local/share/ci-tools/$f.tsv \
-       | tee "${TMPDIR:-/tmp}/$f.tsv" | shasum -a 256; wc -l < "${TMPDIR:-/tmp}/$f.tsv"
-   done; done
+   for p in linux/amd64 linux/arm64; do
+     arch="${p#linux/}"
+     for f in packages downloads; do
+       out="${tmp}/${arch}-${f}.tsv"
+       docker run --rm --platform "$p" "$img" cat "/usr/local/share/ci-tools/${f}.tsv" > "$out"
+       printf '%s %s %s %s\n' "$arch" "$f" "$(wc -l < "$out" | tr -d ' ')" "$(shasum -a 256 "$out" | awk '{print $1}')"
+     done
+   done
    ```
 
    The hash is `packages_sha256` / `downloads_sha256` and the line count is
-   `apt_packages` / `downloads` (checked against the go1.26.12 arm64 pin). Then update `specs/ci-images.v1.json` `tools`
+   `apt_packages` / `downloads`. Then update `specs/ci-images.v1.json` `tools`
    (`digest`, `recipe_sha256` = `sha256sum scripts/ci/tools.Dockerfile`, per-platform
    `manifest_digest`, the counts, and the full 64-character hashes), the digest hardcoded in `scripts/ci/test-tools-workflow.py`,
    and every `container: ghcr.io/eshu-hq/ci-tools@sha256:` line
@@ -147,11 +153,15 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
    the outputs, then run `bash scripts/test-verify-go-deadcode.sh` and
    `bash scripts/verify-go-deadcode.sh`.
 5. **go-fuzz.** If `scripts/ci/run-go-fuzz.sh` carries a workaround for an
-   upstream Go bug, check whether `<new>` contains the fix. eshu#12501 deleted the
-   golang/go#82362 overlay that way; at `2d6bff996b` no overlay remains. Run
-   `bash scripts/ci/test-run-go-fuzz.sh` either way.
-6. **gosec.** No version change; confirm the SARIF count is still 0 (above).
-   Slow Go 1.26 runs need `timeout-minutes: >= 30`.
+   upstream Go bug, check whether `<new>` contains the fix. eshu#12501 deleted
+   the golang/go#82362 overlay (plus its trigger rows in
+   `.github/workflows/go-fuzz.yml`, `specs/ci-pr-workflows.d/go-fuzz.yml`, and
+   generated `docs/public/reference/ci-gates.md`); at `2d6bff996b` no overlay
+   remains. Run `bash scripts/ci/test-run-go-fuzz.sh` either way (and
+   `verify-ci-gates-registry.sh` below catches any stale trigger rows).
+6. **gosec.** No version change; CI runs the pinned gosec binary via
+   `scripts/precommit-go.sh gosec-all` (`security-scan.yml`) and gates on a
+   zero SARIF result count (above). Slow Go 1.26 runs need `timeout-minutes: >= 30`.
 
 Local proof before pushing PR 2: `govulncheck -scan package ./...` from `go/`
 (done when it prints "No vulnerabilities found."), `bash scripts/test-ci-image-compose.sh`,
