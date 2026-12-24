@@ -213,6 +213,35 @@ def check_live_enrollment(repo_dir, am_files, merge_base=""):
     return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled{gf_note}"}
 
 
+_C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def _parse_diff_path(raw, prefix=""):
+    s = raw[:-1] if raw.endswith("\t") else raw
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        inner, out, i, n = s[1:-1], bytearray(), 0, len(s) - 2
+        while i < n:
+            if inner[i] == "\\" and i + 1 < n:
+                nxt = inner[i + 1]
+                if nxt in "01234567":
+                    j = i + 2
+                    while j < min(i + 4, n) and inner[j] in "01234567":
+                        j += 1
+                    out.append(int(inner[i + 1 : j], 8) & 0xFF)
+                    i = j
+                    continue
+                if nxt in _C_ESCAPES:
+                    out.append(_C_ESCAPES[nxt])
+                    i += 2
+                    continue
+            out.extend(inner[i].encode("utf-8"))
+            i += 1
+        s = out.decode("utf-8", errors="replace")
+    if not prefix:
+        return None if s == "/dev/null" else s
+    return s[len(prefix) :] if s.startswith(prefix) else None
+
+
 def split_diff_by_file(diff_text):
     sections, cur_file, buf = {}, None, []
 
@@ -226,12 +255,16 @@ def split_diff_by_file(diff_text):
             _flush()
             cur_file, buf = None, [line]
             continue
-        if line.startswith("+++ b/"):
-            cur_file = line[6:]
+        if line.startswith("+++ "):
+            p = _parse_diff_path(line[4:], "b/")
+            if p is not None:
+                cur_file = p
         elif line.startswith("rename to ") and cur_file is None:
-            cur_file = line[10:]
-        elif line.startswith("--- a/") and cur_file is None:
-            cur_file = line[6:]
+            cur_file = _parse_diff_path(line[10:])
+        elif line.startswith("--- ") and cur_file is None:
+            p = _parse_diff_path(line[4:], "a/")
+            if p is not None:
+                cur_file = p
         buf.append(line)
     _flush()
     return sections
@@ -386,7 +419,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
             if any(f.endswith(".go") for f in changed_files):
                 dres = run_git(
                     repo_dir, "-c", "core.quotepath=false", "-c", "diff.noprefix=false",
-                    "diff", "-M", "-U1", merge_base, "HEAD", "--", "*.go",
+                    "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                    "-M", "-U1", merge_base, "HEAD", "--", "*.go",
                 )
                 if dres.returncode == 0:
                     file_diffs = split_diff_by_file(dres.stdout)
@@ -396,7 +430,8 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
         if any(f.endswith(".go") or f.endswith(".sql") for f in changed_files):
             dres = run_git(
                 repo_dir, "-c", "core.quotepath=false", "-c", "diff.noprefix=false",
-                "diff", "-M", "-U1", merge_base, "HEAD", "--", "*.go", "*.sql",
+                "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                "-M", "-U1", merge_base, "HEAD", "--", "*.go", "*.sql",
             )
             if dres.returncode == 0:
                 file_diffs = split_diff_by_file(dres.stdout)

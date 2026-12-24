@@ -277,3 +277,59 @@ git -C "${R_DELSQL}" checkout -q -b feat/del-sql
 git -C "${R_DELSQL}" rm -q pkg/q/old_query.go
 git -C "${R_DELSQL}" commit -q -m "delete go file containing CTE"
 expect_block "git push RED: deleted .go file CTE still caught by removed-sql-refs" "${R_DELSQL}" "git push" "removed-sql-refs"
+
+# 19f. Waiver laundering: removed waived/commented t.Skip("x") cannot cancel added unwaived t.Skip("x") -> FAIL
+R_LAUND="${WORK}/waiver-launder"
+init_repo "${R_LAUND}" "git@github.com:eshu-hq/eshu-collector-vulnintel.git" 0
+mkdir -p "${R_LAUND}/pkg/w"
+cat >"${R_LAUND}/pkg/w/w.go" <<'EOF'
+package w
+func Work() int { return 1 }
+EOF
+cat >"${R_LAUND}/pkg/w/w_test.go" <<'EOF'
+package w
+import "testing"
+func TestWork(t *testing.T) {
+	t.Skip("x") // waiver: legacy integration harness
+	_ = Work()
+}
+EOF
+git -C "${R_LAUND}" add -A && git -C "${R_LAUND}" commit -q -m "seed waived t.Skip line"
+git -C "${R_LAUND}" checkout -q -b feat/launder-skip
+cat >"${R_LAUND}/pkg/w/w_test.go" <<'EOF'
+package w
+import "testing"
+func TestWork(t *testing.T) {
+	t.Skip("x")
+	_ = Work()
+}
+EOF
+git -C "${R_LAUND}" add -A && git -C "${R_LAUND}" commit -q -m "strip waiver comment from t.Skip"
+expect_block "git push RED: removed t.Skip(\"x\") // waiver: ... cannot launder added unwaived t.Skip(\"x\")" "${R_LAUND}" "git push" "added-escape-hatches"
+
+# 19g. Space-containing Go file path (git appends trailing tab to +++ b/... header) + mnemonicPrefix -> FAIL
+R_SPACE="${WORK}/space-path-escape"
+init_repo "${R_SPACE}" "git@github.com:eshu-hq/eshu-collector-vulnintel.git" 0
+git -C "${R_SPACE}" config diff.mnemonicPrefix true
+mkdir -p "${R_SPACE}/sp ace"
+cat >"${R_SPACE}/sp ace/a b.go" <<'EOF'
+package spacepkg
+func Run() int { return 1 }
+EOF
+cat >"${R_SPACE}/sp ace/a b_test.go" <<'EOF'
+package spacepkg
+import "testing"
+func TestRun(t *testing.T) { _ = Run() }
+EOF
+git -C "${R_SPACE}" add -A && git -C "${R_SPACE}" commit -q -m "seed space path go files"
+git -C "${R_SPACE}" checkout -q -b feat/space-nosec
+cat >"${R_SPACE}/sp ace/a b.go" <<'EOF'
+package spacepkg
+func Run() int {
+	x := 1 // #nosec G104
+	return x
+}
+EOF
+printf '// touched\n' >>"${R_SPACE}/sp ace/a b_test.go"
+git -C "${R_SPACE}" add -A && git -C "${R_SPACE}" commit -q -m "add #nosec G104 in path with spaces"
+expect_block "git push RED: #nosec G104 in space-containing path sp ace/a b.go is caught" "${R_SPACE}" "git push" "added-escape-hatches"

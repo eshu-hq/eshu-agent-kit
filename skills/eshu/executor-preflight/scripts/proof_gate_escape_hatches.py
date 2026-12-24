@@ -122,6 +122,8 @@ def _extract_nolint_key(line, match):
     return tail if rest else None
 
 
+# Directive-tail keys handle identifier export-casing renames on moved lines via
+# strict 1-to-1 multiset consumption (t.Skip( stays exact-line-only, no laundering).
 def _consume(pool, used_removed, key):
     bucket = pool.get(key)
     while bucket:
@@ -155,7 +157,7 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None, read_head_fn=None)
                 no_str, code_only = _mask_go_line(line)
                 m = RE_T_SKIP.search(code_only)
                 if m:
-                    removed.append(("t.Skip(", exact, _extract_call_expr(line, m.start())))
+                    removed.append(("t.Skip(", exact, None))
                 m = RE_TIME_SLEEP.search(code_only)
                 if m:
                     removed.append(("time.Sleep(", exact, _extract_call_expr(line, m.start())))
@@ -178,8 +180,7 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None, read_head_fn=None)
                     raw_head = read_head_fn(repo_dir, rel) if (repo_dir and read_head_fn) else None
                     head_cache[rel] = _split_lf(raw_head) if raw_head is not None else None
                 if gate_parity.line_has_unwaived_t_skip(line, rel, lineno, head_cache[rel]):
-                    cm = RE_T_SKIP.search(code_only) or m
-                    added.append((rel, lineno, "t.Skip(", exact, _extract_call_expr(line, cm.start())))
+                    added.append((rel, lineno, "t.Skip(", exact, None))
             m = RE_TIME_SLEEP.search(code_only)
             if m:
                 added.append((rel, lineno, "time.Sleep(", exact, _extract_call_expr(line, m.start())))
