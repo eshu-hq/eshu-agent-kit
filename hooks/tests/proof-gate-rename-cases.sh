@@ -17,10 +17,11 @@ mkdir -p "${R_REN}/pkg/old" "${R_REN}/pkg/moved"
 cat >"${R_REN}/pkg/old/worker.go" <<'EOF'
 package old
 import "time"
-func Open(p string) string {
+const nvdSeedOpenNoFollow = 0
+func Open(seedPath string) string {
 	time.Sleep(10 * time.Millisecond)
-	_ = p // #nosec G304 -- operator-configured seed path
-	return p //nolint:gosec // fixed local fixture path
+	_ = nvdSeedOpenNoFollow // #nosec G304 -- operator-configured seed path
+	return seedPath //nolint:gosec // fixed local fixture path
 }
 EOF
 cat >"${R_REN}/pkg/old/worker_test.go" <<'EOF'
@@ -40,7 +41,7 @@ git -C "${R_REN}" mv pkg/old/worker_test.go pkg/moved/worker_test.go
 git -C "${R_REN}" commit -q -m "pure git mv of go files with pre-existing escape hatches"
 expect_allow "git push GREEN: pure git mv of .go files with #nosec, //nolint, t.Skip(, time.Sleep(" "${R_REN}" "git push"
 
-# 19b. Moved file with same-hunk identifier rename on #nosec and //nolint lines -> PASS
+# 19b. Moved file with package-move prefix-strip and export-case renames on #nosec and //nolint lines -> PASS
 git -C "${R_REN}" checkout -q -b feat/mv-rename-ident main
 mkdir -p "${R_REN}/pkg/moved"
 git -C "${R_REN}" mv pkg/old/worker.go pkg/moved/worker.go
@@ -48,10 +49,11 @@ git -C "${R_REN}" mv pkg/old/worker_test.go pkg/moved/worker_test.go
 cat >"${R_REN}/pkg/moved/worker.go" <<'EOF'
 package moved
 import "time"
-func OpenSeed(seedPath string) string {
+const SeedOpenNoFollow = 0
+func OpenSeed(SeedPath string) string {
 	time.Sleep(10 * time.Millisecond)
-	_ = seedPath // #nosec G304 -- operator-configured seed path
-	return seedPath //nolint:gosec // fixed local fixture path
+	_ = SeedOpenNoFollow // #nosec G304 -- operator-configured seed path
+	return SeedPath //nolint:gosec // fixed local fixture path
 }
 EOF
 cat >"${R_REN}/pkg/moved/worker_test.go" <<'EOF'
@@ -333,3 +335,155 @@ EOF
 printf '// touched\n' >>"${R_SPACE}/sp ace/a b_test.go"
 git -C "${R_SPACE}" add -A && git -C "${R_SPACE}" commit -q -m "add #nosec G104 in path with spaces"
 expect_block "git push RED: #nosec G104 in space-containing path sp ace/a b.go is caught" "${R_SPACE}" "git push" "added-escape-hatches"
+
+# 19h. Code-aware carried-line matching: hostile directive-tail reuse vs valid pkg.Ident drop
+# Probe 1 (reviewd P1): removing `_ = p // #nosec G304 -- reason A` in pkg/a and adding `_ = q // #nosec G304 -- reason A` in pkg/b -> FAIL
+git -C "${R_NEG}" checkout -q -b feat/hostile-p-to-q main
+mkdir -p "${R_NEG}/pkg/b"
+cat >"${R_NEG}/pkg/a/a.go" <<'EOF'
+package a
+import "time"
+func OldA(p string) string {
+	time.Sleep(time.Second)
+	_ = p // #nosec
+	return p //nolint:gosec // old nolint reason
+}
+EOF
+cat >"${R_NEG}/pkg/b/b.go" <<'EOF'
+package b
+func NewB(q string) string {
+	_ = q // #nosec G304 -- reason A
+	return q
+}
+EOF
+printf 'package b\nimport "testing"\nfunc TestNewB(t *testing.T) { _ = NewB("x") }\n' >"${R_NEG}/pkg/b/b_test.go"
+printf '// touched\n' >>"${R_NEG}/pkg/a/a_test.go"
+git -C "${R_NEG}" add -A && git -C "${R_NEG}" commit -q -m "relocate #nosec reason A onto unrelated variable q"
+expect_block "git push RED: removing _ = p // #nosec G304 -- reason A cannot cancel _ = q // #nosec G304 -- reason A" "${R_NEG}" "git push" "added-escape-hatches"
+
+# Probe 2: relocating `a() //nolint:errcheck` -> `dangerous() //nolint:errcheck`,
+# `os.Open(safe) // #nosec G304 -- reason` -> `exec.Command(safe) // #nosec G304 -- reason`,
+# and `safePath` -> `userInput` / `safe` -> `unsafe` -> FAIL each
+R_CODE="${WORK}/code-aware-escape"
+init_repo "${R_CODE}" "git@github.com:eshu-hq/eshu-collector-vulnintel.git" 0
+mkdir -p "${R_CODE}/pkg/a" "${R_CODE}/pkg/b"
+cat >"${R_CODE}/pkg/a/calls.go" <<'EOF'
+package a
+import "os"
+func a() {}
+func RunA(safe, safePath string) {
+	a() //nolint:errcheck
+	os.Open(safe) // #nosec G304 -- reason
+	_ = safePath // #nosec G304 -- validated path
+	_ = safe // #nosec G304 -- non-prefix check
+}
+EOF
+printf 'package a\nimport "testing"\nfunc TestRunA(t *testing.T) { RunA("x", "y") }\n' >"${R_CODE}/pkg/a/calls_test.go"
+git -C "${R_CODE}" add -A && git -C "${R_CODE}" commit -q -m "seed code-aware escape repo"
+
+git -C "${R_CODE}" checkout -q -b feat/nolint-call-swap main
+mkdir -p "${R_CODE}/pkg/b"
+cat >"${R_CODE}/pkg/a/calls.go" <<'EOF'
+package a
+import "os"
+func RunA(safe, safePath string) {
+	os.Open(safe) // #nosec G304 -- reason
+	_ = safePath // #nosec G304 -- validated path
+	_ = safe // #nosec G304 -- non-prefix check
+}
+EOF
+cat >"${R_CODE}/pkg/b/b.go" <<'EOF'
+package b
+func dangerous() {}
+func RunB() {
+	dangerous() //nolint:errcheck
+}
+EOF
+printf 'package b\nimport "testing"\nfunc TestRunB(t *testing.T) { RunB() }\n' >"${R_CODE}/pkg/b/b_test.go"
+printf '// touched\n' >>"${R_CODE}/pkg/a/calls_test.go"
+git -C "${R_CODE}" add -A && git -C "${R_CODE}" commit -q -m "swap a() for dangerous() on //nolint:errcheck"
+expect_block "git push RED: a() //nolint:errcheck cannot cancel dangerous() //nolint:errcheck" "${R_CODE}" "git push" "added-escape-hatches"
+
+git -C "${R_CODE}" checkout -q -b feat/nosec-exec-swap main
+mkdir -p "${R_CODE}/pkg/b"
+cat >"${R_CODE}/pkg/a/calls.go" <<'EOF'
+package a
+func a() {}
+func RunA(safe, safePath string) {
+	a() //nolint:errcheck
+	_ = safePath // #nosec G304 -- validated path
+	_ = safe // #nosec G304 -- non-prefix check
+}
+EOF
+cat >"${R_CODE}/pkg/b/b.go" <<'EOF'
+package b
+import "os/exec"
+func RunB(safe string) {
+	exec.Command(safe) // #nosec G304 -- reason
+}
+EOF
+printf 'package b\nimport "testing"\nfunc TestRunB(t *testing.T) { RunB("echo") }\n' >"${R_CODE}/pkg/b/b_test.go"
+printf '// touched\n' >>"${R_CODE}/pkg/a/calls_test.go"
+git -C "${R_CODE}" add -A && git -C "${R_CODE}" commit -q -m "swap os.Open(safe) for exec.Command(safe) on #nosec"
+expect_block "git push RED: os.Open(safe) // #nosec cannot cancel exec.Command(safe) // #nosec" "${R_CODE}" "git push" "added-escape-hatches"
+
+git -C "${R_CODE}" checkout -q -b feat/nosec-unrelated-ident main
+cat >"${R_CODE}/pkg/a/calls.go" <<'EOF'
+package a
+import "os"
+func a() {}
+func RunA(safe, userInput string) {
+	a() //nolint:errcheck
+	os.Open(safe) // #nosec G304 -- reason
+	_ = userInput // #nosec G304 -- validated path
+	_ = safe // #nosec G304 -- non-prefix check
+}
+EOF
+printf '// touched\n' >>"${R_CODE}/pkg/a/calls_test.go"
+git -C "${R_CODE}" add -A && git -C "${R_CODE}" commit -q -m "rename safePath to userInput on #nosec line"
+expect_block "git push RED: safePath // #nosec cannot cancel userInput // #nosec" "${R_CODE}" "git push" "added-escape-hatches"
+
+git -C "${R_CODE}" checkout -q -b feat/nosec-unsafe-suffix main
+cat >"${R_CODE}/pkg/a/calls.go" <<'EOF'
+package a
+import "os"
+func a() {}
+func RunA(unsafe, safePath string) {
+	a() //nolint:errcheck
+	os.Open(unsafe) // #nosec G304 -- reason
+	_ = safePath // #nosec G304 -- validated path
+	_ = unsafe // #nosec G304 -- non-prefix check
+}
+EOF
+printf '// touched\n' >>"${R_CODE}/pkg/a/calls_test.go"
+git -C "${R_CODE}" add -A && git -C "${R_CODE}" commit -q -m "rename safe to unsafe on #nosec line"
+expect_block "git push RED: safe // #nosec cannot cancel unsafe // #nosec" "${R_CODE}" "git push" "added-escape-hatches"
+
+# Legitimate pkg.Ident <-> ident qualifier drop when moving into package directory -> PASS
+R_QUAL="${WORK}/qual-drop-escape"
+init_repo "${R_QUAL}" "git@github.com:eshu-hq/eshu-collector-vulnintel.git" 0
+mkdir -p "${R_QUAL}/internal/nvd"
+cat >"${R_QUAL}/caller.go" <<'EOF'
+package main
+import "example.com/m/internal/nvd"
+func OpenCaller() int {
+	return nvd.SeedOpenNoFollow // #nosec G304 -- operator-configured seed flag
+}
+EOF
+printf 'package main\nimport "testing"\nfunc TestOpenCaller(t *testing.T) { _ = OpenCaller() }\n' >"${R_QUAL}/caller_test.go"
+printf 'package nvd\nconst SeedOpenNoFollow = 1\n' >"${R_QUAL}/internal/nvd/seed.go"
+printf 'package nvd\nimport "testing"\nfunc TestSeed(t *testing.T) { _ = SeedOpenNoFollow }\n' >"${R_QUAL}/internal/nvd/seed_test.go"
+git -C "${R_QUAL}" add -A && git -C "${R_QUAL}" commit -q -m "seed pkg.Ident caller"
+git -C "${R_QUAL}" checkout -q -b feat/move-into-nvd
+printf 'package main\nfunc OpenCaller() int { return 1 }\n' >"${R_QUAL}/caller.go"
+printf '// touched\n' >>"${R_QUAL}/caller_test.go"
+cat >"${R_QUAL}/internal/nvd/seed.go" <<'EOF'
+package nvd
+const SeedOpenNoFollow = 1
+func OpenSeed() int {
+	return SeedOpenNoFollow // #nosec G304 -- operator-configured seed flag
+}
+EOF
+printf '// touched\n' >>"${R_QUAL}/internal/nvd/seed_test.go"
+git -C "${R_QUAL}" add -A && git -C "${R_QUAL}" commit -q -m "move nvd.SeedOpenNoFollow call into internal/nvd"
+expect_allow "git push GREEN: moving nvd.SeedOpenNoFollow into internal/nvd drops qualifier on carried #nosec" "${R_QUAL}" "git push"
