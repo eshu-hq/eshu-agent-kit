@@ -472,6 +472,8 @@ fi
 . "${KIT}/hooks/tests/proof-gate-r5-cases.sh"
 # shellcheck source=hooks/tests/proof-gate-isolation-cases.sh
 . "${KIT}/hooks/tests/proof-gate-isolation-cases.sh"
+# shellcheck source=hooks/tests/proof-gate-rename-cases.sh
+. "${KIT}/hooks/tests/proof-gate-rename-cases.sh"
 
 printf '\ntest-proof-gate: %d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

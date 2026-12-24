@@ -26,16 +26,17 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import preflight_reviewd_parity as parity  # noqa: E402
+import proof_gate_escape_hatches as escape_hatches  # noqa: E402
 import proof_gate_parity as gate_parity  # noqa: E402
 import proof_gate_perf_evidence as perf_evidence  # noqa: E402
 import proof_gate_rules as rules  # noqa: E402
 
 PG_CONTRACT_PATH = "scripts/lib/postgres_scheduled_contract.py"
-RE_STRING_LIT = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|\'(?:\\.|[^\'\\])*\'')
-RE_T_SKIP = re.compile(r"\bt\.Skipf?\s*\(")
-RE_TIME_SLEEP = re.compile(r"\btime\.Sleep\s*\(")
-RE_NOLINT = re.compile(r"//\s*nolint\b")
-RE_NOSEC = re.compile(r"(?://|/\*)\s*#nosec\b")
+RE_STRING_LIT = escape_hatches.RE_STRING_LIT
+RE_T_SKIP = escape_hatches.RE_T_SKIP
+RE_TIME_SLEEP = escape_hatches.RE_TIME_SLEEP
+RE_NOLINT = escape_hatches.RE_NOLINT
+RE_NOSEC = escape_hatches.RE_NOSEC
 
 
 def run_git(repo_dir, *args):
@@ -212,21 +213,60 @@ def check_live_enrollment(repo_dir, am_files, merge_base=""):
     return {"name": "pr-live-enrollment", "status": "PASS", "detail": f"all {len(gated_files)} gated *_test.go file(s) enrolled{gf_note}"}
 
 
+_C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def _parse_diff_path(raw, prefix=""):
+    s = raw[:-1] if raw.endswith("\t") else raw
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        inner, out, i, n = s[1:-1], bytearray(), 0, len(s) - 2
+        while i < n:
+            if inner[i] == "\\" and i + 1 < n:
+                nxt = inner[i + 1]
+                if nxt in "01234567":
+                    j = i + 2
+                    while j < min(i + 4, n) and inner[j] in "01234567":
+                        j += 1
+                    out.append(int(inner[i + 1 : j], 8) & 0xFF)
+                    i = j
+                    continue
+                if nxt in _C_ESCAPES:
+                    out.append(_C_ESCAPES[nxt])
+                    i += 2
+                    continue
+            out.extend(inner[i].encode("utf-8"))
+            i += 1
+        s = out.decode("utf-8", errors="replace")
+    if not prefix:
+        return None if s == "/dev/null" else s
+    return s[len(prefix) :] if s.startswith(prefix) else None
+
+
 def split_diff_by_file(diff_text):
     sections, cur_file, buf = {}, None, []
+
+    def _flush():
+        if cur_file and buf:
+            text = "\n".join(buf)
+            sections[cur_file] = f"{sections[cur_file]}\n{text}" if cur_file in sections else text
+
     for line in _split_lf(diff_text):
         if line.startswith("diff --git "):
-            if cur_file and buf:
-                sections[cur_file] = "\n".join(buf)
+            _flush()
             cur_file, buf = None, [line]
             continue
-        if line.startswith("+++ b/"):
-            cur_file = line[6:]
-        elif line.startswith("--- a/") and cur_file is None:
-            cur_file = line[6:]
+        if line.startswith("+++ "):
+            p = _parse_diff_path(line[4:], "b/")
+            if p is not None:
+                cur_file = p
+        elif line.startswith("rename to ") and cur_file is None:
+            cur_file = _parse_diff_path(line[10:])
+        elif line.startswith("--- ") and cur_file is None:
+            p = _parse_diff_path(line[4:], "a/")
+            if p is not None:
+                cur_file = p
         buf.append(line)
-    if cur_file and buf:
-        sections[cur_file] = "\n".join(buf)
+    _flush()
     return sections
 
 
@@ -276,58 +316,9 @@ def check_removed_sql_from_diff(repo_dir, changed_set, file_diffs):
 
 
 def check_escape_hatches_from_diff(file_diffs, repo_dir=None):
-    hits, bad_files, has_nosec, head_cache = [], set(), False, {}
-    for rel, fdiff in file_diffs.items():
-        low = rel.lower()
-        if not low.endswith(".go") or "testdata/" in low or low.startswith("testdata/"):
-            continue
-        cur_line = 0
-        for raw in _split_lf(fdiff):
-            if raw.startswith("@@ "):
-                m = re.search(r"\+(\d+)", raw)
-                cur_line = int(m.group(1)) if m else 0
-                continue
-            if raw.startswith("+++") or raw.startswith("---"):
-                continue
-            if raw.startswith(" "):
-                cur_line += 1
-                continue
-            if not raw.startswith("+"):
-                continue
-            line, lineno = raw[1:], cur_line
-            cur_line += 1
-            no_str = RE_STRING_LIT.sub('""', line)
-            code_only = RE_STRING_LIT.sub('""', gate_parity.strip_go_line_comments(line))
-            found = []
-            if RE_T_SKIP.search(line):
-                if rel not in head_cache:
-                    raw_head = _read_head_file(repo_dir, rel) if repo_dir else None
-                    head_cache[rel] = _split_lf(raw_head) if raw_head is not None else None
-                if gate_parity.line_has_unwaived_t_skip(line, rel, lineno, head_cache[rel]):
-                    found.append("t.Skip(")
-            if RE_TIME_SLEEP.search(code_only):
-                found.append("time.Sleep(")
-            if RE_NOLINT.search(no_str):
-                found.append("//nolint")
-            if RE_NOSEC.search(no_str):
-                found.append("#nosec")
-                has_nosec = True
-            if found:
-                bad_files.add(rel)
-                hits.append(f"{rel}:{lineno}: added {', '.join(found)}")
-
-    if hits:
-        reread = [".agents/skills/golang-engineering/SKILL.md"]
-        if has_nosec:
-            reread.append(".agents/skills/security-scan-gates/SKILL.md")
-        return {
-            "name": "added-escape-hatches",
-            "status": "FAIL",
-            "detail": "; ".join(hits[:5]) + (f" (+{len(hits) - 5} more)" if len(hits) > 5 else ""),
-            "files": sorted(bad_files),
-            "reread": reread,
-        }
-    return {"name": "added-escape-hatches", "status": "PASS", "detail": "no added Go escape hatches"}
+    return escape_hatches.check_escape_hatches_from_diff(
+        file_diffs, repo_dir=repo_dir, read_head_fn=_read_head_file,
+    )
 
 
 def check_cited_shas_fast(repo_dir, head_sha, merge_base, body_file, body_text):
@@ -424,18 +415,24 @@ def evaluate(repo_arg=".", base_arg="", mode="push", body_file="", trusted_root=
         )
         if checks is not None:
             delegated_gate = gate_parity.REPO_GATE_REL
-            go_files = [f for f in changed_files if f.endswith(".go")]
             file_diffs = {}
-            if go_files:
-                dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_files)
+            if any(f.endswith(".go") for f in changed_files):
+                dres = run_git(
+                    repo_dir, "-c", "core.quotepath=false", "-c", "diff.noprefix=false",
+                    "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                    "-M", "-U1", merge_base, "HEAD", "--", "*.go",
+                )
                 if dres.returncode == 0:
                     file_diffs = split_diff_by_file(dres.stdout)
             checks.append(check_escape_hatches_from_diff(file_diffs, repo_dir=repo_dir))
     if checks is None:
-        go_sql_files = [f for f in changed_files if f.endswith(".go") or f.endswith(".sql")]
         file_diffs = {}
-        if go_sql_files:
-            dres = run_git(repo_dir, "diff", "-U1", merge_base, "HEAD", "--", *go_sql_files)
+        if any(f.endswith(".go") or f.endswith(".sql") for f in changed_files):
+            dres = run_git(
+                repo_dir, "-c", "core.quotepath=false", "-c", "diff.noprefix=false",
+                "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                "-M", "-U1", merge_base, "HEAD", "--", "*.go", "*.sql",
+            )
             if dres.returncode == 0:
                 file_diffs = split_diff_by_file(dres.stdout)
         checks = [
