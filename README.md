@@ -101,4 +101,4 @@ required check. You can run the lanes locally first with the commands in
 ## Contributing, security, and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for lanes and proof expectations.
-The license is MIT; see [LICENSE](LICENSE). Report security problems privately through [GitHub Private Vulnerability Reporting](https://github.com/eshu-hq/eshu/security/advisories/new); see the [organization security policy](https://github.com/eshu-hq/.github/blob/main/SECURITY.md). Do not open a public issue for a vulnerability.
+The license is MIT; see [LICENSE](LICENSE). Report security problems privately through [GitHub Private Vulnerability Reporting](https://github.com/eshu-hq/eshu/security/advisories/new); see the [organization security policy](https://github.com/eshu-hq/eshu/blob/main/SECURITY.md). Do not open a public issue for a vulnerability.
