@@ -206,16 +206,19 @@ def _tokenize_go_code(src):
     return tuple(toks)
 
 
+def _dir_pkg_names(rel):
+    if not rel:
+        return frozenset()
+    base = posixpath.basename(posixpath.dirname(rel.replace("\\", "/"))).lower()
+    return frozenset(
+        cand
+        for cand in (base, re.sub(r"[^a-z0-9]", "", base))
+        if len(cand) >= 2 and re.fullmatch(r"[a-z0-9_]+", cand)
+    )
+
+
 def _pkg_names_for_pair(old_rel, new_rel):
-    names = set()
-    for rel in (old_rel, new_rel):
-        if not rel:
-            continue
-        base = posixpath.basename(posixpath.dirname(rel.replace("\\", "/"))).lower()
-        for cand in (base, re.sub(r"[^a-z0-9]", "", base)):
-            if len(cand) >= 2 and re.fullmatch(r"[a-z0-9_]+", cand):
-                names.add(cand)
-    return names
+    return _dir_pkg_names(old_rel) | _dir_pkg_names(new_rel)
 
 
 def _is_destutter_rename(old_id, new_id, pkg_names):
@@ -254,24 +257,25 @@ def _is_pkg_move_ident_rename(old_id, new_id, pkg_names):
         return False
     if old_id.lower() == new_id.lower():
         return True
-    if len(old_id) == len(new_id):
+    if not pkg_names or len(old_id) == len(new_id):
         return False
     short_id, long_id = (old_id, new_id) if len(old_id) < len(new_id) else (new_id, old_id)
     short_low, long_low = short_id.lower(), long_id.lower()
     k = len(long_id) - len(short_id)
-    if len(short_low) >= 4 and k >= 2 and long_low.endswith(short_low):
-        if long_id[k].isupper() or long_id[k - 1] == "_" or long_id[k] == "_":
+    if len(short_low) >= 2 and k >= 2 and long_low.endswith(short_low):
+        prefix = long_low[:k].rstrip("_")
+        if len(prefix) >= 2 and prefix in pkg_names and (long_id[k].isupper() or long_id[k - 1] == "_" or long_id[k] == "_"):
             return True
     return _is_destutter_rename(old_id, new_id, pkg_names)
 
 
-def _is_valid_pkg_qual_drop(pkg, member, bare, pkg_names):
+def _is_valid_pkg_qual_drop(pkg, member, bare, target_pkg_names, pkg_names):
     if not (pkg[0].islower() and member[0].isupper()):
         return False
     if member in _LOCKED_IDENTS or bare in _LOCKED_IDENTS:
         return False
     pkg_low = pkg.lower()
-    if pkg_low in _STDLIB_QUALIFIERS and pkg_low not in pkg_names:
+    if not target_pkg_names or pkg_low not in target_pkg_names:
         return False
     if member.lower() == bare.lower() or (pkg_low + member.lower()) == bare.lower():
         return True
@@ -287,7 +291,7 @@ def _is_bare_const_rhs(toks):
     )
 
 
-def _match_code_tokens(old_toks, new_toks, pkg_names):
+def _match_code_tokens(old_toks, new_toks, pkg_names, src_pkg_names=frozenset(), dst_pkg_names=frozenset()):
     if not old_toks or not new_toks:
         return False
     if old_toks[0] == ("KW", "const") and new_toks[0] != ("KW", "const") and _is_bare_const_rhs(old_toks[1:]) and _is_bare_const_rhs(new_toks):
@@ -316,11 +320,11 @@ def _match_code_tokens(old_toks, new_toks, pkg_names):
             return False
         old_sel, new_sel = _is_root_sel(old_toks, i, m), _is_root_sel(new_toks, j, n)
         if old_sel and (j == 0 or new_toks[j - 1] != ("OP", ".")) and new_toks[j][0] == "ID":
-            if _is_valid_pkg_qual_drop(old_toks[i][1], old_toks[i + 2][1], new_toks[j][1], pkg_names) and _step(i + 3, j + 1):
+            if _is_valid_pkg_qual_drop(old_toks[i][1], old_toks[i + 2][1], new_toks[j][1], dst_pkg_names, pkg_names) and _step(i + 3, j + 1):
                 memo[state] = True
                 return True
         if new_sel and (i == 0 or old_toks[i - 1] != ("OP", ".")) and old_toks[i][0] == "ID":
-            if _is_valid_pkg_qual_drop(new_toks[j][1], new_toks[j + 2][1], old_toks[i][1], pkg_names) and _step(i + 1, j + 3):
+            if _is_valid_pkg_qual_drop(new_toks[j][1], new_toks[j + 2][1], old_toks[i][1], src_pkg_names, pkg_names) and _step(i + 1, j + 3):
                 memo[state] = True
                 return True
         if old_sel and new_sel:
@@ -435,10 +439,12 @@ def check_escape_hatches_from_diff(file_diffs, repo_dir=None, read_head_fn=None)
         if matched_added[aidx] or dir_key is None or not code_toks:
             continue
         cands = sorted(by_dir.get((kind, dir_key), ()), key=lambda r: 0 if removed[r][4] == dst_rel else 1)
+        dst_pkgs = _dir_pkg_names(dst_rel)
         for ridx in cands:
             if used_removed[ridx] or not removed[ridx][3]:
                 continue
-            if _match_code_tokens(removed[ridx][3], code_toks, _pkg_names_for_pair(removed[ridx][4], dst_rel)):
+            src_pkgs = _dir_pkg_names(removed[ridx][4])
+            if _match_code_tokens(removed[ridx][3], code_toks, src_pkgs | dst_pkgs, src_pkgs, dst_pkgs):
                 used_removed[ridx] = True
                 matched_added[aidx] = True
                 break
