@@ -54,11 +54,11 @@ jobs:
       workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
       # dorny/paths-filter v3.
-      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
         id: filter
         with:
           filters: |
@@ -102,7 +102,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: Install shellcheck and shfmt
@@ -147,7 +147,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: Install ripgrep (test scripts shell out to rg)
@@ -195,7 +195,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: Staleness drift gate (a stale doc fails the lane)
@@ -236,7 +236,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: actionlint (pinned release binary)
@@ -253,7 +253,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: Tag matches VERSION, package.json, and plugin.json
@@ -272,7 +272,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # actions/checkout v5.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
       - name: File or update the link-rot issue when docs failed
