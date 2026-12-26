@@ -20,9 +20,9 @@ paths:
 ---
 ```
 
-Read [Cypher Performance](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/cypher-performance.md)
+Read [Cypher Performance](https://github.com/eshu-hq/eshu/blob/main/docs/internal/gates/cypher-performance.md)
 before changing hot-path Cypher, graph writes, or schema DDL. For NornicDB
-behavior, [NornicDB Pitfalls](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/nornicdb-pitfalls.md)
+behavior, [NornicDB Pitfalls](https://github.com/eshu-hq/eshu/blob/main/docs/internal/nornicdb/pitfalls.md)
 documents where the backend diverges from what the query text implies.
 
 ## `go-packages` — Eshu package paths
@@ -141,7 +141,7 @@ where its process differs; the skill text never names Eshu paths directly.
 
 An Eshu repo fills the generic contract's `[fill-in: …]` placeholders with
 these. The event contract is
-[`go/cmd/pr-watch/doc.go`](https://github.com/eshu-hq/eshu/blob/main/go/cmd/pr-watch/doc.go).
+[`go/internal/devcmd/pr-watch/doc.go`](https://github.com/eshu-hq/eshu/blob/main/go/internal/devcmd/pr-watch/doc.go).
 
 - Watcher command: build once, then run in the background over every PR the
   session owns (`-dir` is the repo root; each output line is one event):

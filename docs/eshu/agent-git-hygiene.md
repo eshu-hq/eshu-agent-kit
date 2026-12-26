@@ -12,7 +12,7 @@ Before every push (except row 4a, tier S, or an owner push order; see Rebase Wai
 
 **Optional deeper preflights:** run `make pre-pr` for queue/lease/claim, schema DDL, hot-path Cypher/graph writes, `go/internal/ifa`, or reducer projection/materialization (adds hermetic Ifá rows; live Ifá cells run in CI). Prefer `make pre-pr-full` for package moves (build tags can hide files from `./...`).
 
-**`main` ruleset** (`gh api repos/eshu-hq/eshu/rules/branches/main`): required contexts are `go-core-complete` and `go-race-complete` (`required-gates-complete` still runs, currently non-required). Strict mode is off and `main` has no merge queue — run the [pre-push merge step](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/local-testing/pre-push-merge.md) locally. Post-merge reds are tracked by the [Main Health Watcher](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/local-testing/main-health-watcher.md).
+**`main` ruleset** (`gh api repos/eshu-hq/eshu/rules/branches/main`): required contexts are `go-core-complete` and `go-race-complete` (`required-gates-complete` still runs, currently non-required). Strict mode is off and `main` has no merge queue — run the [pre-push merge step](https://github.com/eshu-hq/eshu/blob/main/docs/internal/testing/pre-push-merge.md) locally. Post-merge reds are tracked by the [Main Health Watcher](https://github.com/eshu-hq/eshu/blob/main/docs/internal/testing/main-health-watcher.md).
 
 ### When a PR may merge
 

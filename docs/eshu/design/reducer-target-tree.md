@@ -20,7 +20,7 @@ git on every run against two write-once baselines (`baseline-cap.tsv`,
 - Shrinking, swapping, or renaming inside a directory needs no action. Growing a
   directory past `max(40, base count)` requires a `Dirgate-Growth:` trailer in
   the adding commit (syntax in
-  [Dirgate-Growth trailer](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/local-testing/dirgate-growth-trailer.md)).
+  [Dirgate-Growth trailer](https://github.com/eshu-hq/eshu/blob/main/docs/internal/testing/dirgate-growth-trailer.md)).
 - Concurrent PRs adding files to the same directory each carry their own `+1`
   trailer against the base they merge onto; if both land unwaived, the second
   push turns red and a one-commit repair PR adds the missing trailer.
