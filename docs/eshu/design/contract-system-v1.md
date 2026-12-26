@@ -76,7 +76,7 @@ Incremental by family (no big-bang JSONB/cassette migration):
 2. Migrate AWS/IAM/security-group first (delete duplicated constants; add `input_invalid` tests).
 3. Land schema-diff gate with first schemas; payload-usage manifest after two families.
 4. Land additive registry v1 fields, guarantees doc, fixture packs, conformance payload validation.
-5. Migrate remaining families per cutover order (required before `ready_for_cutover`, per [Extraction Criteria](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/collector-extraction-policy.md#extraction-criteria)).
+5. Migrate remaining families per cutover order (required before `ready_for_cutover`, per [Extraction Criteria](https://github.com/eshu-hq/eshu/blob/main/docs/internal/gates/collector-extraction-policy.md#extraction-criteria)).
 6. PagerDuty cutover: external repo, pinned contracts/fixtures, dual-run parity window, remove in-tree copy.
 
 Non-goals: not gRPC; not exactly-once; not a reducer plugin system (truth synthesis stays core-owned).
