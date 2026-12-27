@@ -41,6 +41,7 @@ old_eshu_bin="${work}/old-eshu"
 fallback_mcp_bin="${work}/fallback-mcp"
 empty_bin="${work}/empty"
 mkdir -p "${stub_bin}" "${only_eshu_bin}" "${only_mcp_bin}" "${old_eshu_bin}" "${fallback_mcp_bin}" "${empty_bin}"
+stub_bin_abs="$(cd "${stub_bin}" && pwd -P)"
 
 cat >"${stub_bin}/eshu" <<'EOF'
 #!/usr/bin/env bash
@@ -160,10 +161,10 @@ rc_env=$?
 if [ "${rc_env}" -eq 0 ] &&
 	grep -q '\[mcp_servers\.eshu_local\]' <<<"${out_env}" &&
 	grep -qx -- "local index --worktree ${repo_abs}" "${log_env}" &&
-	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin}/eshu" "${log_env}" &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin_abs}/eshu" "${log_env}" &&
 	grep -qx -- "local hooks snippet --client codex --worktree ${repo_abs}" "${log_env}" &&
-	grep -q -- "command = \"${stub_bin}/eshu\"" <<<"${out_env}" &&
-	grep -q -- "ESHU_MCP_BIN = \"${stub_bin}/eshu-mcp\"" <<<"${out_env}"; then
+	grep -q -- "command = \"${stub_bin_abs}/eshu\"" <<<"${out_env}" &&
+	grep -q -- "ESHU_MCP_BIN = \"${stub_bin_abs}/eshu-mcp\"" <<<"${out_env}"; then
 	ok "ESHU_BIN and ESHU_MCP_BIN overrides pass --binary to hooks and print snippet override note"
 else
 	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_env}" "${out_env}" "$(cat "${log_env}" 2>/dev/null || true)" >&2
@@ -281,17 +282,32 @@ else
 	no "non-git worktree skips hooks cleanly and completes index and snippet"
 fi
 
-# 12. Falls back to `eshu-mcp-server` on PATH when `eshu-mcp` is absent.
+# 12. Falls back to `eshu-mcp-server` on PATH when `eshu-mcp` is absent without printing override note.
 log_fb="${work}/fb.log"
 out_fb="$(PATH="${fallback_mcp_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG="${log_fb}" bash "${SETUP}" --worktree "${repo}" --dry-run 2>&1)"
 rc_fb=$?
 if [ "${rc_fb}" -eq 0 ] &&
 	grep -q "eshu-mcp: ${fallback_mcp_bin}/eshu-mcp-server" <<<"${out_fb}" &&
+	! grep -q 'Non-PATH binary override detected' <<<"${out_fb}" &&
 	grep -qx -- "local hooks snippet --client claude --worktree ${repo_abs}" "${log_fb}"; then
-	ok "accepts eshu-mcp-server fallback on PATH"
+	ok "accepts eshu-mcp-server fallback on PATH without override note"
 else
 	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_fb}" "${out_fb}" "$(cat "${log_fb}" 2>/dev/null || true)" >&2
-	no "accepts eshu-mcp-server fallback on PATH"
+	no "accepts eshu-mcp-server fallback on PATH without override note"
+fi
+
+# 13. Relative ESHU_BIN / ESHU_MCP_BIN paths are resolved to absolute paths for hooks and NOTE.
+log_rel="${work}/rel.log"
+out_rel="$(cd "${work}" && PATH="${empty_bin}:/usr/bin:/bin" ESHU_BIN="bin/eshu" ESHU_MCP_BIN="bin/eshu-mcp" STUB_LOG="${log_rel}" bash "${SETUP}" --worktree "${repo}" --client claude 2>&1)"
+rc_rel=$?
+if [ "${rc_rel}" -eq 0 ] &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin_abs}/eshu" "${log_rel}" &&
+	grep -q -- "\"command\": \"${stub_bin_abs}/eshu\"" <<<"${out_rel}" &&
+	grep -q -- "\"ESHU_MCP_BIN\": \"${stub_bin_abs}/eshu-mcp\"" <<<"${out_rel}"; then
+	ok "relative ESHU_BIN and ESHU_MCP_BIN resolve to absolute paths for hooks and snippet note"
+else
+	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_rel}" "${out_rel}" "$(cat "${log_rel}" 2>/dev/null || true)" >&2
+	no "relative ESHU_BIN and ESHU_MCP_BIN resolve to absolute paths for hooks and snippet note"
 fi
 
 if [ "${failed}" -gt 0 ]; then

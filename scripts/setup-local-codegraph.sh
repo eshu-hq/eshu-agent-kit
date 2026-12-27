@@ -49,12 +49,13 @@ need_val() {
 }
 
 resolve_bin() {
-	local override="$1" fallback="$2" candidate=""
+	local override="$1" fallback="$2" candidate="" dir=""
 	if [ -n "${override}" ]; then
 		case "${override}" in
 		*/*)
 			if [ -f "${override}" ] && [ -x "${override}" ]; then
-				printf '%s\n' "${override}"
+				dir="$(cd "$(dirname "${override}")" && pwd -P)"
+				printf '%s/%s\n' "${dir%/}" "$(basename "${override}")"
 				return 0
 			fi
 			return 1
@@ -76,6 +77,13 @@ resolve_bin() {
 		return 0
 	fi
 	return 1
+}
+
+escape_quoted() {
+	local s="$1"
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	printf '%s' "${s}"
 }
 
 worktree=""
@@ -254,13 +262,15 @@ if [ -n "${ESHU_BIN:-}" ] || [ -n "${ESHU_MCP_BIN:-}" ] || [ "${path_eshu}" != "
 	needs_snippet_override=1
 fi
 if [ "${needs_snippet_override}" -eq 1 ]; then
+	eshu_bin_q="$(escape_quoted "${eshu_bin}")"
+	eshu_mcp_bin_q="$(escape_quoted "${eshu_mcp_bin}")"
 	printf '\nNOTE: Non-PATH binary override detected; update the snippet above before registering it:\n'
 	if [ "${client}" = "codex" ]; then
-		printf '  command = "%s"\n' "${eshu_bin}"
+		printf '  command = "%s"\n' "${eshu_bin_q}"
 		printf '  [mcp_servers.eshu_local.env]\n'
-		printf '  ESHU_MCP_BIN = "%s"\n' "${eshu_mcp_bin}"
+		printf '  ESHU_MCP_BIN = "%s"\n' "${eshu_mcp_bin_q}"
 	else
-		printf '  "command": "%s"\n' "${eshu_bin}"
-		printf '  "env": { "ESHU_MCP_BIN": "%s" }\n' "${eshu_mcp_bin}"
+		printf '  "command": "%s"\n' "${eshu_bin_q}"
+		printf '  "env": { "ESHU_MCP_BIN": "%s" }\n' "${eshu_mcp_bin_q}"
 	fi
 fi
