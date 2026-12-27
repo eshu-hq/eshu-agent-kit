@@ -72,6 +72,7 @@ and what happens when a path is already taken.
 | --- | --- |
 | [Docs index](docs/README.md) | Every docs section, grouped |
 | [Install and configure](docs/guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
+| [Local SQLite code-graph setup](docs/guides/local-codegraph-setup.md) | One-command zero-Docker SQLite index, git hooks, and stdio MCP snippet |
 | [Pin a product repo](docs/guides/pin-a-product-repo.md) | Pinning a kit version and upgrading a repo overlay |
 | [Reference](docs/reference/README.md) | Kit components and how support differs per harness |
 | [Architecture](docs/architecture/README.md) | How skills, roles, hooks, and rules fit together |

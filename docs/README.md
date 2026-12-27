@@ -8,6 +8,7 @@ repos, installed by version instead of copy-pasted per repo.
 | Doc | What's in it |
 | --- | --- |
 | [Install and configure](guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
+| [Local SQLite code-graph setup](guides/local-codegraph-setup.md) | One-command zero-Docker SQLite index, git hooks, and stdio MCP snippet |
 | [Pin a product repo](guides/pin-a-product-repo.md) | Pin a kit version and upgrade a repo overlay |
 | [Go repo gates](guides/go-repo-gates.md) | Adopt the shared Go lint, depguard, and dead-code baseline |
 | [Replay evals](guides/replay-evals.md) | Measure whether a loaded skill changes agent outcomes |
