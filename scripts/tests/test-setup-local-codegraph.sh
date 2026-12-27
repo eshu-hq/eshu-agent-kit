@@ -234,7 +234,7 @@ else
 	no "--go-typecheck forwards --go-typecheck to eshu local index"
 fi
 
-# 9. Default --worktree resolves git toplevel from a nested subdir and re-runs idempotently.
+# 9. Default --worktree resolves git toplevel from a nested subdir and re-runs cleanly with identical invocations.
 git_repo="${work}/git-repo"
 mkdir -p "${git_repo}/sub/dir"
 git -C "${git_repo}" init -q
@@ -248,10 +248,10 @@ if [ "${rc_idem1}" -eq 0 ] && [ "${rc_idem2}" -eq 0 ] &&
 	[ "$(grep -cx -- "local index --worktree ${git_repo_abs}" "${log_idem}")" -eq 2 ] &&
 	[ "$(grep -cx -- "local hooks install --worktree ${git_repo_abs} --binary ${stub_bin}/eshu" "${log_idem}")" -eq 2 ] &&
 	[ "$(grep -cx -- "local hooks snippet --client claude --worktree ${git_repo_abs}" "${log_idem}")" -eq 2 ]; then
-	ok "default --worktree resolves git toplevel from a subdir and re-runs idempotently"
+	ok "default --worktree resolves git toplevel from a subdir and re-runs cleanly"
 else
 	printf 'rc1=%s rc2=%s log:\n%s\n' "${rc_idem1}" "${rc_idem2}" "$(cat "${log_idem}" 2>/dev/null || true)" >&2
-	no "default --worktree resolves git toplevel from a subdir and re-runs idempotently"
+	no "default --worktree resolves git toplevel from a subdir and re-runs cleanly"
 fi
 
 # 10. Older `eshu` binary lacking `local` subcommand fails in Step 1 with upgrade guidance.

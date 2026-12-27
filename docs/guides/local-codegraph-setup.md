@@ -21,9 +21,10 @@ Pure-Go (`CGO_ENABLED=0`) builds index Go files via `go_ast` and non-Go files
 lexically (`truth.level = "derived"`). Cgo builds also enable tree-sitter across
 the 12 parity-proven allowlisted languages.
 
-When `ESHU_BIN` or `ESHU_MCP_BIN` is set (or `eshu` is not on `PATH`), the
-script passes `--binary <eshu-path>` to `eshu local hooks install` so git hooks
-invoke the overridden binary, and prints an explicit `NOTE:` below the MCP
+The script always passes `--binary <resolved-eshu-path>` to
+`eshu local hooks install` so git hooks invoke the resolved binary even when
+git runs with a minimal `PATH`. When `ESHU_BIN` or `ESHU_MCP_BIN` is set (or
+`eshu` is not on `PATH`), it also prints an explicit `NOTE:` below the MCP
 snippet with the `command` and `ESHU_MCP_BIN` env settings to apply in your
 client config.
 
