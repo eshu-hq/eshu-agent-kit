@@ -26,18 +26,29 @@ chmod +x "${SETUP}"
 
 repo="${work}/repo"
 mkdir -p "${repo}"
+git -C "${repo}" init -q
 repo_abs="$(cd "${repo}" && pwd -P)"
+
+plain_dir="${work}/plain-dir"
+mkdir -p "${plain_dir}"
+plain_abs="$(cd "${plain_dir}" && pwd -P)"
 
 # Build stub `eshu` (logs every invocation to $STUB_LOG) and `eshu-mcp`.
 stub_bin="${work}/bin"
 only_eshu_bin="${work}/only-eshu"
 only_mcp_bin="${work}/only-mcp"
+old_eshu_bin="${work}/old-eshu"
+fallback_mcp_bin="${work}/fallback-mcp"
 empty_bin="${work}/empty"
-mkdir -p "${stub_bin}" "${only_eshu_bin}" "${only_mcp_bin}" "${empty_bin}"
+mkdir -p "${stub_bin}" "${only_eshu_bin}" "${only_mcp_bin}" "${old_eshu_bin}" "${fallback_mcp_bin}" "${empty_bin}"
 
 cat >"${stub_bin}/eshu" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "${1:-}" = "local" ] && [ "${2:-}" = "--help" ]; then
+	printf 'local subcommand help\n'
+	exit 0
+fi
 if [ -n "${STUB_LOG:-}" ]; then
 	printf '%s\n' "$*" >>"${STUB_LOG}"
 fi
@@ -85,9 +96,18 @@ cat >"${stub_bin}/eshu-mcp" <<'EOF'
 exit 0
 EOF
 
-chmod +x "${stub_bin}/eshu" "${stub_bin}/eshu-mcp"
+cat >"${old_eshu_bin}/eshu" <<'EOF'
+#!/usr/bin/env bash
+printf 'Error: unknown command "local" for "eshu"\n' >&2
+exit 1
+EOF
+
+chmod +x "${stub_bin}/eshu" "${stub_bin}/eshu-mcp" "${old_eshu_bin}/eshu"
 cp "${stub_bin}/eshu" "${only_eshu_bin}/eshu"
 cp "${stub_bin}/eshu-mcp" "${only_mcp_bin}/eshu-mcp"
+cp "${stub_bin}/eshu-mcp" "${old_eshu_bin}/eshu-mcp"
+cp "${stub_bin}/eshu" "${fallback_mcp_bin}/eshu"
+cp "${stub_bin}/eshu-mcp" "${fallback_mcp_bin}/eshu-mcp-server"
 
 # 1. --help prints usage and exits 0 even with empty PATH (no binaries needed).
 help_out="$(PATH="${empty_bin}:/usr/bin:/bin" bash "${SETUP}" --help 2>&1)"
@@ -133,37 +153,39 @@ else
 	no "missing eshu or eshu-mcp fails non-zero with install guidance"
 fi
 
-# 4. ESHU_BIN / ESHU_MCP_BIN overrides succeed even when PATH lacks both.
+# 4. ESHU_BIN / ESHU_MCP_BIN overrides propagate --binary to hooks and print snippet override note.
 log_env="${work}/env.log"
 out_env="$(PATH="${empty_bin}:/usr/bin:/bin" ESHU_BIN="${stub_bin}/eshu" ESHU_MCP_BIN="${stub_bin}/eshu-mcp" STUB_LOG="${log_env}" bash "${SETUP}" --worktree "${repo}" --client codex 2>&1)"
 rc_env=$?
 if [ "${rc_env}" -eq 0 ] &&
 	grep -q '\[mcp_servers\.eshu_local\]' <<<"${out_env}" &&
-	grep -q -- "local index --worktree ${repo_abs}" "${log_env}" &&
-	grep -q -- "local hooks install --worktree ${repo_abs}" "${log_env}" &&
-	grep -q -- "local hooks snippet --client codex --worktree ${repo_abs}" "${log_env}"; then
-	ok "ESHU_BIN and ESHU_MCP_BIN overrides work without binaries on PATH"
+	grep -qx -- "local index --worktree ${repo_abs}" "${log_env}" &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin}/eshu" "${log_env}" &&
+	grep -qx -- "local hooks snippet --client codex --worktree ${repo_abs}" "${log_env}" &&
+	grep -q -- "command = \"${stub_bin}/eshu\"" <<<"${out_env}" &&
+	grep -q -- "ESHU_MCP_BIN = \"${stub_bin}/eshu-mcp\"" <<<"${out_env}"; then
+	ok "ESHU_BIN and ESHU_MCP_BIN overrides pass --binary to hooks and print snippet override note"
 else
 	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_env}" "${out_env}" "$(cat "${log_env}" 2>/dev/null || true)" >&2
-	no "ESHU_BIN and ESHU_MCP_BIN overrides work without binaries on PATH"
+	no "ESHU_BIN and ESHU_MCP_BIN overrides pass --binary to hooks and print snippet override note"
 fi
 
-# 5. Normal run with hooks + snippet (default claude + antigravity) does not pass --go-typecheck or --dry-run.
+# 5. Normal run with hooks + snippet (default claude) passes --binary and omits override note when on PATH.
 log_norm="${work}/norm.log"
 out_norm="$(PATH="${stub_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG="${log_norm}" bash "${SETUP}" --worktree "${repo}" 2>&1)"
 rc_norm=$?
 if [ "${rc_norm}" -eq 0 ] &&
 	grep -qx -- "local index --worktree ${repo_abs}" "${log_norm}" &&
-	grep -qx -- "local hooks install --worktree ${repo_abs}" "${log_norm}" &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin}/eshu" "${log_norm}" &&
 	grep -qx -- "local hooks snippet --client claude --worktree ${repo_abs}" "${log_norm}" &&
 	! grep -q -- '--go-typecheck' "${log_norm}" &&
 	! grep -q -- '--dry-run' "${log_norm}" &&
-	grep -q '"eshu-local"' <<<"${out_norm}" &&
-	grep -q -- '--surface core_router --shape structured --compact=true --auto-index=true' <<<"${out_norm}"; then
-	ok "normal run indexes, installs hooks, and prints claude stdio MCP snippet"
+	! grep -q 'Non-PATH binary override detected' <<<"${out_norm}" &&
+	grep -q '"eshu-local"' <<<"${out_norm}"; then
+	ok "normal run indexes, installs hooks with --binary, and prints claude stdio MCP snippet"
 else
 	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_norm}" "${out_norm}" "$(cat "${log_norm}" 2>/dev/null || true)" >&2
-	no "normal run indexes, installs hooks, and prints claude stdio MCP snippet"
+	no "normal run indexes, installs hooks with --binary, and prints claude stdio MCP snippet"
 fi
 
 # 6. --dry-run skips indexing, passes --dry-run to hooks install, and prints snippet.
@@ -172,7 +194,7 @@ out_dry="$(PATH="${stub_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG
 rc_dry=$?
 if [ "${rc_dry}" -eq 0 ] &&
 	! grep -q '^local index ' "${log_dry}" &&
-	grep -qx -- "local hooks install --worktree ${repo_abs} --dry-run" "${log_dry}" &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin}/eshu --dry-run" "${log_dry}" &&
 	grep -qx -- "local hooks snippet --client antigravity --worktree ${repo_abs}" "${log_dry}" &&
 	grep -q '\[dry-run\] would run:.*local index --worktree.*--go-typecheck' <<<"${out_dry}" &&
 	grep -q '"eshu-local"' <<<"${out_dry}"; then
@@ -203,7 +225,7 @@ out_tc="$(PATH="${stub_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG=
 rc_tc=$?
 if [ "${rc_tc}" -eq 0 ] &&
 	grep -qx -- "local index --worktree ${repo_abs} --go-typecheck" "${log_tc}" &&
-	grep -qx -- "local hooks install --worktree ${repo_abs}" "${log_tc}" &&
+	grep -qx -- "local hooks install --worktree ${repo_abs} --binary ${stub_bin}/eshu" "${log_tc}" &&
 	grep -qx -- "local hooks snippet --client claude --worktree ${repo_abs}" "${log_tc}"; then
 	ok "--go-typecheck forwards --go-typecheck to eshu local index"
 else
@@ -223,12 +245,53 @@ rc_idem2=0
 (cd "${git_repo}/sub/dir" && PATH="${stub_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG="${log_idem}" bash "${SETUP}" >/dev/null 2>&1) || rc_idem2=$?
 if [ "${rc_idem1}" -eq 0 ] && [ "${rc_idem2}" -eq 0 ] &&
 	[ "$(grep -cx -- "local index --worktree ${git_repo_abs}" "${log_idem}")" -eq 2 ] &&
-	[ "$(grep -cx -- "local hooks install --worktree ${git_repo_abs}" "${log_idem}")" -eq 2 ] &&
+	[ "$(grep -cx -- "local hooks install --worktree ${git_repo_abs} --binary ${stub_bin}/eshu" "${log_idem}")" -eq 2 ] &&
 	[ "$(grep -cx -- "local hooks snippet --client claude --worktree ${git_repo_abs}" "${log_idem}")" -eq 2 ]; then
 	ok "default --worktree resolves git toplevel from a subdir and re-runs idempotently"
 else
 	printf 'rc1=%s rc2=%s log:\n%s\n' "${rc_idem1}" "${rc_idem2}" "$(cat "${log_idem}" 2>/dev/null || true)" >&2
 	no "default --worktree resolves git toplevel from a subdir and re-runs idempotently"
+fi
+
+# 10. Older `eshu` binary lacking `local` subcommand fails in Step 1 with upgrade guidance.
+out_old="$(PATH="${old_eshu_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" bash "${SETUP}" --worktree "${repo}" 2>&1)"
+rc_old=$?
+if [ "${rc_old}" -ne 0 ] &&
+	grep -q "does not support the 'local' subcommand" <<<"${out_old}" &&
+	grep -q 'eshu-hq/eshu/releases' <<<"${out_old}"; then
+	ok "older eshu without local subcommand fails in step 1 with upgrade guidance"
+else
+	printf 'rc=%s out:\n%s\n' "${rc_old}" "${out_old}" >&2
+	no "older eshu without local subcommand fails in step 1 with upgrade guidance"
+fi
+
+# 11. Non-git directory skips git hooks cleanly and still indexes and prints MCP snippet.
+log_plain="${work}/plain.log"
+out_plain="$(PATH="${stub_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG="${log_plain}" bash "${SETUP}" --worktree "${plain_dir}" 2>&1)"
+rc_plain=$?
+if [ "${rc_plain}" -eq 0 ] &&
+	grep -qx -- "local index --worktree ${plain_abs}" "${log_plain}" &&
+	! grep -q '^local hooks install' "${log_plain}" &&
+	grep -qx -- "local hooks snippet --client claude --worktree ${plain_abs}" "${log_plain}" &&
+	grep -q 'not a git repository' <<<"${out_plain}" &&
+	grep -q '"eshu-local"' <<<"${out_plain}"; then
+	ok "non-git worktree skips hooks cleanly and completes index and snippet"
+else
+	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_plain}" "${out_plain}" "$(cat "${log_plain}" 2>/dev/null || true)" >&2
+	no "non-git worktree skips hooks cleanly and completes index and snippet"
+fi
+
+# 12. Falls back to `eshu-mcp-server` on PATH when `eshu-mcp` is absent.
+log_fb="${work}/fb.log"
+out_fb="$(PATH="${fallback_mcp_bin}:/usr/bin:/bin" ESHU_BIN="" ESHU_MCP_BIN="" STUB_LOG="${log_fb}" bash "${SETUP}" --worktree "${repo}" --dry-run 2>&1)"
+rc_fb=$?
+if [ "${rc_fb}" -eq 0 ] &&
+	grep -q "eshu-mcp: ${fallback_mcp_bin}/eshu-mcp-server" <<<"${out_fb}" &&
+	grep -qx -- "local hooks snippet --client claude --worktree ${repo_abs}" "${log_fb}"; then
+	ok "accepts eshu-mcp-server fallback on PATH"
+else
+	printf 'rc=%s out:\n%s\nlog:\n%s\n' "${rc_fb}" "${out_fb}" "$(cat "${log_fb}" 2>/dev/null || true)" >&2
+	no "accepts eshu-mcp-server fallback on PATH"
 fi
 
 if [ "${failed}" -gt 0 ]; then

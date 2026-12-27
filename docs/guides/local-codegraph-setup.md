@@ -6,8 +6,8 @@ idempotent, non-destructive command.
 
 ## Prerequisites
 
-Both `eshu` and `eshu-mcp` must be executable on `PATH`, or pointed to with
-`ESHU_BIN` and `ESHU_MCP_BIN`. Download release binaries from
+Both `eshu` and `eshu-mcp` (or `eshu-mcp-server`) must be executable on `PATH`,
+or pointed to with `ESHU_BIN` and `ESHU_MCP_BIN`. Download release binaries from
 [eshu-hq/eshu](https://github.com/eshu-hq/eshu/releases) and
 [eshu-hq/eshu-mcp](https://github.com/eshu-hq/eshu-mcp/releases), or build
 pure-Go binaries from source:
@@ -16,6 +16,16 @@ pure-Go binaries from source:
 (cd /path/to/eshu/go && CGO_ENABLED=0 go install ./cmd/eshu)
 (cd /path/to/eshu-mcp && CGO_ENABLED=0 go install ./cmd/eshu-mcp)
 ```
+
+Pure-Go (`CGO_ENABLED=0`) builds index Go files via `go_ast` and non-Go files
+lexically (`truth.level = "derived"`). Cgo builds also enable tree-sitter across
+the 12 parity-proven allowlisted languages.
+
+When `ESHU_BIN` or `ESHU_MCP_BIN` is set (or `eshu` is not on `PATH`), the
+script passes `--binary <eshu-path>` to `eshu local hooks install` so git hooks
+invoke the overridden binary, and prints an explicit `NOTE:` below the MCP
+snippet with the `command` and `ESHU_MCP_BIN` env settings to apply in your
+client config.
 
 ## Steps
 
@@ -54,6 +64,8 @@ pure-Go binaries from source:
   compiler-exact `eshu local dead-code --go-typecheck` runs).
 - `--no-hooks`: skip `eshu local hooks install` when git hooks are managed
   externally (rely on `eshu local mcp`'s `--auto-index=true` default instead).
+  Non-git directories automatically skip git hook installation while still
+  completing indexing and printing the MCP snippet.
 - `--dry-run`: skip `eshu local index`, pass `--dry-run` to
   `eshu local hooks install`, and print the read-only client snippet.
 

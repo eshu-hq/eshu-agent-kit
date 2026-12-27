@@ -13,7 +13,7 @@ Default `eshu local mcp` flags are `--surface core_router --shape structured --c
 | Unfamiliar directory or subsystem layout | `get_repo_map` | Hard ceiling `<= 6,000` bytes (~1,500 est. tokens via `bytes/4`); ranked hubs + module clusters |
 | Bounded transitive upstream callers or downstream callees | `get_callers`, `get_callees` | Depth-capped recursive CTE; `truth.level = "derived"` |
 | Cross-package call path between two symbols | `find_function_call_chain` | Bounded BFS/CTE; `truth.level = "derived"` |
-| Symbol definition lookup | `find_symbol` | `exact` only for fresh, parity-proven pure-Go `go_ast`; `derived` for non-Go or mixed repos |
+| Symbol definition lookup | `find_symbol` | `exact` for fresh, parity-proven `go_ast`, or for the 12 tree-sitter allowlisted languages in cgo builds; `CGO_ENABLED=0` non-Go indexing is lexical and stays `derived` |
 | Local dead-code candidates | `find_dead_code` | Capped at `derived`; names blind spots (reflection, interfaces, build tags, generated code) |
 | Compiler-exact Go dead-code certification | `eshu local dead-code --go-typecheck` | CLI opt-in; runs compiler-exact Go analysis rather than AST-only heuristics |
 | Local store health and freshness | `get_index_status` | Discoverable via `find_tool` / `call_tool` on `core_router`; reports files, nodes, edges, and freshness |
@@ -37,9 +37,10 @@ Default `eshu local mcp` flags are `--surface core_router --shape structured --c
 
 ## Machine Onboarding
 
-Run the kit setup script to verify `eshu` and `eshu-mcp`, build the initial
-SQLite index, install non-destructive `post-commit`/`post-checkout` refresh
-hooks, and print the client config snippet (`claude`, `codex`, or `antigravity`):
+Run the kit setup script from an `eshu-agent-kit` checkout to verify `eshu` and
+`eshu-mcp`, build the initial SQLite index, install non-destructive
+`post-commit`/`post-checkout` refresh hooks, and print the client config snippet
+(`claude`, `codex`, or `antigravity`):
 
 ```sh
 bash scripts/setup-local-codegraph.sh --worktree /path/to/repo --client claude

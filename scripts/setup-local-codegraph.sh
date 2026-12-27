@@ -36,7 +36,7 @@ Options:
 
 Environment:
   ESHU_BIN              Explicit path or command name for `eshu` (default: `eshu` on PATH)
-  ESHU_MCP_BIN          Explicit path or command name for `eshu-mcp` (default: `eshu-mcp` on PATH)
+  ESHU_MCP_BIN          Explicit path or command name for `eshu-mcp` (default: `eshu-mcp` or `eshu-mcp-server` on PATH)
 EOF
 }
 
@@ -156,7 +156,7 @@ if [ ! -d "${worktree}" ]; then
 fi
 worktree_abs="$(cd "${worktree}" && pwd -P)"
 
-# Step 1: Verify `eshu` and `eshu-mcp` binaries.
+# Step 1: Verify `eshu` (with `local` subcommand) and `eshu-mcp` binaries.
 missing_bins=()
 eshu_bin=""
 eshu_mcp_bin=""
@@ -164,8 +164,15 @@ eshu_mcp_bin=""
 if ! eshu_bin="$(resolve_bin "${ESHU_BIN:-}" "eshu")"; then
 	missing_bins+=("eshu (checked ESHU_BIN='${ESHU_BIN:-}' and PATH)")
 fi
-if ! eshu_mcp_bin="$(resolve_bin "${ESHU_MCP_BIN:-}" "eshu-mcp")"; then
-	missing_bins+=("eshu-mcp (checked ESHU_MCP_BIN='${ESHU_MCP_BIN:-}' and PATH)")
+if [ -n "${ESHU_MCP_BIN:-}" ]; then
+	if ! eshu_mcp_bin="$(resolve_bin "${ESHU_MCP_BIN}" "eshu-mcp")"; then
+		missing_bins+=("eshu-mcp (checked ESHU_MCP_BIN='${ESHU_MCP_BIN}')")
+	fi
+else
+	if ! eshu_mcp_bin="$(resolve_bin "" "eshu-mcp")" &&
+		! eshu_mcp_bin="$(resolve_bin "" "eshu-mcp-server")"; then
+		missing_bins+=("eshu-mcp (checked ESHU_MCP_BIN='' and PATH for eshu-mcp / eshu-mcp-server)")
+	fi
 fi
 
 if [ "${#missing_bins[@]}" -gt 0 ]; then
@@ -184,10 +191,29 @@ EOF
 	exit 1
 fi
 
+if ! "${eshu_bin}" local --help >/dev/null 2>&1; then
+	cat >&2 <<EOF
+setup-local-codegraph.sh: '${eshu_bin}' does not support the 'local' subcommand.
+Upgrade to an eshu release with local SQLite code-graph support:
+  - Releases: https://github.com/eshu-hq/eshu/releases
+  - From source:
+      (cd /path/to/eshu/go && CGO_ENABLED=0 go install ./cmd/eshu)
+EOF
+	exit 1
+fi
+
+is_git_repo=0
+if git -C "${worktree_abs}" rev-parse --git-dir >/dev/null 2>&1; then
+	is_git_repo=1
+fi
+
 printf '==> [1/4] Verified binaries\n'
 printf '    eshu:     %s\n' "${eshu_bin}"
 printf '    eshu-mcp: %s\n' "${eshu_mcp_bin}"
 printf '    worktree: %s\n' "${worktree_abs}"
+if [ "${is_git_repo}" -eq 0 ] && [ "${no_hooks}" -eq 0 ]; then
+	printf '    git-repo: no (git hooks will be skipped)\n'
+fi
 
 # Step 2: Index the local SQLite code graph.
 index_cmd=("${eshu_bin}" local index --worktree "${worktree_abs}")
@@ -204,12 +230,14 @@ else
 	"${index_cmd[@]}"
 fi
 
-# Step 3: Install post-commit/post-checkout hooks unless skipped.
+# Step 3: Install post-commit/post-checkout hooks unless skipped or non-git.
 printf '==> [3/4] Git auto-refresh hooks\n'
 if [ "${no_hooks}" -eq 1 ]; then
 	printf '    Skipped (--no-hooks)\n'
+elif [ "${is_git_repo}" -eq 0 ]; then
+	printf '    Skipped (target is not a git repository; pass --no-hooks to silence)\n'
 else
-	hooks_cmd=("${eshu_bin}" local hooks install --worktree "${worktree_abs}")
+	hooks_cmd=("${eshu_bin}" local hooks install --worktree "${worktree_abs}" --binary "${eshu_bin}")
 	if [ "${dry_run}" -eq 1 ]; then
 		hooks_cmd+=(--dry-run)
 	fi
@@ -219,3 +247,20 @@ fi
 # Step 4: Print ready-to-paste zero-Docker stdio MCP client configuration.
 printf '==> [4/4] MCP client config snippet (client=%s; eshu local mcp defaults: --surface core_router --shape structured --compact=true --auto-index=true)\n' "${client}"
 "${eshu_bin}" local hooks snippet --client "${client}" --worktree "${worktree_abs}"
+
+path_eshu="$(command -v eshu 2>/dev/null || true)"
+needs_snippet_override=0
+if [ -n "${ESHU_BIN:-}" ] || [ -n "${ESHU_MCP_BIN:-}" ] || [ "${path_eshu}" != "${eshu_bin}" ]; then
+	needs_snippet_override=1
+fi
+if [ "${needs_snippet_override}" -eq 1 ]; then
+	printf '\nNOTE: Non-PATH binary override detected; update the snippet above before registering it:\n'
+	if [ "${client}" = "codex" ]; then
+		printf '  command = "%s"\n' "${eshu_bin}"
+		printf '  [mcp_servers.eshu_local.env]\n'
+		printf '  ESHU_MCP_BIN = "%s"\n' "${eshu_mcp_bin}"
+	else
+		printf '  "command": "%s"\n' "${eshu_bin}"
+		printf '  "env": { "ESHU_MCP_BIN": "%s" }\n' "${eshu_mcp_bin}"
+	fi
+fi
