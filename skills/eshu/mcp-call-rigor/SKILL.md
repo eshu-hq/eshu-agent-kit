@@ -1,15 +1,29 @@
 ---
 name: mcp-call-rigor
-description: "Use before calling or editing an Eshu MCP/API tool or handler (internal/mcp/, internal/api/, internal/query/): scope, limit, ordering, timeout, and the {data, truth, error} envelope over tools/call at POST /mcp/message."
+description: "Use before routing between rg/read_file, local SQLite stdio MCP (eshu local mcp), and hosted Eshu MCP (POST /mcp/message), or editing MCP/API tools: scope, limit, ordering, timeout, and the {data, truth, error} envelope."
 ---
 
 # MCP Call Rigor
 
 Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` skill names (all renamed by now; see `skills/registry.md`), and eshu repo tooling (`scripts/`, `specs/`, `make`, `ci-gates`) resolve in the consuming repo checkout (see `skills/registry.md`).
 
-Use this skill before any Eshu MCP/API call that might query the graph, read the
-content store, or return a list of results. The goal is a correct answer through
-a call shape that is bounded, scoped, and diagnosable.
+Use this skill before choosing a code-search or graph-query surface, calling an
+Eshu MCP/API tool, or editing a tool handler. The goal is the right tool tier
+and a call shape that is bounded, scoped, and diagnosable.
+
+## 3-Tier Agent Tool Routing
+
+Pick the cheapest tier that answers the question honestly:
+
+| Tier | Surface | Use for |
+| --- | --- | --- |
+| 1. Direct file tools | Local `rg` / `read_file` | Literal text or identifier lookups, single-file inspection, and uncommitted dirty-tree edits |
+| 2. Local SQLite MCP | `eshu local mcp` (zero-Docker stdio; defaults `--surface core_router --shape structured --compact=true --auto-index=true`) | 1-call git-diff blast radius (`detect_changes`), compact unfamiliar-subsystem overview (`get_repo_map`, <= 6,000 bytes), bounded transitive callers/callees (`get_callers`, `get_callees`), cross-package call chains (`find_function_call_chain`), and local dead-code sweeps (`find_dead_code`, or `eshu local dead-code --go-typecheck` for compiler-exact Go certification) |
+| 3. Hosted Eshu MCP | HTTP `POST /mcp/message` | Cross-repository dependencies, SDLC/CI/CD correlations, cloud/Kubernetes/IaC/Terraform state, ownership, incidents, and CVE/vulnerability intelligence |
+
+For local SQLite onboarding, truth-label limits (`truth.profile = "local_lightweight"`,
+`data.store = "sqlite"`, 64 KiB response cap), and fallback behavior, read
+[references/local-sqlite-routing.md](references/local-sqlite-routing.md).
 
 ## Call Contract
 

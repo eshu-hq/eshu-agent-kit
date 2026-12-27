@@ -49,12 +49,16 @@ Repo-local `eshu-mcp-api.md`. **Load `mcp-call-rigor`.**
 paths:
   - "go/internal/mcp/**/*.go"
   - "go/internal/query/**/*.go"
+  - "go/internal/storage/localgraph/**/*.go"
+  - "go/cmd/eshu/local*.go"
   - "docs/public/reference/http-api.md"
 ---
 ```
 
 OpenAPI stays in lockstep with `go/internal/query/openapi*.go`, the handler
-tests, and the HTTP API reference above.
+tests, and the HTTP API reference above. Local SQLite code-graph indexing and
+stdio MCP CLI paths (`localgraph` and `eshu local`) follow the 3-tier routing
+and truth-label contract in `mcp-call-rigor`.
 
 ## `postgres` — Eshu storage paths
 

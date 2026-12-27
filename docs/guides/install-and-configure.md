@@ -37,3 +37,16 @@ Use `--repo DIR --aliases manifest.tsv` when a repo exposes kit skills under dif
 - **Collisions & repo mode:** non-symlink existing skill paths are preserved and reported. `--repo` never prompts and writes [VERSION](../../VERSION) to `.agent-kit-version` (upgrade by bumping the pin and re-running).
 - **Clean tree:** a repo install records only the exact kit-owned entries it created (never whole trees such as `.claude/skills/`, so consumer files there stay visible) in a per-prefix managed block in the repo's `.git/info/exclude` (resolved through the common git dir, so linked worktrees share it), so `git status` stays clean without the consumer gitignoring kit material. The tracked `.gitignore` is never touched, `.agent-kit-version` stays visible so the pin can be committed, and `--uninstall --repo` prunes only entries no worktree still holds, dropping the block when none remain.
 - **Antigravity (`agy`):** global installs link `~/.gemini/config/skills` and write `~/.gemini/config/agents`. Repo mode links `.agents/skills` and `--agents --repo` links `.agy/agents` (keeping `.agents/agents` for Muse). Caveat: Antigravity scans workspace `.agents/agents/` ahead of `~/.gemini/config/agents/`, so Muse workspace copies shadow global `agy` agents of the same name. Headless runs use `agents/agent-roles.py agy-exec ROLE TASK`. Hooks are opt-in: `--hooks --repo` merges `eshu-agent-kit` into `.agents/hooks.json`; `--hooks --global agy` merges into `~/.gemini/config/hooks.json`. See [hooks/README.md](../../hooks/README.md).
+
+## Local SQLite code-graph onboarding
+
+To index a repo into Eshu's zero-Docker embedded SQLite code graph, install git
+auto-refresh hooks, and print the stdio MCP config for Claude Code, Codex, or
+Antigravity in one command:
+
+```sh
+bash scripts/setup-local-codegraph.sh --worktree /path/to/repo --client claude
+```
+
+See [Local SQLite code-graph setup](local-codegraph-setup.md) for prerequisites,
+`--go-typecheck`, `--no-hooks`, `--dry-run`, and the 3-tier tool-routing guide.
