@@ -93,7 +93,7 @@ same-file P2, and criterion 2 blocks it forever. Convergence beats the gate
 there by design. Everywhere else the gate stands.
 
 This ordering is load-bearing because the failure it prevents has happened. A
-review of the #6108 work found that the PR's new "scope honesty" section framed
+prior review found that a PR's new "scope honesty" section framed
 two counters as measuring a blind spot while a third population was measured by
 neither, then put the deferral question to the owner with "file a follow-up" as
 its recommendation. That finding contradicts a claim the PR itself makes, which is
@@ -194,8 +194,8 @@ A **prose-form** finding is about how Markdown or a code comment reads, where
 no gate reads the text: wording, style, heading phrasing, list shape,
 punctuation, and enumeration style. It is P3 in any file and on any lane. It
 goes in the verdict's P3 list, posted as a PR comment, and the author fixes it
-at their discretion or the next time they touch the file. The owner set this on
-2026-10-25 (#9093) after a CHANGELOG "colon enumeration" note blocked a
+at their discretion or the next time they touch the file. A prose-form
+CHANGELOG note previously blocked a
 two-file conflict fix as P2. The writing standard governs how we write; a
 reviewer's taste is not a merge authority.
 

@@ -32,8 +32,8 @@ master still hit it.
 
 ## Go patch toolchain bump playbook (`eshu` + satellites)
 
-Worked example: tracking issue eshu#12487 (Go 1.26.11 -> 1.26.12, `x/net`
-v0.62.0 -> v0.64.0), shipped as PR 1 (eshu#12495) and PR 2 (eshu#12501).
+Worked example: a Go patch bump (Go 1.26.11 -> 1.26.12, `x/net`
+v0.62.0 -> v0.64.0), shipped as PR 1 (mirror pin) and PR 2 (consumers).
 Placeholders: `<old>`, `<new>`, `<digest>`. Look digests up at bump time:
 official tags are rebuilt, so a later lookup that differs from an existing pin
 is expected, not a defect.
@@ -68,7 +68,7 @@ Pin the multi-arch **index** digest in `golang_digest` and the `publish_one
 golang` source in `scripts/dev/publish-ci-image-mirrors.sh`, the table row in
 `docs/internal/ci-service-image-mirrors.md`,
 `scripts/dev/test-publish-ci-image-mirrors.sh`, and
-`scripts/dev/fixtures/ci-image-mirror-crane-stub.sh` (eshu#12495 also added
+`scripts/dev/fixtures/ci-image-mirror-crane-stub.sh` (plus
 `scripts/dev/test-ci-image-mirror-crane-stub.sh`). Run
 `bash scripts/dev/test-publish-ci-image-mirrors.sh`. After merge, from the
 reviewed 40-character `main` SHA:
@@ -92,7 +92,7 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
    and `x/term`; that is expected. `go/apilib/go.mod` (`go 1.26`) stays unless an
    advisory names it; `go/go.mod` replaces it with `./apilib`.
 2. **Sweep from the repo root with `--hidden`.** `rg -l '<old>'` skips `.github/`
-   and missed seven workflows in eshu#12501. Run `rg --hidden -g '!.git' -l '<old, dots escaped, ending \b>'` (for example
+   and can miss workflows. Run `rg --hidden -g '!.git' -l '<old, dots escaped, ending \b>'` (for example
    `'1\.26\.11\b'`, so `1.26.1` cannot match `1.26.10`) and the same with `'<old-digest>'`.
    Leave historical records, such as the "added for Go 1.26.10" line in
    `docs/internal/ci-service-image-mirrors.md`.
@@ -100,7 +100,7 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
    `go/cmd/*/Dockerfile.seed`, package READMEs with `GOTOOLCHAIN` examples,
    `specs/ci-images.v1.json` (the `golang` entry: `source`, `digest`,
    `source_records`), `specs/ci-gates.d`, and `scripts/verify-go-mutation.sh`.
-   Leave strings that only illustrate a format (eshu#12501 kept the
+   Leave strings that only illustrate a format (such as the
    `plugin_gotoolchain` comment).
 3. **ci-tools** (jobs run `GOTOOLCHAIN=local`, so they fail until the image has
    the new Go). In `scripts/ci/tools.Dockerfile` set `GO_VERSION` and both
@@ -118,8 +118,8 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
    that README (it stages `go.mod`, `go.sum` and `apilib/go.mod`; a build failing
    with apt exit 100 means a stale apt pin, refresh it) and run
    `bash scripts/ci/test-tools-image.sh <image>`. No committed workflow publishes
-   `ci-tools` at `2d6bff996b`; eshu#12501 pushed a two-manifest index (amd64 +
-   arm64) by hand as `ghcr.io/eshu-hq/ci-tools:go<new>-seed1`, building with the
+   `ci-tools` at `2d6bff996b`; push a two-manifest index (amd64 +
+   arm64) as `ghcr.io/eshu-hq/ci-tools:go<new>-seed1`, building with the
    README's `BASE_IMAGE`. Publish before PR 2 merges (the image bakes PR 2's
    `go.mod`). Read the ledger values off the pushed index:
 
@@ -153,8 +153,8 @@ both runs pass on `main` and the credential-free `crane manifest` succeeds.
    the outputs, then run `bash scripts/test-verify-go-deadcode.sh` and
    `bash scripts/verify-go-deadcode.sh`.
 5. **go-fuzz.** If `scripts/ci/run-go-fuzz.sh` carries a workaround for an
-   upstream Go bug, check whether `<new>` contains the fix. eshu#12501 deleted
-   the golang/go#82362 overlay (plus its trigger rows in
+   upstream Go bug, check whether `<new>` contains the fix (for example,
+   removing the golang/go#82362 overlay plus its trigger rows in
    `.github/workflows/go-fuzz.yml`, `specs/ci-pr-workflows.d/go-fuzz.yml`, and
    generated `docs/public/reference/ci-gates.md`); at `2d6bff996b` no overlay
    remains. Run `bash scripts/ci/test-run-go-fuzz.sh` either way (and

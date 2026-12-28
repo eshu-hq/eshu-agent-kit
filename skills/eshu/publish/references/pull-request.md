@@ -4,7 +4,7 @@ The title and body must describe the final diff; rewrite both whenever review ch
 
 ## Title
 
-Use `type(scope): summary` naming what changed, never a bare ticket number (`stop stamping drift findings exact when the address came from a guess`, not `fix #5572`).
+Use `type(scope): summary` naming what changed, never a bare ticket number (`stop stamping drift findings exact when the address came from a guess`, not `fix #<n>`).
 
 ## Order
 

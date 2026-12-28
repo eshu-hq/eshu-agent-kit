@@ -13,7 +13,7 @@ source in `eshu-hq/eshu` and are edited directly here; mirrored rows sync from
 | `agent-hooks-issues.md` | `docs/internal/agent-hooks-issues.md` (deleted upstream) | kit-owned |
 | `agent-orchestration.md` | `docs/internal/agent-orchestration.md` (deleted upstream) | kit-owned |
 | `agent-verification-details.md` | `docs/internal/agent-verification-details.md` (deleted upstream) | kit-owned |
-| `owner-order-tokens.md` | none (kit-authored, `eshu-agent-kit#179`) | kit-authored contract doc for owner push-order tokens |
+| `owner-order-tokens.md` | none (kit-authored) | kit-authored contract doc for owner push-order tokens |
 | `writing-for-agents.md` | `docs/internal/writing-for-agents.md` (deleted upstream) | kit-owned |
 | `design/reducer-target-tree.md` | `docs/internal/design/reducer-target-tree.md` (deleted upstream) | kit-owned (dirgate restack rule) |
 | `orchestration-pr-ci-discipline.md` | `AGENTS.md` § Orchestration, PR, And CI Discipline | kit extract (skill names updated) |
@@ -27,9 +27,9 @@ source in `eshu-hq/eshu` and are edited directly here; mirrored rows sync from
 
 ## Sync rule
 
-- **Kit-owned / kit-authored:** edit directly in this repo (`eshu-hq/eshu#12066`
-  deleted seven upstream docs and `#11688` deleted `design/reducer-target-tree.md`).
-  Keep any external URLs to pages removed in `#12066` pinned to commit `98decc0`.
+- **Kit-owned / kit-authored:** edit directly in this repo (their former
+  upstream copies in `eshu-hq/eshu` were removed). Keep any external URLs to
+  removed upstream pages pinned to commit `98decc0`.
 - **Mirrored from Eshu:** copy upstream changes over in a follow-up PR,
   preserving any kit-local adjustments noted in the Status column.
 

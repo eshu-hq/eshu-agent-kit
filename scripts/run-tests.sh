@@ -68,6 +68,7 @@ suites=(
 	scripts/tests/test-eval-flywheel.sh
 	scripts/tests/test-watch-pr.sh
 	scripts/tests/test-cross-review.sh
+	scripts/tests/test-setup-local-codegraph.sh
 	hooks/tests/test-doc-staleness-hook.sh
 	hooks/tests/test-goal-refresh-nudge-cases.sh
 	hooks/tests/test-goal-continue-hook.sh

@@ -72,6 +72,7 @@ and what happens when a path is already taken.
 | --- | --- |
 | [Docs index](docs/README.md) | Every docs section, grouped |
 | [Install and configure](docs/guides/install-and-configure.md) | Installer modes, uninstall, aliases, and per-harness behavior |
+| [Local SQLite code-graph setup](docs/guides/local-codegraph-setup.md) | One-command zero-Docker SQLite index, git hooks, and stdio MCP snippet |
 | [Pin a product repo](docs/guides/pin-a-product-repo.md) | Pinning a kit version and upgrading a repo overlay |
 | [Reference](docs/reference/README.md) | Kit components and how support differs per harness |
 | [Architecture](docs/architecture/README.md) | How skills, roles, hooks, and rules fit together |
@@ -88,7 +89,7 @@ Product repos under `eshu-hq` use this kit through their overlay pin.
 [Eshu core](https://github.com/eshu-hq/eshu) is where most
 `skills/eshu/` procedures apply, and it's still the source for the
 `docs/eshu/` rows that mirror it (the kit owns the rest; see
-[docs/eshu/README.md](docs/eshu/README.md)). See the 31-repo
+[docs/eshu/README.md](docs/eshu/README.md)). See the
 [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md) for every repo in the org.
 
 ## Development

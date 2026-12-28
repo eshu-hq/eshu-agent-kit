@@ -91,15 +91,15 @@ fixture.
   **false green**). Shared edge types (DEPENDS_ON, DEPLOYS_FROM) need an
   `evidence_kinds` predicate to isolate a verb, not a per-tool edge type.
 - **Calibrate count ranges to the real deterministic corpus**, not aspirations:
-  floors that catch a major projection drop (e.g. #4019), ceilings wide for
+  floors that catch a major projection drop, ceilings wide for
   parser growth. Tolerances are asserted as **required** in full mode
   (`-graph-required-only=false`); advisory-tier entries assert nothing —
   promote one to required or delete it.
 - **MCP query shapes** are asserted live over the MCP truth envelope; see
   `mcp-call-rigor` for the envelope and route-mount rules.
 - **Governance-gated families assert `max: 0`.** The SecretsIAM graph projection
-  is OFF by default (`ESHU_REDUCER_SECRETS_IAM_GRAPH_PROJECTION_ENABLED`, ADR
-  #1314); never enable a governed feature just to satisfy a count.
+  is OFF by default (`ESHU_REDUCER_SECRETS_IAM_GRAPH_PROJECTION_ENABLED`);
+  never enable a governed feature just to satisfy a count.
 
 ## Validate
 
