@@ -77,7 +77,7 @@ commit only wins that beat noise and pass correctness, and revert misses cleanly
 
 ## Timing Proof Rules
 
-A wall-time or ratio gate follows three rules from #7127 PR-3d. The reasoning
+A wall-time or ratio gate follows three rules. The reasoning
 and evidence are in
 `[fill-in: timing proof rules — this repo's wall-time proof rules]`.
 

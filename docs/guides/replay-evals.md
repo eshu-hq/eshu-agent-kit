@@ -35,7 +35,7 @@ Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and
 
 `blind_traj` strips `skill_count`, `skills`/`mode`/`arm` fields, and arm tokens (`with-skill`, `without-skill`, underscore forms) before pairing. `judge` runs a strip-proof taint scan over the full pair package and refuses tainted input. Arm labels live only in `seal.json`.
 
-## Ablate (N-Condition Orphan-Commit Ablations, Issue #186)
+## Ablate (N-Condition Orphan-Commit Ablations)
 
 `bash scripts/replay-eval.sh ablate <materialize|run|strip|decide>` runs
 multi-condition (e.g. `A` full / `B` domain-only / `C` minimal root) doc

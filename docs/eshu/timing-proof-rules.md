@@ -1,6 +1,6 @@
 # Timing Proof Rules
 
-Rules for any claim depending on wall time, wall-time ratios, or harnesses that create/drop databases (origin: #7127 PR-3d, arbiter rulings D & E; referenced by [Agent Engineering Guide](agent-guide.md#live-gate-serialization-and-contention) and `performance-rigor`).
+Rules for any claim depending on wall time, wall-time ratios, or harnesses that create/drop databases (referenced by [Agent Engineering Guide](agent-guide.md#live-gate-serialization-and-contention) and `performance-rigor`).
 
 ## 1. A timing proof owns the host
 
@@ -20,7 +20,7 @@ Verify a quiet host with **Rule PD**:
 
 ## 3. `t.Cleanup` must not use `t.Context()` for teardown I/O
 
-In Go >= 1.24, `t.Context()` is cancelled immediately before `t.Cleanup` runs (`go doc testing.T.Context`), causing immediate `context.Canceled` and silent resource leaks if errors are ignored (#7127 leaked 22 clone DBs via `t.Context()` + `defer db.Close()`).
+In Go >= 1.24, `t.Context()` is cancelled immediately before `t.Cleanup` runs (`go doc testing.T.Context`), causing immediate `context.Canceled` and silent resource leaks if errors are ignored (for example, leaking clone DBs via `t.Context()` + `defer db.Close()`).
 
 - Build a fresh timeout context inside cleanup: `context.WithTimeout(context.Background(), 30*time.Second)`.
 - Report teardown failures with `t.Errorf` (harness failure, never a warning).

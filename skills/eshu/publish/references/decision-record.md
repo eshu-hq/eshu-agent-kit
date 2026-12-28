@@ -9,7 +9,7 @@ agent needs measurable limits and a checklist.
 ## Order
 
 1. **Title.** A verb phrase that states the decision, then the issue number:
-   `# Use Neo4j as the supported graph backend (#7331)`.
+   `# Use Neo4j as the supported graph backend (#<n>)`.
 2. **Status line.** `Status:` and one of `Proposed`, `Accepted (arbiter verdict or goal file, date)`,
    `Rejected`, or `Superseded by <link>`. Say what the document does not approve,
    such as a schema change or a deployment.

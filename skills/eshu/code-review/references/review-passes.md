@@ -30,8 +30,8 @@ Treat unbounded additive growth as a blocking scope finding (`P2-blocking`):
 ### Naming surface
 
 The filename-stutter gate only scans Added and Renamed paths against
-pre-existing directories, so a same-PR dir+file pair slips past it (issue
-#7648). Cover that shape by hand on every diff that adds paths:
+pre-existing directories, so a same-PR dir+file pair slips past it.
+Cover that shape by hand on every diff that adds paths:
 
 - print `git diff --name-status --diff-filter=AR origin/main...HEAD` as a
   tree so new directories and their siblings are visible together;

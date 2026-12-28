@@ -7,12 +7,12 @@ is not a recipe case.
 
 The list comes from a census on 2026-10-25: 9 of 12 open PRs conflicted with
 `main`, 7 on `CHANGELOG.md`, 5 on the collector content pin, 2 on the readiness
-weights, and 2 on the generated readiness inventory (#9092). A file not listed
+weights, and 2 on the generated readiness inventory. A file not listed
 here follows row 4a's class and choice-line rules.
 
 ## `CHANGELOG.md`
 
-The root `/CHANGELOG.md` merges by union (`.gitattributes`, #9096), so a rebase
+The root `/CHANGELOG.md` merges by union (`.gitattributes`), so a rebase
 or merge normally applies with no conflict and keeps both sides. A conflict
 marker in it means union was not in effect: a checkout without the attribute,
 or a server-side merge (whether GitHub honors the attribute is unverified).
@@ -35,7 +35,7 @@ git diff --check
 The script fails a second `## Unreleased` heading, a conflict marker, a
 duplicate `### ` heading, and a duplicate entry. The duplicate key is the
 entry's bold title joined across its wrapped lines. The first line alone is
-wrong: on `main`, two distinct entries (#7547 and #7129) share a wrapped first
+wrong: on `main`, two distinct entries can share a wrapped first
 line, so `rg '^- \*\*' | sort | uniq -d` reports a false duplicate. A duplicate
 entry is a correctness finding: fix it.
 
@@ -48,9 +48,9 @@ is P3 ([merge-bar](merge-bar.md#prose-form)).
 ## Collector content pin
 
 `go/internal/collector/repo/git/epoch/ledger.tsv` is generated and never
-hand-merged (#9097). Two PRs that both move collector output conflict on its
+hand-merged. Two PRs that both move collector output conflict on its
 `epoch` line; two that touch the same fixture file conflict on that bucket
-line. The shortcut is `bash scripts/dev/regen-conflicts.sh` (#9150), which
+line. The shortcut is `bash scripts/dev/regen-conflicts.sh`, which
 does the take-main's-copy plus re-pin below and stages the result. By hand,
 take main's copy, then re-pin:
 
@@ -87,7 +87,7 @@ Every path in the `GENERATED` list of
 `scripts/verify-live-postgres-readiness-drift.sh` is generated, including
 `scripts/lib/live_postgres_readiness_inventory_gen_*.py` and
 `.github/workflows/live-postgres-readiness.yml`. Never hand-resolve them. The
-shortcut is `bash scripts/dev/regen-conflicts.sh` (#9150), which regenerates
+shortcut is `bash scripts/dev/regen-conflicts.sh`, which regenerates
 and stages them. By hand, take either side, then run:
 
 ```bash
@@ -102,7 +102,7 @@ The drift script must exit 0.
 `docs/public/reference/ci-gates.md` and the env registry pages
 (`docs/public/reference/env-registry.md` plus `env-registry/*.md`) are
 generated and never hand-merged: resolve a conflict there with
-`bash scripts/dev/regen-conflicts.sh` (#9150), which reruns the owning
+`bash scripts/dev/regen-conflicts.sh`, which reruns the owning
 generator and stages the result, then run the artifact's own drift gate
 (`bash scripts/verify-ci-gates-registry.sh --drift` for the former,
 `bash scripts/verify-env-registry-doc.sh` for the latter).

@@ -8,7 +8,7 @@ Install hooks once per clone (idempotent across worktrees): `scripts/dev/bootstr
 
 Before every push (except row 4a, tier S, or an owner push order; see Rebase Waiver in `code-review`), run `make pre-push` (`scripts/dev/pre-push.sh`): changed-package `go test`, 500-line cap, changed-package `gofumpt`/lint/build/vet, fast allowlisted gates (`local.pre_push: floor`: changed-package gosec, measurement citations, docs build; others print `DEFER-CI`), and advisory docs-contradiction. No race/Docker lane, no push stamp.
 - Git pre-push re-runs gosec, measurement citations, and docs build (no bypass marker).
-- `gosec` fails closed on SIGTERM (143), missing result, or unanalyzable package; rerun `make pre-push`. Packages exceeding `go/packages`' 16383-byte limit (`internal/storage/postgres`, #8339) scan via `go/_g<pid>` alias (`scanned via alias`).
+- `gosec` fails closed on SIGTERM (143), missing result, or unanalyzable package; rerun `make pre-push`. Packages exceeding `go/packages`' 16383-byte limit (`internal/storage/postgres`) scan via `go/_g<pid>` alias (`scanned via alias`).
 
 **Optional deeper preflights:** run `make pre-pr` for queue/lease/claim, schema DDL, hot-path Cypher/graph writes, `go/internal/ifa`, or reducer projection/materialization (adds hermetic Ifá rows; live Ifá cells run in CI). Prefer `make pre-pr-full` for package moves (build tags can hide files from `./...`).
 

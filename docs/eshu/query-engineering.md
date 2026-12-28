@@ -1,4 +1,4 @@
-# Prove production query contracts (#7881)
+# Prove production query contracts
 
 Extends `internal/queryplan`'s manifest and production binding. Guarantee: correctness on declared fixtures and measured workload budgets (not universal semantics or global optimality).
 
@@ -62,4 +62,4 @@ Removing any declared contract/case must fail coverage. `coverage.json` tracks 1
 - **Before push / PR CI:** `query-plan-regression` in `make pre-pr` and blocking `verify-contracts` (disposable PG + Neo4j, clean committed checkout, frozen `identity.json` with `candidate`/`target`/`base`). `scripts/test-verify-query-methodology.sh` tests missing output, failed producers, and selectors.
 - **Dedicated CI roots:** 10 methodology files (`dedicated_ci` under `query-methodology`: 7 helpers + PG, Neo4j graph, MCP roots); every root must emit Go JSON run + PASS (zero matches/skips fail even on exit 0).
 - **Scale job:** manual `methodology scale (neo4j)` (4 workers, 20 req/op, 3 samples) validates GET/POST/MCP oracle results; does not replace NornicDB checks.
-- **Regressions:** #7335 (Neo4j has no `UnboundedExpand` — inspect expansion details & parsed text); #6794 (latency alone misses work increases — keep PG buffer budgets); **HTTP 200 != MCP tool success**; retain planted RED/GREEN checks (removed scope filter, missing index, unbounded traversal, missing artifact, stale identity, omitted case).
+- **Regressions:** Neo4j plans have no `UnboundedExpand` operator — inspect expansion details & parsed text; latency alone misses work increases — keep PG buffer budgets; **HTTP 200 != MCP tool success**; retain planted RED/GREEN checks (removed scope filter, missing index, unbounded traversal, missing artifact, stale identity, omitted case).
