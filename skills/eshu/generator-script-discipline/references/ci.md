@@ -5,8 +5,8 @@ Paths in backticks are repository-relative.
 ## CI Workflow Shape
 
 Older generators (skillgen roundtrip, telemetry coverage) each shipped as
-their own single-purpose workflow file with this two-job shape. Since the
-#4218 consolidation, new gates are added as a matrix entry inside
+their own single-purpose workflow file with this two-job shape. Today,
+new gates are added as a matrix entry inside
 `.github/workflows/static-contract-gates.yml` instead of a new workflow
 file — see the `skill` and `telemetry` entries there (the "Verify
 skillgen roundtrip gate" and "Verify telemetry coverage gate" matrix jobs)

@@ -14,7 +14,7 @@ Say what changed, where, and what proves it. Start with the answer.
 - Moot for a reason outside your diff: name the reason.
 
   ```text
-  This resolved itself when #5593 and #5623 merged. Those rows live in main
+  This resolved itself when the upstream prerequisite PRs merged. Those rows live in main
   now, not in this PR. Your finding was right when you filed it.
   ```
 

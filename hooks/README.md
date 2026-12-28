@@ -43,7 +43,7 @@ Every hook fails open outside its scope: missing interpreter, missing checker, n
 ## Bash writes and the Claude Code repo-install gap
 
 An agent that edits through a shell command never reaches the `Edit` matcher, so
-`skill-nudge.sh` also runs on `Bash` (#170). `lib/bash-write-targets.py` lists the
+`skill-nudge.sh` also runs on `Bash`. `lib/bash-write-targets.py` lists the
 files the command writes, and each one goes through the same governed-path and
 skill-marker check an `Edit`'s `file_path` gets. A command is read as writing a
 file when it uses:
@@ -143,54 +143,24 @@ but no `skill-nudge`, `Bash` writes included, until one of these is done:
 {
   "hooks": {
     "PreToolUse": [
-      {"matcher": "Edit|MultiEdit|Write", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}
-      ]},
-      {"matcher": "Edit|MultiEdit|Write", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/worktree-edit-guard.sh"}
-      ]},
-      {"matcher": "Bash", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}
-      ]},
-      {"matcher": "Bash", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-live-gate.sh"}
-      ]},
-      {"matcher": "Bash", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/command-deny.sh"}
-      ]},
-      {"matcher": "ScheduleWakeup|CronCreate|RemoteTrigger|mcp__scheduled-tasks__.*|mcp__ccd_session__start_session", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/scheduled-prompt-guard.sh"}
-      ]}
+      {"matcher": "Edit|MultiEdit|Write", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}]},
+      {"matcher": "Edit|MultiEdit|Write", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/worktree-edit-guard.sh"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-nudge.sh"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-live-gate.sh"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/command-deny.sh"}]},
+      {"matcher": "ScheduleWakeup|CronCreate|RemoteTrigger|mcp__scheduled-tasks__.*|mcp__ccd_session__start_session", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/scheduled-prompt-guard.sh"}]}
     ],
     "PostToolUse": [
-      {"matcher": "Skill", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-loaded.sh"}
-      ]},
-      {"matcher": "Bash", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/issue-capture.sh"}
-      ]},
-      {"matcher": "Edit|MultiEdit|Write", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/eshu-doc-staleness.sh"}
-      ]}
+      {"matcher": "Skill", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/skill-loaded.sh"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/issue-capture.sh"}]},
+      {"matcher": "Edit|MultiEdit|Write", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/eshu-doc-staleness.sh"}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/goal-refresh.sh"}
-      ]},
-      {"hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/owner-order-mint.sh"}
-      ]}
+      {"hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/goal-refresh.sh"}]},
+      {"hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/owner-order-mint.sh"}]}
     ],
-    "SessionStart": [
-      {"matcher": "compact|resume", "hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-compact.sh"}
-      ]}
-    ],
-    "Stop": [
-      {"hooks": [
-        {"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/goal-continue.sh"}
-      ]}
-    ]
+    "SessionStart": [{"matcher": "compact|resume", "hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-compact.sh"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/goal-continue.sh"}]}]
   }
 }
 ```
@@ -201,36 +171,22 @@ Cursor (`.cursor/hooks.json`, template in `hooks/cursor/hooks.json`): `cursor/pr
 
 ## Muse Code
 
-No manual wiring. `./install.sh --hooks --repo /path/to/repo` also links the
-`muse/` wrappers into `.muse/hooks/` and writes `.muse/hooks.json`, the
-registration file Muse reads at session start. Project hooks run only
-after you trust the folder, so the written file is inert until then. An
-existing `.muse/hooks.json` is never overwritten; the installer preserves it
-and says so.
+`./install.sh --hooks --repo /path/to/repo` links the `muse/` wrappers into
+`.muse/hooks/` and writes `.muse/hooks.json` (inert until you trust the folder;
+an existing `.muse/hooks.json` is preserved unchanged).
 
-Each wrapper translates the Muse envelope where it differs from Claude's
-(`tool_input.path` vs `file_path`, `turn_id` vs `prompt_id`, `read_skill`'s
-`name` vs `skill`) and delegates to the `.claude/hooks/` sibling, so hook
-logic stays in one copy. Matchers are Muse tool names, one entry per tool.
-Wrappers fail open on garbage payloads and on a missing sibling. Repo-specific
-guards (eshu's dispatch guard and goal-role router entries) are not part of
-the generic set; they stay in the consuming repo's own `hooks.json`.
+Each wrapper translates the Muse envelope (`tool_input.path` vs `file_path`,
+`turn_id` vs `prompt_id`, `read_skill`'s `name` vs `skill`) and delegates to the
+`.claude/hooks/` sibling so hook logic stays in one copy. Matchers are Muse tool
+names (one entry per tool); wrappers fail open on garbage payloads or a missing
+sibling. Repo-specific guards stay in the consuming repo's own `hooks.json`.
 
-`stop-failure.sh` handles the `StopFailure` event: when a turn ends in a
-final model failure, it records an at-most-once note (`.claude/`
-`active-goal.<session>.resume`) with the failure category, and the next
-`UserPromptSubmit` surfaces it through the normal goal restatement -- or
-standalone when no goal is in flight -- then deletes it. A retired goal
-clears a leftover note silently instead. Treat the note like any other
-goal file for version control: wherever a repo ignores `active-goal*`,
-ignore `active-goal.*.resume` too, so a failure note is never committed.
-Be clear-eyed about what this
-does not do: no hook can re-drive a dead turn or retry the model call.
-The runner already retried before giving up; the note means the next turn
-starts from what was in flight instead of a blank slate. Consuming repos
-adopt it the same way as the other wrappers (re-run the installer to link
-the new files); the global pseudo-root picks it up through the generated
-`managed-hooks.json` with no extra step.
+`stop-failure.sh` records an at-most-once resume note (`.claude/active-goal.<session>.resume`)
+with the failure category when a turn ends in a final model failure; the next
+`UserPromptSubmit` surfaces and deletes it (retired goals clear it silently;
+ignore `active-goal.*.resume` in git). No hook can re-drive a dead turn — the
+note simply lets the next turn start from what was in flight. The global
+pseudo-root picks it up through `managed-hooks.json`.
 
 ### Global install (machine-wide, opt-in)
 
@@ -352,7 +308,7 @@ Project hooks run only for trusted workspaces (unverified for this install).
 | `PostToolUse` | `edit_file\|write_file` | `eshu-doc-staleness.sh` |
 | `PostToolUse` | `run_command` | `pr-watch-nudge.sh`, `issue-capture.sh` (returns empty neutral; queues guidance into outbox for `PreInvocation`) |
 | `PreToolUse` | `edit_file\|write_file` | `skill-nudge.sh`, `worktree-edit-guard.sh` |
-| `PreToolUse` | `run_command` | `skill-nudge.sh` (Bash writes + Wave 3 command-intent gating), `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh`, `command-deny.sh`, `proof-gate.sh` |
+| `PreToolUse` | `run_command` | `skill-nudge.sh` (Bash writes + command-intent gating), `guard-live-gate.sh`, `pr-watch-guard.sh`, `issue-shape-guard.sh`, `command-deny.sh`, `proof-gate.sh` |
 | `PreToolUse` | `schedule\|invoke_subagent` | `scheduled-prompt-guard.sh` |
 | `PreInvocation` | none | `owner-order-mint.sh`, `on-compact.sh` (watches `CHECKPOINT`, clears markers, injects Re-Anchor Card), `goal-refresh.sh` (restates goal once per prompt, drains outbox, emits debounced drift Compass Pulse) |
 | `Stop` | none | `goal-continue.sh` (counts `PLANNER_RESPONSE` `tool_calls` as progress) |

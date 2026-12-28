@@ -262,8 +262,8 @@ terminal, or pushes from their own terminal.
 
 ## Small-change tier
 
-Tier S lets a small commit after a clean verdict ship without a review
-(owner direction 2026-10-25, #9093). It wins over row 3 when all of these hold,
+Tier S lets a small commit after a clean verdict ship without a review.
+It wins over row 3 when all of these hold,
 measured on the **cumulative** delta since the last clean verdict for the
 branch, so ten small commits cannot stack an unreviewed large change:
 

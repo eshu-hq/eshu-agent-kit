@@ -1,8 +1,8 @@
 # Reducer target tree — dirgate restack rule
 
-The historical reducer restructure plan (#6061) was purged upstream in
-`eshu-hq/eshu#11688`. This mirror keeps only the standing dirgate restack rule
-referenced by `templates/repo-overlay/eshu-adapter.md`.
+The historical reducer restructure plan was retired upstream. This mirror keeps
+only the standing dirgate restack rule referenced by
+`templates/repo-overlay/eshu-adapter.md`.
 
 ## Restack rule (the dirgate ledger trap)
 

@@ -75,7 +75,7 @@ found it. The same reasoning extends to a name that shadows a standard-library
 package (`sort`, `context`, `errors`, ...) — nest or rename instead of
 colliding with it.
 
-The dirgate gate (`go/cmd/dirgate`, issue #6054) caps non-test `.go` files per
+The dirgate gate (`go/cmd/dirgate`) caps non-test `.go` files per
 directory at 40 as a ratchet derived from git, plus two write-once baselines
 (`go/cmd/dirgate/baseline-cap.tsv`, `baseline-naming.tsv`) for what already
 existed: a directory may not grow past `max(40, its count at the base)`, and the
@@ -91,8 +91,8 @@ naming escape only; it no longer waives the cap.
 
 When a family moves to its own package, repoint its root callers at the leaf
 in the same PR. The `compat_*.go` alias surface that used to bridge moves
-(type aliases and thin forwarders grouped by family stanza) was retired in
-#8733 once the last caller moved; do not recreate it. A family move lands
+(type aliases and thin forwarders grouped by family stanza) was retired
+once the last caller moved; do not recreate it. A family move lands
 directly in the leaf package.
 
 Package-move mechanics, in order:

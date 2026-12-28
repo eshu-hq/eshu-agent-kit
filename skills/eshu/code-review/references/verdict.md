@@ -52,7 +52,7 @@ Severity:
 **P3 is decided by consequence, not by file type** — see "Prose form" in
 [merge-bar.md](merge-bar.md#prose-form), which owns this rule.
 
-Worked examples, all real findings on #6220, all documentation, none of them
+Worked examples, all documentation, none of them
 P3: a diagnostic naming a stamp file the hook no longer writes, so following it
 produces the wrong conclusion; an escape hatch documented as "not blocked" when
 it blocks; a block message naming three variables when the guard probes five,

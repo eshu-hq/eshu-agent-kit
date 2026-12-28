@@ -21,7 +21,7 @@ touch it.
 - `sdk/go/factschema` or `sdk/go/collector` is edited.
 - `specs/fact-kind-registry.v1.yaml` is edited.
 - A fixture pack is added or changed.
-- An Odù (a fixture-pack entry, see #4572) overlaps a cassette or the B-12
+- An Odù (a fixture-pack entry) overlaps a cassette or the B-12
   snapshot — when snapshots or cassettes are also touched, add
   `golden-corpus-rigor` alongside this skill.
 
@@ -77,7 +77,7 @@ Classify every payload schema change against this policy (design doc section
   governance-audit stored-row reader (actor class, scope class, decision,
   event type), where treating membership as read-side validation turned
   every rolling upgrade that added a member into a 500 on the audit-list
-  page (#6574). For a fact-payload enum whose consumers still reject an
+  page. For a fact-payload enum whose consumers still reject an
   unfamiliar member, adding one is a major change until those readers are
   made tolerant.
 - **Patch** — docs only.
@@ -85,7 +85,7 @@ Classify every payload schema change against this policy (design doc section
 These gates are live on `main` today (`specs/ci-gates.v1.yaml`, all `tier:
 pre-pr`/blocking, so part of what `required-gates-complete` waits on):
 
-- **`factschema-diff`** (issue #4569) — `bash scripts/verify-factschema-diff.sh`
+- **`factschema-diff`** — `bash scripts/verify-factschema-diff.sh`
   diffs generated JSON Schemas under `sdk/go/factschema/schema/` against the
   merge-base with `origin/main` (no `factschema-*` release tag exists yet, so
   the baseline is the branch point, not a tag); a removed/renamed/narrowed
@@ -101,7 +101,7 @@ pre-pr`/blocking, so part of what `required-gates-complete` waits on):
   example collector (`examples/collector-extensions/scorecard`,
   `fixturepack_pin_test.go` — see that package's README "Pinning story") so
   external-collector conformance is a real running gate, not a manual step.
-- **`payload-usage-manifest`** (issue #4573) —
+- **`payload-usage-manifest`** —
   `bash scripts/verify-payload-usage-manifest.sh` derives, from the typed
   `factschema.Decode*` seams across reducer/projector/query/loader/
   relationships/replay, which declared payload fields typed-decode handlers
@@ -113,7 +113,7 @@ pre-pr`/blocking, so part of what `required-gates-complete` waits on):
   (`TestPayloadUsageManifest`).
 - **`fact-kind-registry`** — `bash scripts/verify-fact-kind-registry.sh`
   validates the typed fact-family contract declarations in Go source
-  (`contract.Declare` / `contract.Bind`, issue #6629) and regenerates
+  (`contract.Declare` / `contract.Bind`) and regenerates
   `specs/fact-kind-registry.v1.yaml` (generated, `version: "1.1.0"`), the
   `specs/fact-kind-registry-contracts.d/` shards,
   `go/internal/facts/fact_kind_registry.generated.go`, and
@@ -130,7 +130,7 @@ pre-pr`/blocking, so part of what `required-gates-complete` waits on):
 
 ## Fixture packs and Odù
 
-An Odù is a fixture-pack entry (`#4572`). Fixture packs are released in
+An Odù is a fixture-pack entry. Fixture packs are released in
 lockstep with the contracts module so an external collector can pin a
 fixture-pack version and prove in its own CI that it emits exactly the shapes
 the target reducer release consumes (design doc section 3.5). Keep fixture

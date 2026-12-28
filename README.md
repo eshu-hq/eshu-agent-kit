@@ -89,7 +89,7 @@ Product repos under `eshu-hq` use this kit through their overlay pin.
 [Eshu core](https://github.com/eshu-hq/eshu) is where most
 `skills/eshu/` procedures apply, and it's still the source for the
 `docs/eshu/` rows that mirror it (the kit owns the rest; see
-[docs/eshu/README.md](docs/eshu/README.md)). See the 31-repo
+[docs/eshu/README.md](docs/eshu/README.md)). See the
 [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md) for every repo in the org.
 
 ## Development

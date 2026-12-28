@@ -1,9 +1,8 @@
-# Telemetry Discipline Precedent
+# Telemetry Discipline Rule (X1–X4)
 
-This precedent ties the recurring **telemetry inventory drift** class to its
-prevention: `docs/public/observability/telemetry-coverage.md` (X1),
-`scripts/verify-telemetry-coverage.sh` (X2), the CI gate (X3), and the operator
-dashboard (X4). Read this when adding an `eshu_dp_*` metric, touching
+This rule prevents **telemetry inventory drift** through four linked artifacts:
+the coverage ledger (X1), the static verifier (X2), the CI gate (X3), and the
+operator dashboard (X4). Read this when adding an `eshu_dp_*` metric, touching
 `go/internal/telemetry/instruments.go`, or investigating a silent operator
 signal.
 
@@ -17,22 +16,14 @@ signal.
 - a metric documented in the public contract but never registered in code, or
 - a new pipeline stage emitting an undocumented counter (or no signal at all).
 
-## Historical Incidents
-
-| When | Where | What broke |
-| --- | --- | --- |
-| Pre-2026-06-23 | `docs/public/reference/telemetry/index.md`, `## Extraction-provenance drift gauges` | `eshu_dp_shared_acceptance_rows` and `eshu_dp_worker_pool_active` were defined-but-never-registered. |
-| 2026-06-23 | [#3633](https://github.com/eshu-hq/eshu/issues/3633) (closed) | `eshu_dp_generation_liveness_*` counters were defined in code but missing from the telemetry README and public index. |
-| 2026-06-24 (open) | [#3680](https://github.com/eshu-hq/eshu/issues/3680) | Per-collector telemetry adoption under the X1–X4 discipline. |
-
-## Prevention Mechanism (Epic X)
+## Prevention Mechanism (X1–X4)
 
 | Stage | Artifact | Role |
 | --- | --- | --- |
-| X1 | `docs/public/observability/telemetry-coverage.md` ([#3689](https://github.com/eshu-hq/eshu/issues/3689), [PR #3715](https://github.com/eshu-hq/eshu/pull/3715)) | Source of truth mapping every reducer / projector / collector / parser stage to a metric, span, log key, or `No-Observability-Change:` marker. |
-| X2 | `scripts/verify-telemetry-coverage.sh` + test mirror ([#3690](https://github.com/eshu-hq/eshu/issues/3690), [PR #3718](https://github.com/eshu-hq/eshu/pull/3718)) | Static verifier checking X1 against `go/internal/telemetry/instruments.go`, newly added stage files, dangling rows, and unemitted instruments. |
-| X3 | `"Verify telemetry coverage gate"` in `.github/workflows/static-contract-gates.yml` ([#3691](https://github.com/eshu-hq/eshu/issues/3691), [PR #3720](https://github.com/eshu-hq/eshu/pull/3720)) | Blocking CI gate running X2 on every PR and push to `main` (consolidated by #4218). |
-| X4 | `docs/public/observability/dashboards/eshu-operator-overview.json` + generator ([#3692](https://github.com/eshu-hq/eshu/issues/3692), [PR #3722](https://github.com/eshu-hq/eshu/pull/3722)) | Operator dashboard surfacing `eshu_dp_active_generations{age_bucket="stuck"}` and `eshu_dp_generation_liveness_failures_total` as the top-row alarm. |
+| X1 | `docs/public/observability/telemetry-coverage.md` | Source of truth mapping every reducer / projector / collector / parser stage to a metric, span, log key, or `No-Observability-Change:` marker. |
+| X2 | `scripts/verify-telemetry-coverage.sh` + test mirror | Static verifier checking X1 against `go/internal/telemetry/instruments.go`, newly added stage files, dangling rows, and unemitted instruments. |
+| X3 | `"Verify telemetry coverage gate"` in `.github/workflows/static-contract-gates.yml` | Blocking CI gate running X2 on every PR and push to `main`. |
+| X4 | `docs/public/observability/dashboards/eshu-operator-overview.json` + generator | Operator dashboard surfacing `eshu_dp_active_generations{age_bucket="stuck"}` and `eshu_dp_generation_liveness_failures_total` as the top-row alarm. |
 
 ## What X2 Catches (Diff And Tree Semantics)
 
@@ -40,19 +31,19 @@ The X2 verifier fails when any of the following holds:
 
 1. **Doc over-promises:** X1 names a metric not registered in
    `go/internal/telemetry/instruments.go`.
-2. **Code under-documents (#3633 class):** `instruments.go` registers an
-   `eshu_dp_*` metric absent from X1.
+2. **Code under-documents:** `instruments.go` registers an `eshu_dp_*` metric
+   absent from X1.
 3. **Uninstrumented new stage file:** a new `*.go` file added since the base ref
    under `go/internal/collector/`, `go/internal/reducer/`,
    `go/internal/projector/`, `go/internal/correlation/`,
    `go/internal/content/shape/`, or `go/cmd/collector-*/` lacks an X1 row naming
    an `eshu_dp_*` metric or a `No-Observability-Change: <existing signals>`
    positive assertion (blank or `TODO` fails).
-4. **Stale X1 row (#5855):** an X1 stage row's file or glob no longer matches
-   any file on disk (checked unconditionally against the whole tree).
-5. **Registered-but-unemitted instrument (#5548):** a synchronous field on
-   `Instruments` is never referenced outside `instruments.go` (observable
-   instruments written via `RegisterCallback` are exempt).
+4. **Stale X1 row:** an X1 stage row's file or glob no longer matches any file
+   on disk (checked unconditionally against the whole tree).
+5. **Registered-but-unemitted instrument:** a synchronous field on `Instruments`
+   is never referenced outside `instruments.go` (observable instruments written
+   via `RegisterCallback` are exempt).
 
 ## Contributor Runbook: How To Add A New Metric
 
@@ -83,7 +74,7 @@ The X2 verifier fails when any of the following holds:
    `scripts/generate-operator-dashboard.sh` plus
    `scripts/test-generate-operator-dashboard.sh`. Panel bodies stay data files
    read via `$(<file)` rather than shell heredocs to avoid the bash >= 5.1
-   macOS pipe-buffer deadlock (#5019).
+   macOS pipe-buffer deadlock.
 
 ## Limitations Of The X2 Gate
 
@@ -94,9 +85,10 @@ not catch:
   is file-level).
 - Drift in a row's `:line` or function name while the target file still exists.
 - A deleted stage covered by a broad glob (`dir/*.go`) while any other file
-  still matches the glob; narrow globs to single files for full #5855 coverage.
+  still matches the glob; narrow globs to single files for full stale-row
+  coverage.
 - Pre-existing X1 gaps that predate X2, or dead/unreachable code references that
-  satisfy #5548 without executing.
+  satisfy emit checking without executing.
 - Label cardinality explosions, missing dimensions, wrong unit suffixes, or
   third-party SDK metrics outside `go/internal/telemetry/`.
 
