@@ -11,19 +11,30 @@ signal.
 **Telemetry inventory drift** is any of:
 
 - a metric defined in `go/internal/telemetry/instruments.go` but omitted from
-  `docs/public/observability/telemetry-coverage.md` or
+  `docs/internal/observability/telemetry-coverage.md` (and its linked part
+  pages `docs/internal/observability/telemetry-coverage-*.md`) or
   `docs/public/reference/telemetry/index.md`,
-- a metric documented in the public contract but never registered in code, or
+- a metric documented in the public contract (`docs/public/reference/telemetry/`
+  in `eshu` core, or `docs/reference/telemetry.md` in satellite runtime and
+  collector repos) but never registered in code, or
 - a new pipeline stage emitting an undocumented counter (or no signal at all).
 
 ## Prevention Mechanism (X1–X4)
 
 | Stage | Artifact | Role |
 | --- | --- | --- |
-| X1 | `docs/public/observability/telemetry-coverage.md` | Source of truth mapping every reducer / projector / collector / parser stage to a metric, span, log key, or `No-Observability-Change:` marker. |
-| X2 | `scripts/verify-telemetry-coverage.sh` + test mirror | Static verifier checking X1 against `go/internal/telemetry/instruments.go`, newly added stage files, dangling rows, and unemitted instruments. |
-| X3 | `"Verify telemetry coverage gate"` in `.github/workflows/static-contract-gates.yml` | Blocking CI gate running X2 on every PR and push to `main`. |
-| X4 | `docs/public/observability/dashboards/eshu-operator-overview.json` + generator | Operator dashboard surfacing `eshu_dp_active_generations{age_bucket="stuck"}` and `eshu_dp_generation_liveness_failures_total` as the top-row alarm. |
+| X1 | `docs/internal/observability/telemetry-coverage.md` + `telemetry-coverage-*.md` parts | Source of truth mapping every reducer / projector / collector / parser stage to a metric, span, log key, or `No-Observability-Change:` marker. |
+| X2 | Go `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) + Go test suite | Static verifier checking X1 against `go/internal/telemetry/instruments.go`, newly added stage files, dangling rows, and unemitted instruments. |
+| X3 | `"Verify telemetry coverage"` in `.github/workflows/static-contract-gates.yml` | Blocking CI gate running X2 on every PR and push to `main`. |
+| X4 | `docs/dashboards/eshu-operator-overview.json` + generator (`scripts/generate-operator-dashboard.sh`) | Operator dashboard surfacing `eshu_dp_active_generations{age_bucket="stuck"}` and `eshu_dp_generation_liveness_failures_total` as the top-row alarm. |
+
+Satellite runtime and collector repos bootstrap telemetry through
+`github.com/eshu-hq/eshu-sdk/otel` (`BootstrapService` for long-running
+services; `BootstrapCollector` with `ManualReader` ->
+`collector.Result.Telemetry` delta relay for `--sdk-stdio` collectors),
+document operator signals at `docs/reference/telemetry.md` (linked from root
+`README.md`), and verify doc integrity with `eshu-hq/.github`'s reusable
+`docs-check` workflow (`.github/workflows/docs-check.yml`).
 
 ## What X2 Catches (Diff And Tree Semantics)
 
@@ -54,25 +65,31 @@ The X2 verifier fails when any of the following holds:
    `Instruments` and register it in `NewInstruments` via `meter.<Type>(...)`.
 3. **Emit from the dispatcher:** call the instrument at the chokepoint owning
    the seam, not the leaves.
-4. **Update `docs/public/observability/telemetry-coverage.md`:** add or update
-   the row pointing at the dispatcher with the metric name, or
+4. **Update the owning `docs/internal/observability/telemetry-coverage-*.md` part**
+   (linked from `docs/internal/observability/telemetry-coverage.md`): add or
+   update the row pointing at the dispatcher with the metric name, or
    `No-Observability-Change: <existing signal(s)>` when existing signals already
-   diagnose the path.
+   diagnose the path. Note: `eshu-hq/.github`'s `scripts/check-no-tracker-leaks.sh`
+   allowlists `no-observability-change:` only in
+   `docs/internal/observability/telemetry-coverage*.md` ledgers (plus PR
+   descriptions and commits) and rejects it in public Markdown and Go doc
+   comments.
 5. **Run the verifier locally:**
 
    ```bash
-   bash scripts/test-verify-telemetry-coverage.sh
-   ESHU_TELEMETRY_COVERAGE_BASE=origin/main bash scripts/verify-telemetry-coverage.sh
+   cd go/tools && go test -race -count=1 ./internal/devcmd/ci-gates/telemetrycov/...
+   cd go/tools && ESHU_TELEMETRY_COVERAGE_BASE=origin/main go run ./internal/devcmd/ci-gates telemetry-coverage --repo-root ../..
    ```
 
-6. **Watch CI:** confirm `Static Contract Gates / Verify telemetry coverage gate`
-   passes.
+6. **Watch CI:** confirm `Static Contract Gates / Product Contract Gates`
+   ("Verify telemetry coverage") passes.
 7. **Update the operator dashboard (if operator-facing):** add the metric to
    `scripts/lib/operator-dashboard-metrics.sh` (and any template variable to
    `OPERATOR_DASHBOARD_METRIC_VARS`), update
-   `scripts/lib/operator-dashboard-panels-{1,2}.json.tmpl`, and run
-   `scripts/generate-operator-dashboard.sh` plus
-   `scripts/test-generate-operator-dashboard.sh`. Panel bodies stay data files
+   `scripts/lib/operator-dashboard-panels-*.json.tmpl`, and run
+   `scripts/generate-operator-dashboard.sh`,
+   `scripts/test-generate-operator-dashboard.sh`, and
+   `scripts/verify-dashboard-metrics.sh`. Panel bodies stay data files
    read via `$(<file)` rather than shell heredocs to avoid the bash >= 5.1
    macOS pipe-buffer deadlock.
 

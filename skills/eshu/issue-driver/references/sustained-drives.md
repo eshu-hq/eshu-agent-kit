@@ -8,7 +8,7 @@ A `/goal` prompt for a long drive is five slots, nothing else:
 - **lane** — what this drive owns, or "per the claim comments on #N".
 - **decision pointers** — comment ids or a design doc.
 - **machine constraints** — host/checkout facts the agent cannot discover on its own (pinned worktree, bound port, live gate held by another session).
-- **consent** — up-front grants mapped to the three reversibility lanes in [goal-creator](../../../core/goal-creator/SKILL.md) (see `[fill-in: orchestration model — this repo's agent orchestration doc]` for Eshu's mapping: local worktree/checks = Lane 1 open; `push`, `pr-create`/`pr-open`, `issue-edit`, `issue-close` = Lane 2 requiring explicit grant; `pr-merge`/`merge`, `release`, live deploys = Lane 3 closed by default).
+- **consent** — up-front grants mapped to the three reversibility lanes in [goal-creator](../../../core/goal-creator/SKILL.md) (see `docs/eshu/agent-orchestration.md` for Eshu's mapping: local worktree/checks = Lane 1 open; `push`, `pr-create`/`pr-open`, `issue-edit`, `issue-close` = Lane 2 requiring explicit grant; `pr-merge`/`merge`, `release`, live deploys = Lane 3 closed by default).
 
 Add an optional leading `TARGETS:` header beside `SESSION:` and `CONSENT:` in the leading metadata block (never after the objective body — hooks stop parsing metadata at the first ordinary line) so Stop verification checks exact issue/PR targets. Do not restate proof lists, gate names, tool names, model names, polling cadences, or restack lore inside a goal prompt.
 

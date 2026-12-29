@@ -131,7 +131,7 @@ Docker image, Helm chart, and CLI binaries. `sdk/go/collector` and
 `sdk/go/factschema` are separate public Go subdirectory modules, each tagged
 independently with the `<module-dir>/vX.Y.Z` format
 (`sdk/go/collector/v0.1.0`, `sdk/go/factschema/v0.1.0`, ...), never a bare
-`vX.Y.Z`. See `[fill-in: release process — this repo's RELEASING doc]` for the full
+`vX.Y.Z`. See `RELEASING.md` (kit mirror: `docs/eshu/RELEASING.md`) for the full
 preconditions, exact tag commands, the proxy-fetch verification, and the
 initial-version reasoning; the summary:
 

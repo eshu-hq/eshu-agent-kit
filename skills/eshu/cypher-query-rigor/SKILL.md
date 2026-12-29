@@ -7,7 +7,7 @@ description: Use when writing or reviewing Eshu Cypher reads, graph writes, inde
 
 Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` skill names (all renamed by now; see `skills/registry.md`), and eshu repo tooling (`scripts/`, `specs/`, `make`, `ci-gates`) resolve in the consuming repo checkout (see `skills/registry.md`).
 
-For a covered query family, follow `[fill-in: query engineering — this repo's covered query-family contract]`.
+For a covered query family, follow `docs/internal/query-engineering.md` (kit mirror: `docs/eshu/query-engineering.md`).
 Update its executable contract and run the linked production evidence runner.
 
 ## Operating Rule

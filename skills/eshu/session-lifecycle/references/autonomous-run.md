@@ -36,7 +36,7 @@ Contents: [Steps](#steps), [Reply](#reply),
    architecture question is a research task, and settled intent admitting two
    defensible implementations means dispatch an adjudicator rather than park the
    work — see
-   `[fill-in: undecided-design escalation — this repo's rule for delegating undecided designs]`.
+   `docs/eshu/agent-guide.md` (§ Delegate An Undecided Design).
    Hand it the symptom and raw observations, labelled as a guess, never your
    hypothesis as fact.
 

@@ -69,7 +69,7 @@ tables, and changed doc rules rather than relying solely on the review packet.
 This skill runs at **Workhorse tier** through `review-eshu`, and at **Deep
 tier** through `review-eshu-deep` for the final review of a difficult diff
 (concurrency, locking, queues, schema, or hot-path Cypher and SQL); see
-`[fill-in: model bindings — this repo's default model bindings by tier]`.
+`docs/eshu/agent-orchestration.md` (§ default model bindings by tier).
 For high-risk diffs or after a repeat finding, also run a cold cross-family pass
 via `review-adversarial` (`bash scripts/cross-review.sh --base origin/main`) so
 the authoring model family never grades its own diff alone.

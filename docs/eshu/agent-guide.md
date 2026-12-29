@@ -86,7 +86,11 @@ leases, batching, runtime stages, collectors, Compose, Helm, pprof, NornicDB
 knobs) must include one benchmark marker (`Performance Evidence:`,
 `Benchmark Evidence:`, or `No-Regression Evidence:`) and one observability
 marker (`Observability Evidence:` or `No-Observability-Change:`) in the **PR
-description** — never in ephemeral repo files or `go/**/README.md`. Record
+description** — never in public Markdown, `go/**/README.md`, or Go doc comments
+(`eshu-hq/.github`'s `check-no-tracker-leaks.sh` allowlists
+`no-observability-change:` only in
+`docs/internal/observability/telemetry-coverage*.md` ledgers, PR descriptions,
+and commits). Record
 exact commands, measurements, and commit SHAs in the PR body (raw logs or
 `EXPLAIN` plans in CI artifacts, not git). For the X1–X4 telemetry contract and
 instrument conventions, see

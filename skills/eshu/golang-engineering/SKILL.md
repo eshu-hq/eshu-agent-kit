@@ -66,7 +66,7 @@ the first commit that holds the file.
 
 ## Restructuring and naming
 
-Apply `[fill-in: naming standard — this repo's naming doc]` to every package,
+Apply `docs/internal/naming.md` (kit mirror: `docs/eshu/naming.md`) to every package,
 directory, and file a change touches, not only the ones being moved: plain
 English at each path level, never repeat the directory name in the file name,
 nest compound names into directories instead of gluing them, no package-name
@@ -85,7 +85,7 @@ swapping, and renaming inside a directory need no action. Growth needs a
 [`Dirgate-Growth` trailer](../publish/references/commit-trailers.md) for
 the syntax. Never edit the baselines; there is no ledger row to re-derive and no
 mirror to regenerate. See
-`[fill-in: restack rule — this repo's restack and ledger-trap rule]`
+`docs/eshu/design/reducer-target-tree.md` (restack rule and dirgate ledger trap)
 for why the old ledger was retired. `//nolint:dirgate // <reason>` is the
 naming escape only; it no longer waives the cap.
 
@@ -142,7 +142,7 @@ test, lint, build, and vet, the file-count cap, the registry-selected static
 gates (slow ones deferred to CI with a printed reason), and
 docs-contradiction. Later pushes run focused proof only. `make pre-pr` and
 `make pre-pr-full` are not part of promotion: run them for a package move (use
-`pre-pr-full`), to reproduce a CI red, or when the owner asks. CI decides the merge (`[fill-in: merge rule — this repo's merge bar: when a PR may merge]`): a
+`pre-pr-full`), to reproduce a CI red, or when the owner asks. CI decides the merge (`docs/eshu/agent-git-hygiene.md` § When a PR may merge): a
 red Ifá/Odù, contract, performance, or end-to-end gate is a finding; when CI
 fails, reproduce only that failing gate locally.
 

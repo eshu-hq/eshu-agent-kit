@@ -9,7 +9,7 @@ Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` ski
 
 Contract System v1 makes the fact payload, not just the envelope, a versioned
 contract between collectors and the reducer. See
-`[fill-in: contract system — this repo's collector/reducer contract design and contributor summary]`
+`docs/internal/design/contract-system-v1.md` and `docs/internal/contract-system-contributor-summary.md` (kit mirrors: `docs/eshu/design/contract-system-v1.md`, `docs/eshu/contract-system-contributor-summary.md`)
 for the full design; this skill is the operating checklist for changes that
 touch it.
 

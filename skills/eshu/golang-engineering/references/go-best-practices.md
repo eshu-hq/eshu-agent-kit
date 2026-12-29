@@ -4,7 +4,7 @@ Follow existing repo and package patterns first; apply these rules when the loca
 
 ## Package and file naming
 
-Per `[fill-in: naming standard — this repo's naming doc]`, enforce no-stutter on both identifiers and filesystem paths:
+Per `docs/internal/naming.md` (kit mirror: `docs/eshu/naming.md`), enforce no-stutter on both identifiers and filesystem paths:
 
 - Never repeat the directory name in the file name (`correlation/writer.go`, not `correlation/correlation_writer.go`).
 - Never glue two full words into one compound package/directory (`billing/correlation`, not `billingcorrelation`).
