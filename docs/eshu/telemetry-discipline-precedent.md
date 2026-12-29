@@ -120,5 +120,5 @@ not catch:
 - `docs/public/reference/telemetry/index.md` (and `## Per-Endpoint Request Metrics`) —
   public operator telemetry reference.
 - `go/internal/telemetry/instruments.go` — metric source of truth.
-- `go/internal/telemetry/contract.go` and `contract_*.go` — dimensions, span
+- `go/internal/telemetry/contract.go` and `go/internal/telemetry/contract/` — dimensions, span
   names, and log keys.

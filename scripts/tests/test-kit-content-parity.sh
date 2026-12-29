@@ -62,6 +62,16 @@ while IFS= read -r mirror; do
 	fi
 done < <(rg -o --no-filename 'docs/eshu/[^` )]*\.md' "${ADAPTER}" 2>/dev/null | sort -u)
 
+# 2c. Reverse direction: every docs/eshu/*.md reference in skills/eshu/ exists
+# on disk so typos or references to deleted mirrors cannot slip past parity.
+while IFS= read -r mirror; do
+	if [ -f "${repo_root}/${mirror}" ]; then
+		ok "skill mirror reference exists: ${mirror}"
+	else
+		no "skill mirror reference exists: ${mirror} (missing on disk)"
+	fi
+done < <(rg -o --no-filename 'docs/eshu/[^` ),;:"'"'"']+\.md' "${SKILLS}" 2>/dev/null | sort -u)
+
 # 3. Fixed-awaiting-push transfer disposition is ported.
 REVIEW="${SKILLS}/code-review/SKILL.md"
 REBASE_WAIVER="${SKILLS}/code-review/references/rebase-waiver.md"
