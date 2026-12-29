@@ -27,9 +27,10 @@ See `doc.go` for the full godoc contract.
 
 ## Telemetry
 
-- Metrics: `eshu_dp_<name>_*` — <when emitted>
+- Bootstrap: `github.com/eshu-hq/eshu-sdk/otel` (`BootstrapService` or `BootstrapCollector`) or `go/internal/telemetry`
+- Metrics: `<prefix>_<name>_*` — <when emitted>
 - Spans: `<SpanName>` — <when started>
-- Logs: scope `<scope>`, phase `<phase>`
+- Logs: `telemetrycontract.NewLogger`, scope `<scope>`, phase `<phase>`
 
 ## Gotchas / invariants
 
@@ -37,7 +38,8 @@ See `doc.go` for the full godoc contract.
 
 ## Related docs
 
-- `docs/public/<page>.md`
+- Satellite repos: `docs/reference/telemetry.md` (linked from root `README.md`)
+- `eshu` core: `docs/public/reference/telemetry/index.md` or `docs/public/<page>.md`
 - Design rationale (if one exists): `docs/internal/design/<file>.md`
 ```
 

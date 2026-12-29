@@ -267,7 +267,7 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 		IDS="eshu-security-scan-gates golang-engineering"
 		NOTE="a toolchain or dependency bump moves govulncheck and nancy"
 		;;
-	*/internal/telemetry/* | */scripts/verify-telemetry-coverage.sh | *eshu-operator-overview.json | */observability/*) IDS="telemetry-coverage-discipline" ;;
+	*/internal/telemetry/* | */telemetrycov/* | */docs/reference/telemetry.md | */docs/public/reference/telemetry/* | *eshu-operator-overview.json | */observability/*) IDS="telemetry-coverage-discipline" ;;
 	*/internal/queue/*) IDS="concurrency-deadlock-rigor eshu-postgres-rigor" ;;
 	*/scripts/run-remote-e2e-* | *_bench_test.go) IDS="eshu-performance-rigor" ;;
 	*/storage/cypher/* | *cypher* | */storage/neo4j/*) IDS="cypher-query-rigor" ;;

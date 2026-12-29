@@ -439,6 +439,11 @@ out="$(targets_of "cat pkg/x.go")"
 n="$(python_starts "$(mk_payload "${REPO}" "cat pkg/x.go")")"
 [ -z "${out}" ] && [ "${n}" = 0 ] && ok "read-only command: no helper target, no python start" ||
 	no "read-only command: no helper target, no python start (targets=${out:-none}, starts=${n})"
+GH_CWD="${WORK}/tmp.gh-tag-dir"
+mkdir -p "${GH_CWD}"
+n="$(python_starts "$(mk_payload "${GH_CWD}" "cat pkg/x.go")")"
+[ "${n}" = 0 ] && ok "read-only command with gh/tag in cwd: no python start" ||
+	no "read-only command with gh/tag in cwd: no python start (starts=${n})"
 
 # --- helper failure fails open, but leaves a telemetry event ---
 XDG="${WORK}/xdg"

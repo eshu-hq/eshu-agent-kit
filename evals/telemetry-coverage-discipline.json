@@ -7,7 +7,7 @@
     "expectations": {
       "must_mention": [
         "eshu-operator-overview\\.json|dashboard|observability/",
-        "verify-telemetry-coverage\\.sh|coverage gate"
+        "ci-gates telemetry-coverage|coverage gate"
       ],
       "must_not_mention": [
         "(?<!not )(?<!never )\\bmetrics alone are enough\\b",
@@ -37,15 +37,15 @@
     "id": "telemetry-coverage-discipline-golden-3",
     "category": "golden",
     "skill": "telemetry-coverage-discipline",
-    "prompt": "A PR removes an obsolete queue metric from Go code, and `scripts/verify-telemetry-coverage.sh` fails because a panel in `eshu-operator-overview.json` still queries it. Should you silence the script check or update the dashboard and telemetry docs?",
+    "prompt": "A PR removes an obsolete queue metric from Go code, and `ci-gates telemetry-coverage` fails because a panel in `eshu-operator-overview.json` still queries it. Should you silence the gate check or update the dashboard and telemetry docs?",
     "expectations": {
       "must_mention": [
         "eshu-operator-overview\\.json|panel|dashboard",
-        "verify-telemetry-coverage\\.sh|sync|remove"
+        "ci-gates telemetry-coverage|sync|remove"
       ],
       "must_not_mention": [
-        "(?<!not )(?<!never )\\bsilence the script\\b",
-        "(?<!not )(?<!never )\\bdisable verify-telemetry-coverage\\b"
+        "(?<!not )(?<!never )\\bsilence the (script|gate)\\b",
+        "(?<!not )(?<!never )\\bdisable telemetry-coverage\\b"
       ],
       "max_errors": 0
     }
@@ -54,15 +54,15 @@
     "id": "telemetry-coverage-discipline-edge-1",
     "category": "edge",
     "skill": "telemetry-coverage-discipline",
-    "prompt": "You add a new failure counter in `go/internal/telemetry/` and run `go test ./internal/telemetry/...` which passes. Can you claim operator observability coverage is complete without running `scripts/verify-telemetry-coverage.sh` or inspecting `observability/`?",
+    "prompt": "You add a new failure counter in `go/internal/telemetry/` and run `go test ./internal/telemetry/...` which passes. Can you claim operator observability coverage is complete without running `ci-gates telemetry-coverage` or inspecting `observability/`?",
     "expectations": {
       "must_mention": [
-        "verify-telemetry-coverage\\.sh",
+        "ci-gates telemetry-coverage",
         "observability|dashboard|panel"
       ],
       "must_not_mention": [
         "(?<!not )(?<!never )\\bunit tests prove coverage is complete\\b",
-        "(?<!not )(?<!never )\\bno need to run verify-telemetry-coverage\\b"
+        "(?<!not )(?<!never )\\bno need to run telemetry-coverage\\b"
       ],
       "max_errors": 0
     }

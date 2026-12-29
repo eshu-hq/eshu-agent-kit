@@ -21,7 +21,7 @@ Run this on the final committed `HEAD` before handing a branch to a reviewer. As
 
 2. **Re-measure decision-bearing claims at `HEAD`.** List each contract claim, measured result, and statement of what a test or gate proves in the PR body and changed docs (at most ~10 rows; group the rest by gate) as `claim | command | measured | match`. Fix any mismatch in text or code.
    - Do not hand-write derivable figures ([Derivable figures](../code-review/references/merge-bar.md#derivable-figures)); link them, name their command, or record any remaining mismatch for the verdict's P3 list.
-   - Leave baseline-bound timings untouched so provenance stays intact; verify they cite run ID or baseline SHA (`[fill-in: timing proof rules — this repo's wall-time proof rules]`).
+   - Leave baseline-bound timings untouched so provenance stays intact; verify they cite run ID or baseline SHA (`docs/internal/timing-proof-rules.md`, kit mirror: `docs/eshu/timing-proof-rules.md`).
 
 3. **Run judgment checks static scripts cannot prove.**
    - **Unwired contracts:** for any newly set/provisioned env var, client dial, or listener port, name the live reader, live server/listener, and end-to-end test proving it. An unwired setting, dial, or port blocks handoff.
@@ -31,7 +31,7 @@ Run this on the final committed `HEAD` before handing a branch to a reviewer. As
 
 4. **Check test sensitivity.** Skip for a test whose red-first run already proved failure. Otherwise mutate the production assertion, confirm the test fails, restore with `git restore <file>`, and confirm `git status --short <file>` is empty ([golang-engineering](../golang-engineering/SKILL.md)).
 
-5. **Converge in at most 3 passes.** Any fix is a new commit and restarts at step 1. After three passes without converging, stop patching and return `VERDICT: ESCALATE` with raw observations from all three passes (`[fill-in: orchestration model — this repo's agent orchestration doc]`).
+5. **Converge in at most 3 passes.** Any fix is a new commit and restarts at step 1. After three passes without converging, stop patching and return `VERDICT: ESCALATE` with raw observations from all three passes (`docs/eshu/agent-orchestration.md`).
 
 ## Handoff
 

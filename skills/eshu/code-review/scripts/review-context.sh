@@ -110,7 +110,7 @@ SURFACE_RULES = [
     ("queue_storage_sql", r"(?:^|/)(?:internal/queue/|storage/postgres/|migrations/)|\.sql$", "postgres-rigor + live DB proof"),
     ("query_cypher", r"(?:^|/)internal/query/|\.cypher$", "cypher-query-rigor + query proof"),
     ("contracts_sdk", r"(?:^|/)sdk/go/|fact-kind-registry", "contract-rigor + factschema diff"),
-    ("telemetry", r"(?:^|/)(?:internal/telemetry/|observability/)", "telemetry-coverage-discipline"),
+    ("telemetry", r"(?:^|/)(?:internal/telemetry/|observability/|telemetrycov/|docs/(?:public/)?reference/telemetry(?:\.md|/))", "telemetry-coverage-discipline"),
     ("hooks_gates", r"(?:^|/)(?:hooks/|scripts/(?:skill-lint|run-tests|check-)|\.github/)", "shellcheck + hermetic hook/gate tests"),
     ("skills_agents", r"(?:^|/)(?:skills/|agents/|AGENTS\.md$)", "skill-lint + content parity"),
     ("go_code", r"\.go$", "golang-engineering + focused go test"),

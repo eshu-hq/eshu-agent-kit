@@ -10,7 +10,7 @@ Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` nam
 Start with what matters, then give the context and evidence a teammate needs.
 
 **Pre-Publish Checklist:** verify every SHA, count, and command output at `HEAD`; run `bash scripts/check-shape.sh --pr <body-file>` (or `--issue`); use tables for comparisons and keep zero AI attribution in commits, PRs, and docs.
-Use the repository `[fill-in: communication standard — this repo's writing-for-agents doc]`
+Use the repository communication standard (`docs/eshu/writing-for-agents.md`)
 for original writing and rewrites. It applies by default, including progress
 updates, without a personal humanizer or global skill. Pick the artifact, then
 read its reference. Keep editing passes internal unless the user requests them.
@@ -34,7 +34,7 @@ comment.
 ## Wording
 
 The shared voice and instruction rules live in
-`[fill-in: communication standard — this repo's writing-for-agents doc]`. The
+`docs/eshu/writing-for-agents.md`. The
 [wording reference](references/wording.md) gives examples for conversations,
 commits, PRs, and review comments. Write every surface — chat replies,
 commits, PRs, issues, review comments, owner reports — in plain spoken

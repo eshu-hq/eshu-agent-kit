@@ -149,7 +149,21 @@ nudge_check_command_intent() {
 	[ "${KIT_INTENT_NUDGE_OFF:-0}" = "1" ] && return 0
 	[ "${CLAUDE_HOOK_ALLOW:-0}" = "1" ] && return 0
 	[ -n "${KIT_GLOBAL_PEER:-}" ] && return 0
-	[[ "${payload}" == *gh* || "${payload}" == *tag* || "${payload}" == *'\u'* ]] || return 0
+	local cmd="" rest piece trail
+	if [[ "${payload}" != *'\u'* ]]; then
+		[[ "${payload}" =~ \"command\"[[:space:]]*:[[:space:]]*\" ]] || return 0
+		rest="${payload#*"${BASH_REMATCH[0]}"}"
+		while :; do
+			piece="${rest%%\"*}"
+			cmd="${cmd}${piece}"
+			[ "$piece" = "$rest" ] && break
+			trail="${piece##*[!\\]}"
+			[ $((${#trail} % 2)) -eq 1 ] || break
+			cmd="${cmd}\""
+			rest="${rest#*\"}"
+		done
+		[[ "${cmd}" == *gh* || "${cmd}" == *tag* ]] || return 0
+	fi
 	[ -n "${cwd}" ] || cwd="$PWD"
 	root="$(kit_root_path "${cwd}" 2>/dev/null)" || return 0
 	gate_py="$(dirname "${BASH_SOURCE[0]}")/skill-intent-gate.py"

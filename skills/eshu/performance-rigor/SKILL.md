@@ -11,7 +11,7 @@ This skill owns measured performance impact. Use
 [diagnostic-rigor](../diagnostic-rigor/SKILL.md) first when the cause or
 bottleneck is unknown; routine test execution alone does not need diagnosis.
 
-For a covered query family, follow `[fill-in: query engineering — this repo's covered query-family contract]`.
+For a covered query family, follow `docs/internal/query-engineering.md` (kit mirror: `docs/eshu/query-engineering.md`).
 Update its executable contract and run the linked production evidence runner.
 
 ## Essential Contract

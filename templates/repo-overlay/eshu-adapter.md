@@ -21,9 +21,9 @@ paths:
 ```
 
 Read [Cypher Performance](https://github.com/eshu-hq/eshu/blob/main/docs/internal/gates/cypher-performance.md)
-before changing hot-path Cypher, graph writes, or schema DDL. For NornicDB
-behavior, [NornicDB Pitfalls](https://github.com/eshu-hq/eshu/blob/main/docs/internal/nornicdb/pitfalls.md)
-documents where the backend diverges from what the query text implies.
+before changing hot-path Cypher, graph writes, or schema DDL. Neo4j is the
+canonical graph backend; see
+[Neo4j Primary Graph Backend Decision](https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/7331-neo4j-primary-graph-backend-decision.md).
 
 ## `go-packages` — Eshu package paths
 
@@ -92,10 +92,17 @@ Repo-local `eshu-telemetry.md`. **Load `telemetry-coverage-discipline`.**
 ---
 paths:
   - "go/internal/telemetry/**/*.go"
-  - "docs/public/observability/telemetry-coverage.md"
-  - "scripts/verify-telemetry-coverage.sh"
+  - "go/tools/internal/devcmd/ci-gates/telemetrycov/**/*.go"
+  - "docs/internal/observability/telemetry-coverage*.md"
+  - "docs/public/reference/telemetry/**/*.md"
+  - "docs/dashboards/eshu-operator-overview.json"
 ---
 ```
+
+Satellite runtime and collector repos scope their repo-local rule to
+`docs/reference/telemetry.md` and their OTEL bootstrap packages (using
+`github.com/eshu-hq/eshu-sdk/otel` and `eshu-hq/.github`'s reusable
+`docs-check` workflow).
 
 ## `golden-corpus` — Eshu gate paths
 
@@ -112,58 +119,58 @@ paths:
 
 ## Process-doc pointers — Eshu values
 
-The generic `[fill-in: …]` pointers in `skills/eshu/` resolve through this
-table. Read order for a pointer: (1) the consuming repo's own override when
-it defines one; (2) otherwise the kit mirror in the Read from column, which
-is a file in this repo an agent can open directly. The Eshu source column
-holds full upstream URLs in the `eshu-hq/eshu` repo that each mirror syncs
-from (see `docs/eshu/README.md`). Only the Read from column holds kit-local
-paths. Several of these upstream docs were removed; their
-URLs are pinned to commit `98decc0`, the last revision that has them, and the
-kit mirror is now the only live copy. A non-Eshu consumer replaces a row with its own equivalent only
-where its process differs; the skill text never names Eshu paths directly.
+`skills/eshu/` references these process docs directly by their kit mirror
+under `docs/eshu` and upstream `eshu-hq/eshu` path (with zero unresolved
+placeholders). Read order: (1) the consuming repo's own override when it
+defines one; (2) otherwise the kit mirror in the Read from column, which is a
+file in this repo an agent can open directly. The Eshu source column holds
+full upstream URLs in the `eshu-hq/eshu` repo that each mirror syncs from
+(see `docs/eshu/README.md`). Only the Read from column holds kit-local paths.
+Several of these upstream docs were removed; their URLs are pinned to commit
+`98decc0`, the last revision that has them, and the kit mirror is now the only
+live copy.
 
-| Placeholder key | Eshu source (upstream URL, not a kit path) | Read from (kit mirror) |
+| Process topic | Eshu source (upstream URL, not a kit path) | Read from (kit mirror) |
 |---|---|---|
-| `fill-in: merge rule` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-git-hygiene.md § When a PR may merge | `docs/eshu/agent-git-hygiene.md` |
-| `fill-in: model bindings` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md § default model bindings by tier | `docs/eshu/agent-orchestration.md` |
-| `fill-in: orchestration model` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md (Agent Orchestration Model) | `docs/eshu/agent-orchestration.md` |
-| `fill-in: orchestration, PR, and CI discipline` | https://github.com/eshu-hq/eshu/blob/main/AGENTS.md § Orchestration, PR, And CI Discipline | `docs/eshu/orchestration-pr-ci-discipline.md` |
-| `fill-in: undecided-design escalation` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-guide.md § Delegate An Undecided Design | `docs/eshu/agent-guide.md` |
-| `fill-in: verification details` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-verification-details.md § the custom lint plugins | `docs/eshu/agent-verification-details.md` |
-| `fill-in: timing proof rules` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/timing-proof-rules.md | `docs/eshu/timing-proof-rules.md` |
-| `fill-in: naming standard` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/naming.md | `docs/eshu/naming.md` |
-| `fill-in: restack rule` | `docs/internal/design/reducer-target-tree.md` (Restack rule, the dirgate ledger trap; removed upstream, kept in kit mirror) | `docs/eshu/design/reducer-target-tree.md` |
-| `fill-in: contract system` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/contract-system-v1.md and https://github.com/eshu-hq/eshu/blob/main/docs/internal/contract-system-contributor-summary.md | `docs/eshu/design/contract-system-v1.md`, `docs/eshu/contract-system-contributor-summary.md` |
-| `fill-in: telemetry precedent` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/telemetry-discipline-precedent.md | `docs/eshu/telemetry-discipline-precedent.md` |
-| `fill-in: query engineering` | https://github.com/eshu-hq/eshu/blob/main/docs/internal/query-engineering.md | `docs/eshu/query-engineering.md` |
-| `fill-in: release process` | https://github.com/eshu-hq/eshu/blob/main/RELEASING.md (repo root) | `docs/eshu/RELEASING.md` |
-| `fill-in: communication standard` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/writing-for-agents.md | `docs/eshu/writing-for-agents.md` |
-| `fill-in: issue capture hooks` | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-issues.md | `docs/eshu/agent-hooks-issues.md` |
+| Merge rule | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-git-hygiene.md § When a PR may merge | `docs/eshu/agent-git-hygiene.md` |
+| Model bindings | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md § default model bindings by tier | `docs/eshu/agent-orchestration.md` |
+| Orchestration model | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-orchestration.md (Agent Orchestration Model) | `docs/eshu/agent-orchestration.md` |
+| Orchestration, PR, and CI discipline | https://github.com/eshu-hq/eshu/blob/main/AGENTS.md § Orchestration, PR, And CI Discipline | `docs/eshu/orchestration-pr-ci-discipline.md` |
+| Undecided-design escalation | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-guide.md § Delegate An Undecided Design | `docs/eshu/agent-guide.md` |
+| Verification details | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-verification-details.md § the custom lint plugins | `docs/eshu/agent-verification-details.md` |
+| Timing proof rules | https://github.com/eshu-hq/eshu/blob/main/docs/internal/timing-proof-rules.md | `docs/eshu/timing-proof-rules.md` |
+| Naming standard | https://github.com/eshu-hq/eshu/blob/main/docs/internal/naming.md | `docs/eshu/naming.md` |
+| Restack rule | `docs/internal/design/reducer-target-tree.md` (Restack rule, the dirgate ledger trap; removed upstream, kept in kit mirror) | `docs/eshu/design/reducer-target-tree.md` |
+| Contract system | https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/contract-system-v1.md and https://github.com/eshu-hq/eshu/blob/main/docs/internal/contract-system-contributor-summary.md | `docs/eshu/design/contract-system-v1.md`, `docs/eshu/contract-system-contributor-summary.md` |
+| Telemetry precedent | https://github.com/eshu-hq/eshu/blob/main/docs/internal/telemetry-discipline-precedent.md | `docs/eshu/telemetry-discipline-precedent.md` |
+| Query engineering | https://github.com/eshu-hq/eshu/blob/main/docs/internal/query-engineering.md | `docs/eshu/query-engineering.md` |
+| Release process | https://github.com/eshu-hq/eshu/blob/main/RELEASING.md (repo root) | `docs/eshu/RELEASING.md` |
+| Communication standard | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/writing-for-agents.md | `docs/eshu/writing-for-agents.md` |
+| Issue capture hooks | https://github.com/eshu-hq/eshu/blob/98decc023d09206cd924409fd8a0874c3176a358/docs/internal/agent-hooks-issues.md | `docs/eshu/agent-hooks-issues.md` |
 
 ## `babysit-prs` — Eshu watcher values
 
-An Eshu repo fills the generic contract's `[fill-in: …]` placeholders with
-these. The event contract is
-[`go/internal/devcmd/pr-watch/doc.go`](https://github.com/eshu-hq/eshu/blob/main/go/internal/devcmd/pr-watch/doc.go).
+Eshu watcher defaults for `session-lifecycle/references/babysit-prs.md`. The
+event contract is
+[`go/tools/internal/devcmd/pr-watch/doc.go`](https://github.com/eshu-hq/eshu/blob/main/go/tools/internal/devcmd/pr-watch/doc.go).
 
 - Watcher command: build once, then run in the background over every PR the
   session owns (`-dir` is the repo root; each output line is one event):
 
   ```bash
-  cd go && go build -o /tmp/pr-watch ./cmd/pr-watch
+  cd go/tools && go build -o /tmp/pr-watch ./internal/devcmd/pr-watch
   /tmp/pr-watch -dir /path/to/worktree 9101 9102
   ```
 
-  Foreground equivalent: `cd go && go run ./cmd/pr-watch -dir .. 9101 9102`.
+  Foreground equivalent: `cd go/tools && go run ./internal/devcmd/pr-watch -dir ../.. 9101 9102`.
   `-repo` defaults to `eshu-hq/eshu`; `-required a,b` overrides the merge-rule
-  contexts the gate registry would otherwise supply.
+  contexts the gate registry would otherwise supply. Outside `eshu-hq/eshu`,
+  use the kit watcher `bash scripts/watch-pr.sh --repo <owner/repo> <pr>...`.
 
-- Account pin: pass `-account <login>`, except when the checkout is under
-  `~/personal-repos`, where the watcher pins `linuxdynasty` itself. Any other
-  path needs `-account`; without it the watcher exits with a `WATCH` line
-  rather than guess. Every `gh` call runs with `GH_TOKEN` read from
-  `gh auth token --user <login>` on every poll.
+- Account pin: pass `-account <login>` (or set `ESHU_PR_WATCH_ACCOUNT`).
+  Without either, `pr-watch` exits with a `WATCH` line rather than guess.
+  Every `gh` call runs with `GH_TOKEN` read from `gh auth token --user <login>`
+  on every poll.
 
 - Merge-rule pointer: `GREEN` needs every merge-rule context present and
   `SUCCESS` (never `SKIPPED` or `NEUTRAL`), read from

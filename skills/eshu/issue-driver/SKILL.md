@@ -27,7 +27,7 @@ and deduplicate leaves, stopping cycles. Restate each leaf's problem, acceptance
 criteria, and affected flow, then group leaves into explicit **DAG waves** where
 parallel lanes own disjoint files and every sequential arrow (`Wave N -> Wave N+1`
 or `Unit X -> Unit Y`) names either a **data/contract dependency** or a
-**shared-surface collision** (per `[fill-in: orchestration model — this repo's agent orchestration doc]`).
+**shared-surface collision** (per `docs/eshu/agent-orchestration.md`).
 Run a fan-in verification barrier before launching downstream waves.
 
 Read-only exploration may proceed within authorized scope. Continue to
@@ -60,7 +60,7 @@ it, and run `make verify` (or the repo's check) after the final edit—including
 small doc or comment tweaks—before handing back or pushing. Require every delegated leaf to end with a structured unit Return Packet
 (`UNIT`, `VERDICT`, `REASON`, `EVIDENCE`, narrow `SCOPE`, optional `DERIVED` —
 reject wildcard scopes or `PASS` without verifiable evidence, per
-`[fill-in: orchestration model — this repo's agent orchestration doc]`). Keep
+`docs/eshu/agent-orchestration.md`). Keep
 worker bars crisp: the bar stated in a subagent's handoff is the whole bar (do
 not invent extra gates or sign-offs above it), spawn **fresh subagents by
 default** for fix rounds and retries (carrying the original brief, later
@@ -106,13 +106,13 @@ immediately; stop a reviewer when its PR merges or closes.
    or an owner push order; later pushes run focused proof only; `make pre-pr` is
    only for package moves, reproducing a CI red, or owner request). Keep the
    shared machine quiet: inspect the live-gate lock, pause other gates during
-   wall-time proofs (`[fill-in: timing proof rules — this repo's wall-time proof rules]`),
+   wall-time proofs (`docs/internal/timing-proof-rules.md`, kit mirror: `docs/eshu/timing-proof-rules.md`),
    and never kill another session's gate.
 5. Verify with `ci-gates review-attest verify`. Any edit or changed base/claim/packet
    voids the receipt except under `code-review`'s Rebase Waiver. On preflight
    failure, diagnose, fix, rerun affected proof, and repeat preliminary review
    before retrying. Once pushed, CI and `reviewd` decide the merge
-   (`[fill-in: merge rule — this repo's merge bar: when a PR may merge]`); on a
+   (`docs/eshu/agent-git-hygiene.md` § When a PR may merge); on a
    red gate, reproduce and fix it locally (even when pre-existing on `main` or
    unrelated to the PR diff).
 6. Push the reviewed head (`--force-with-lease` on authorized rebases) and verify

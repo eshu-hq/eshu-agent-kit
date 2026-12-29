@@ -10,10 +10,10 @@ Pick one watcher per repo; do not hand-roll a third poll loop:
   ```bash
   bash scripts/watch-pr.sh --repo <owner/repo> <pr> [<pr> ...]
   ```
-- **Eshu monorepo:** `go/cmd/pr-watch` adds local `git merge-tree` conflict-recipe classification and reads merge-rule contexts from `ci-gates`. Fall back to `scripts/watch-pr.sh` outside Eshu.
+- **Eshu monorepo:** `go/tools/internal/devcmd/pr-watch` adds local `git merge-tree` conflict-recipe classification and reads merge-rule contexts from `ci-gates`. Fall back to `scripts/watch-pr.sh` outside `eshu-hq/eshu`.
 
-Repo watcher command: `[fill-in: watcher command — the binary build-and-run line or the polling recipe path]`.
-GitHub account login: `[fill-in: account login or token setup]` (a shared account means `--author` is not ownership).
+Repo watcher command: `bash scripts/watch-pr.sh --repo <owner/repo> <pr>...` (or in `eshu-hq/eshu`: `cd go/tools && go build -o /tmp/pr-watch ./internal/devcmd/pr-watch && /tmp/pr-watch -dir <worktree> <pr>...`).
+GitHub account login: pass `-account <login>` (or set `ESHU_PR_WATCH_ACCOUNT`; `pr-watch` resolves `GH_TOKEN` from `gh auth token --user <login>` on every poll; a shared account means `--author` is not ownership).
 
 | Harness | How to arm the watcher in the same turn as `gh pr create` |
 |---|---|

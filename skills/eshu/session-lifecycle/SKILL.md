@@ -28,7 +28,7 @@ push order; see Rebase Waiver in `code-review` for a rebase), `make pre-pr`/
 `make pre-pr-full` run only for a package move, a CI red to reproduce, or when
 the owner asks, and `review-attest verify` must match the reviewed inputs
 before push. A rebase or amend invalidates prior review
-receipts. Once pushed, CI decides the merge (`[fill-in: merge rule — this repo's merge bar: when a PR may merge]`).
+receipts. Once pushed, CI decides the merge (`docs/eshu/agent-git-hygiene.md` § When a PR may merge).
 See the consuming repo's local-testing doc (Eshu:
 `docs/public/reference/local-testing.md`).
 

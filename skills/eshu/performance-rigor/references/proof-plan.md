@@ -79,7 +79,7 @@ commit only wins that beat noise and pass correctness, and revert misses cleanly
 
 A wall-time or ratio gate follows three rules. The reasoning
 and evidence are in
-`[fill-in: timing proof rules — this repo's wall-time proof rules]`.
+`docs/internal/timing-proof-rules.md` (kit mirror: `docs/eshu/timing-proof-rules.md`).
 
 - **Own the host.** Pause every other gate, build, and live suite while it runs.
   Declare a quiet host, and require load1 below half the CPU count at the start,

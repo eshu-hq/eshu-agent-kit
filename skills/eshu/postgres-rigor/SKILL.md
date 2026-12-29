@@ -14,7 +14,7 @@ exact slow layer before any SQL, index, or transaction change.
 Add `performance-rigor` for any measured SQL/index optimization or
 before/after latency, throughput, bootstrap, or drain claim.
 
-For a covered query family, follow `[fill-in: query engineering — this repo's covered query-family contract]`.
+For a covered query family, follow `docs/internal/query-engineering.md` (kit mirror: `docs/eshu/query-engineering.md`).
 Update its executable contract and run the linked production evidence runner.
 
 ## Required Classification

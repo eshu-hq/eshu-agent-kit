@@ -22,8 +22,8 @@ When you are invoked because the marker file has new lines:
 
 1. Read `.eshu-doc-state/stale.jsonl` and group entries by directory.
 2. For each directory:
-   - From the repo root, `cd go` first — `go.mod` lives at `go/`, so all
-     `go vet` and `go doc` calls must run from inside `go/`.
+   - Run `go doc` and `go vet` from the directory containing `go.mod` (`cd go`
+     in `eshu` core; repo root or sub-module root in satellite repos).
    - Run `go doc ./<package-import-path>` (e.g. `./internal/runtime`) to see
      the current public contract.
    - Run `rg --files --max-depth 1 -g '*.go' -g '!*_test.go' -g '!*/doc.go'
@@ -36,10 +36,12 @@ When you are invoked because the marker file has new lines:
 3. Rewrite **only** the affected sections. Preserve everything else verbatim
    — humans add value to these files between regenerations.
 4. Run the `publish` pass on the rewritten sections.
-5. Verify the affected surface (Go commands run inside `go/`):
+5. Verify the affected surface (Go commands run from the `go.mod` directory):
    - For changes to `doc.go`, `go doc ./<package>` prints the new comment;
      use `go vet ./<package>` when package declarations or code changed.
    - No section duplicates content between README and doc.go.
+   - In satellite runtime/collector repos, confirm `docs/reference/telemetry.md`
+     stays in sync and linked from root `README.md`.
 6. Remove the resolved lines from `.eshu-doc-state/stale.jsonl` (or, only
    with the session's existing file-scope authorization, rotate the file to
    a `.resolved` sibling so you keep history).
@@ -64,12 +66,17 @@ When creating package docs for a directory that has neither:
 3. Identify exported identifiers, scoped to this directory only:
    `rg --max-depth 1 '^(func|type|var|const) [A-Z]' <dir>`.
 4. Identify telemetry call sites, also scoped to this directory:
-   `rg --max-depth 1 'telemetry\.|tracer\.Start' <dir>`.
+   `rg --max-depth 1 'telemetry\.|tracer\.Start|otel\.Bootstrap' <dir>`.
 5. Fill the templates from [templates](templates.md).
-6. Create a package-local `AGENTS.md` with relevant invariants, common changes,
-   failure modes, and ADR boundaries. Route to files when their surface changes;
-   avoid a mandatory read stack for every edit.
+6. Create a package-local `AGENTS.md` (required in `eshu` core; root
+   `AGENTS.md` plus `docs/reference/telemetry.md` in satellite repos) with
+   relevant invariants, common changes, failure modes, and ADR boundaries.
+   Route to files when their surface changes; avoid a mandatory read stack for
+   every edit.
 7. Run the `publish` pass.
-8. From `go/`, verify the new package with `go vet ./<package>` and
+8. From the `go.mod` directory (`go/` in `eshu` core, module root in satellite
+   repos), verify the new package with `go vet ./<package>` and
    `go doc ./<package>`.
-9. Run `scripts/verify-package-docs.sh` from the repo root.
+9. Run `scripts/verify-package-docs.sh` in `eshu` core, or confirm
+   `eshu-hq/.github`'s reusable `docs-check` (`scripts/docs-check.sh`) and
+   `check-no-tracker-leaks` pass in satellite repos.

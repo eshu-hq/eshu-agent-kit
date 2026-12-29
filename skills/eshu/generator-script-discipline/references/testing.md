@@ -21,7 +21,6 @@ fi
 ```
 
 The byte-comparison form matches the convention used by
-`scripts/test-verify-telemetry-coverage.sh` and
 `scripts/test-generate-operator-dashboard.sh`. Capture the expected
 output once with `cp "${output_path}" "${output_path}.bak"` before
 running the second pass; if the second pass produces the same bytes,
@@ -35,11 +34,10 @@ would otherwise only show up when CI runs.
 
 ## Test Cases That Catch Real Bugs
 
-The cases in `scripts/test-verify-telemetry-coverage.sh` and
-`scripts/test-generate-operator-dashboard.sh` are the worked examples. Run them
-for the current count — both print `tests passed: N/N` — rather than trusting a
-number written here, which is how the counts quoted in this section went stale.
-The patterns that caught real bugs:
+The cases in `scripts/test-generate-operator-dashboard.sh` and the Go
+`telemetrycov` test suite (`go/tools/internal/devcmd/ci-gates/telemetrycov/`)
+are the worked examples. Run them rather than trusting a count written here,
+which goes stale quickly. The patterns that caught real bugs:
 
 - **Idempotency** (above).
 - **Top-level shape**: parse the JSON / YAML with `jq` or `yq` and

@@ -50,7 +50,7 @@ Provide a test mirror that runs without Postgres, NornicDB, or a Go build.
    resolved row forward across a rebase: take `origin/main`'s copy, re-derive
    the row for the current tree, regenerate the mirror, and never hand-edit the
    generated file. See
-   `[fill-in: restack rule — this repo's restack and ledger-trap rule]`
+   `docs/eshu/design/reducer-target-tree.md` (restack rule and dirgate ledger trap)
    for the incident. Done when the generated mirror matches the re-derived tree.
 
 4. **Wire blocking drift checks into CI.** For a release-blocking drift check,

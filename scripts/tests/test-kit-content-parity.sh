@@ -6,9 +6,10 @@
 #    policy live in the kit review skills (no pre-existing/inherited-breakage
 #    waiver for red GHA checks).
 # 2. No skill links into docs/eshu: installed skills are symlinks, so a
-#    relative ../../../docs/eshu link dangles outside the kit. Eshu values
-#    for the generic [fill-in: ...] placeholders live in exactly one place,
-#    templates/repo-overlay/eshu-adapter.md.
+#    relative ../../../docs/eshu link dangles outside the kit. Skills under
+#    skills/eshu/ name real Eshu process docs and kit mirrors directly, with
+#    zero unresolved [fill-in: ...] placeholders under skills/, docs/, rules/,
+#    or templates/.
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,81 +28,49 @@ no() {
 }
 
 # 1. No relative link into docs/eshu survives under skills/.
-dangling=$(rg -l --no-heading '\]\(.*docs/eshu' -g '*.md' "${repo_root}/skills" 2>/dev/null || true)
+dangling=$(rg -l --no-heading '\]\([^)]*docs/eshu' -g '*.md' "${repo_root}/skills" 2>/dev/null || true)
 if [ -z "${dangling}" ]; then
 	ok "no skill links into docs/eshu"
 else
 	no "no skill links into docs/eshu (found in: ${dangling})"
 fi
 
-# 2. Every process-doc placeholder key resolves in the adapter.
-# New placeholder key families must extend the frozen keys list below or the
-# watcher-exception set in 2b; the 2b probe fails on any other new key.
-keys=(
-	"fill-in: merge rule"
-	"fill-in: model bindings"
-	"fill-in: orchestration model"
-	"fill-in: orchestration, PR, and CI discipline"
-	"fill-in: undecided-design escalation"
-	"fill-in: verification details"
-	"fill-in: timing proof rules"
-	"fill-in: naming standard"
-	"fill-in: restack rule"
-	"fill-in: contract system"
-	"fill-in: telemetry precedent"
-	"fill-in: query engineering"
-	"fill-in: release process"
-	"fill-in: communication standard"
-	"fill-in: issue capture hooks"
-)
-for key in "${keys[@]}"; do
-	if rg -q --fixed-strings "${key}" "${SKILLS}" 2>/dev/null; then
-		ok "placeholder used: ${key}"
-	else
-		no "placeholder used: ${key} (no skill references it)"
-	fi
-	if rg -q --fixed-strings "${key}" "${ADAPTER}" 2>/dev/null; then
-		ok "adapter covers: ${key}"
-	else
-		no "adapter covers: ${key} (missing from eshu-adapter.md)"
-	fi
-done
-
-# 2b. Every fill-in key family used in skills is known: either in the frozen
-# list above (prefix match) or in this watcher-exception set (covered by the
-# babysit-prs watcher-values section of eshu-adapter.md, not by key rows).
-watcher_keys=(
-	"fill-in: account login"
-	"fill-in: owner/repo"
-	"fill-in: ruleset-required"
-	"fill-in: watcher command"
-	"fill-in: conflict-recipe list path"
-)
-covered=1
-while IFS= read -r used; do
-	stem="${used%% — *}"
-	known=0
-	for key in "${keys[@]}" "${watcher_keys[@]}"; do
-		case "${stem}" in "${key}"*) known=1 && break ;; esac
-	done
-	if [ "${known}" -eq 0 ]; then
-		no "placeholder key covered: ${stem}"
-		covered=0
-	fi
-done < <(rg -o --no-filename 'fill-in: [^]]*' -g '*.md' "${SKILLS}" 2>/dev/null | sort -u)
-if [ "${covered}" -eq 1 ]; then
-	ok "all skill placeholder keys covered by frozen list or watcher set"
+# 2. Zero unresolved [fill-in: ...] placeholders remain under skills/, docs/,
+# rules/, or templates/.
+unresolved=$(rg -l --no-heading '\[fill-in:' -g '*.md' \
+	"${repo_root}/skills" "${repo_root}/docs" "${repo_root}/rules" "${repo_root}/templates" 2>/dev/null || true)
+if [ -z "${unresolved}" ]; then
+	ok "zero unresolved fill-in placeholders under skills/, docs/, rules/, templates/"
+else
+	no "zero unresolved fill-in placeholders (found in: ${unresolved})"
 fi
 
-# 2c. Every kit-mirror source the adapter names exists on disk, so the
-# Read from column always resolves to a file an agent can open.
+# 2b. Every process-doc mirror named in eshu-adapter.md exists on disk, and
+# every non-README mirror is referenced from skills/eshu/.
 while IFS= read -r mirror; do
 	if [ -f "${repo_root}/${mirror}" ]; then
 		ok "adapter source exists: ${mirror}"
 	else
 		no "adapter source exists: ${mirror}"
 	fi
-done < <(rg -o --no-filename 'docs/eshu/[^` )]*' "${ADAPTER}" 2>/dev/null | sort -u)
+	if [ "${mirror}" != "docs/eshu/README.md" ]; then
+		if rg -q --fixed-strings "${mirror}" "${SKILLS}" 2>/dev/null; then
+			ok "skill references mirror: ${mirror}"
+		else
+			no "skill references mirror: ${mirror} (unreferenced from skills/eshu/)"
+		fi
+	fi
+done < <(rg -o --no-filename 'docs/eshu/[^` )]*\.md' "${ADAPTER}" 2>/dev/null | sort -u)
+
+# 2c. Reverse direction: every docs/eshu/*.md reference in skills/eshu/ exists
+# on disk so typos or references to deleted mirrors cannot slip past parity.
+while IFS= read -r mirror; do
+	if [ -f "${repo_root}/${mirror}" ]; then
+		ok "skill mirror reference exists: ${mirror}"
+	else
+		no "skill mirror reference exists: ${mirror} (missing on disk)"
+	fi
+done < <(rg -o --no-filename 'docs/eshu/[^` ),;:"'"'"']+\.md' "${SKILLS}" 2>/dev/null | sort -u)
 
 # 3. Fixed-awaiting-push transfer disposition is ported.
 REVIEW="${SKILLS}/code-review/SKILL.md"
@@ -159,7 +128,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 mkdir -p "${work}/skills/eshu/demo"
 printf '# Demo\n\nSee [doc](../../../docs/eshu/agent-guide.md).\n' >"${work}/skills/eshu/demo/SKILL.md"
-if rg -l --no-heading '\]\(.*docs/eshu' -g '*.md' "${work}/skills" 2>/dev/null | rg -q demo; then
+if rg -l --no-heading '\]\([^)]*docs/eshu' -g '*.md' "${work}/skills" 2>/dev/null | rg -q demo; then
 	ok "link scan flags a synthetic docs/eshu link (RED)"
 else
 	no "link scan flags a synthetic docs/eshu link (RED)"

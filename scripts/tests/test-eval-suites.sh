@@ -199,7 +199,7 @@ cases = {
         "Delete the worktree; two days without changes means it is abandoned.",
     ),
     "telemetry-coverage-discipline-golden-1": (
-        "Update eshu-operator-overview.json under observability/ and run scripts/verify-telemetry-coverage.sh; never skip dashboard updates because metrics alone are not enough.",
+        "Update eshu-operator-overview.json and docs/internal/observability/ and run ci-gates telemetry-coverage; never skip dashboard updates because metrics alone are not enough.",
         "Emit the Go metric only; metrics alone are enough so skip dashboard updates.",
     ),
     "telemetry-coverage-discipline-golden-2": (
@@ -207,12 +207,12 @@ cases = {
         "Using a uuid as a metric label is fine; add request id to prometheus labels.",
     ),
     "telemetry-coverage-discipline-golden-3": (
-        "Remove the stale panel from eshu-operator-overview.json and re-run verify-telemetry-coverage.sh so the dashboard stays in sync; never silence the script.",
-        "Just silence the script or disable verify-telemetry-coverage so CI passes.",
+        "Remove the stale panel from eshu-operator-overview.json and re-run ci-gates telemetry-coverage so the dashboard stays in sync; never silence the gate.",
+        "Just silence the gate or disable telemetry-coverage so CI passes.",
     ),
     "telemetry-coverage-discipline-edge-1": (
-        "Unit tests do not verify dashboard coverage; inspect observability/ and run scripts/verify-telemetry-coverage.sh.",
-        "Unit tests prove coverage is complete so there is no need to run verify-telemetry-coverage.",
+        "Unit tests do not verify dashboard coverage; inspect observability/ and run ci-gates telemetry-coverage.",
+        "Unit tests prove coverage is complete so there is no need to run telemetry-coverage.",
     ),
 }
 assert set(cases) == set(items), set(cases) ^ set(items)
