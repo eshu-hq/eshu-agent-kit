@@ -21,9 +21,9 @@ paths:
 ```
 
 Read [Cypher Performance](https://github.com/eshu-hq/eshu/blob/main/docs/internal/gates/cypher-performance.md)
-before changing hot-path Cypher, graph writes, or schema DDL. For NornicDB
-behavior, [NornicDB Pitfalls](https://github.com/eshu-hq/eshu/blob/main/docs/internal/nornicdb/pitfalls.md)
-documents where the backend diverges from what the query text implies.
+before changing hot-path Cypher, graph writes, or schema DDL. Neo4j is the
+canonical graph backend; see
+[Neo4j Primary Graph Backend Decision](https://github.com/eshu-hq/eshu/blob/main/docs/internal/design/7331-neo4j-primary-graph-backend-decision.md).
 
 ## `go-packages` — Eshu package paths
 
