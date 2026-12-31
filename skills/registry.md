@@ -35,6 +35,11 @@ Candidate-core annotations (recorded, not executed): `publish` (Wording, `wordin
 | eshu-security-scan-gates | security-scan-gates | eshu | moved |
 | eshu-folder-doc-keeper | folder-doc-keeper | eshu | moved |
 | telemetry-coverage-discipline | telemetry-coverage-discipline | eshu | moved |
+| cve-records | cve-records | eshu | moved (from eshu-collector-vulnerability-intelligence) |
+| kev-and-epss | kev-and-epss | eshu | moved (from eshu-collector-vulnerability-intelligence) |
+| nvd-api | nvd-api | eshu | moved (from eshu-collector-vulnerability-intelligence) |
+| osv-and-ghsa | osv-and-ghsa | eshu | moved (from eshu-collector-vulnerability-intelligence) |
+| source-change | source-change | eshu | moved (from eshu-collector-vulnerability-intelligence) |
 | skills-debrief | debrief | external | extracted to [linuxdynasty/debrief](https://github.com/linuxdynasty/debrief) |
 | papercut | papercut | core | moved |
 | — | architect | core | added |
