@@ -302,3 +302,9 @@ if [ "${OUT_RC}" -eq 2 ] &&
 else
 	no "repo with pr-templates.md on disk: unexpected output (rc=${OUT_RC}, stderr=${OUT_STDERR})"
 fi
+
+# 10. PR title hygiene in proof-gate (gh pr create and title-only gh pr edit).
+expect_block "gh pr create RED: bare ticket title blocked" "${R_PR}" "gh pr create --title 'fix #123' --body-file ${WORK}/pr-good.md" "FAIL title"
+expect_block "gh pr edit RED: title-only bare ticket edit blocked" "${R_PR}" "gh pr edit 42 --title 'fix(poller): #123'" "FAIL title"
+expect_allow "gh pr edit GREEN: title-only descriptive edit allowed" "${R_PR}" "gh pr edit 42 --title 'fix(poller): cancel superseded reviews on repush'"
+expect_allow "gh pr edit GREEN: title-only edit skips diff checks on untested repo" "${R_SKILL}" "gh pr edit 42 --title 'fix(poller): cancel superseded reviews on repush'"

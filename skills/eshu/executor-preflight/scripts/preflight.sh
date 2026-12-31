@@ -4,7 +4,7 @@
 #
 # preflight.sh - deterministic pre-handoff checks for executor-preflight.
 #
-# Usage: preflight.sh [--repo <dir>] [--body <file>] [--issue] [--base <ref>]
+# Usage: preflight.sh [--repo <dir>] [--body <file>] [--title <text>] [--issue] [--base <ref>]
 #
 # Prints HEAD=<sha>, BODY_SHA256=<sha256> (when --body is given), and one
 # table row per check: <check> | PASS|FAIL|NOT_CHECKED | <detail>.
@@ -22,6 +22,8 @@ usage() {
 
 repo_arg="."
 body_arg=""
+title_arg=""
+has_title=0
 shape_mode="pr"
 base_ref=""
 
@@ -42,6 +44,20 @@ while (($# > 0)); do
 		}
 		body_arg="$2"
 		shift 2
+		;;
+	--title)
+		[[ $# -ge 2 ]] || {
+			echo "error: --title requires text" >&2
+			exit 2
+		}
+		title_arg="$2"
+		has_title=1
+		shift 2
+		;;
+	--title=*)
+		title_arg="${1#--title=}"
+		has_title=1
+		shift
 		;;
 	--issue)
 		shape_mode="issue"
@@ -66,6 +82,11 @@ while (($# > 0)); do
 		;;
 	esac
 done
+
+if ((has_title == 1)) && [[ "${shape_mode}" != "pr" ]]; then
+	echo "error: --title is only supported for PR checks (cannot combine with --issue)" >&2
+	exit 2
+fi
 
 if [[ ! -d "${repo_arg}" ]]; then
 	echo "error: repo directory not found: ${repo_arg}" >&2
@@ -344,13 +365,24 @@ run_live_test_refs_scan() {
 	fi
 }
 
-if [[ -z "${body_file}" ]]; then
+if [[ -z "${body_file}" ]] && { ((has_title == 0)) || [[ "${shape_mode}" != "pr" ]]; }; then
 	row "shape" "NOT_CHECKED" "no --body provided"
 elif shape_script="$(resolve_check_shape)"; then
+	shape_args=("--${shape_mode}")
+	if ((has_title == 1)) && [[ "${shape_mode}" == "pr" ]]; then
+		shape_args+=(--title "${title_arg}")
+	fi
+	if [[ -n "${body_file}" ]]; then
+		shape_args+=("${body_file}")
+	fi
 	shape_rc=0
-	shape_out="$(bash "${shape_script}" "--${shape_mode}" "${body_file}" 2>&1)" || shape_rc=$?
+	shape_out="$(bash "${shape_script}" "${shape_args[@]}" 2>&1)" || shape_rc=$?
 	if ((shape_rc == 0)); then
-		row "shape" "PASS" "${shape_out:-OK shape check passed (${shape_mode})}"
+		shape_detail="${shape_out:-OK shape check passed (${shape_mode})}"
+		if [[ "${shape_mode}" == "pr" ]] && ((has_title == 0)); then
+			shape_detail="${shape_detail} (body only; title not checked — pass --title)"
+		fi
+		row "shape" "PASS" "${shape_detail}"
 	else
 		fail_lines="$(printf '%s\n' "${shape_out}" | grep '^FAIL ' || true)"
 		row "shape" "FAIL" "${fail_lines:-${shape_out}}" "${shape_out}"

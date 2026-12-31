@@ -423,8 +423,8 @@ for f in "${tmp}"/tpl-*.md; do
 	tpl_count=$((tpl_count + 1))
 	expect "template ${tpl_count} of pr-templates.md passes" 0 "" pr "${f}"
 done
-if [ "${tpl_count}" -ne 4 ]; then
-	echo "FAIL expected 4 PR templates, found ${tpl_count}"
+if [ "${tpl_count}" -ne 5 ]; then
+	echo "FAIL expected 5 PR templates, found ${tpl_count}"
 	fail=$((fail + 1))
 fi
 cut_blocks "${refs}/pull-request.md" "${tmp}/ex-pr-"
@@ -448,6 +448,9 @@ else
 fi
 expect "usage: --help prints the header" 0 "Usage: check-shape.sh" pr "--help"
 expect "usage: --help lists checklist mode" 0 "--issue-checklist" pr "--help"
+
+# shellcheck source=skills/eshu/publish/scripts/check-shape-humanize-cases.sh
+. "${here}/check-shape-humanize-cases.sh"
 
 echo
 echo "test-check-shape: ${pass} passed, ${fail} failed"

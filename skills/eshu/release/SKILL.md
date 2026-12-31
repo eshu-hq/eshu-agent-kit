@@ -71,7 +71,7 @@ git diff --check
 ```
 
 Commit and publish a PR with a body written via `publish` (Refs line, lead,
-glance table), checked with `bash ../publish/scripts/check-shape.sh --pr`
+glance table), checked with `bash ../publish/scripts/check-shape.sh --pr --title "<pr title>" release-body.md`
 before capture:
 
 ```bash

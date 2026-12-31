@@ -9,7 +9,7 @@ Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` nam
 
 Start with what matters, then give the context and evidence a teammate needs.
 
-**Pre-Publish Checklist:** verify every SHA, count, and command output at `HEAD`; run `bash scripts/check-shape.sh --pr <body-file>` (or `--issue`); use tables for comparisons and keep zero AI attribution in commits, PRs, and docs.
+**Pre-Publish Checklist:** verify every SHA, count, and command output at `HEAD`; run `bash scripts/check-shape.sh --pr --title "<pr title>" <body-file>` (or `--issue`); use tables for comparisons and keep zero AI attribution in commits, PRs, and docs.
 Use the repository communication standard (`docs/eshu/writing-for-agents.md`)
 for original writing and rewrites. It applies by default, including progress
 updates, without a personal humanizer or global skill. Pick the artifact, then
@@ -141,7 +141,7 @@ breaks them first.
 Run the shape check this skill ships with, from this skill's directory:
 
 ```bash
-bash scripts/check-shape.sh --pr body.md
+bash scripts/check-shape.sh --pr --title "<pr title>" body.md
 bash scripts/check-shape.sh --issue issue.md
 bash scripts/check-shape.sh --issue-checklist checklist.md
 ```

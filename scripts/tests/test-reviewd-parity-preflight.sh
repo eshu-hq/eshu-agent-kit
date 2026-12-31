@@ -460,5 +460,26 @@ check_review_ctx "non-ui-ts" "web/src/lib/format.ts" \
 	'["focused-tests"]' \
 	"focused-tests"
 
+# 6. preflight.sh --title forwards PR title to check-shape.sh and notes body-only runs.
+good_body="${work}/pr-good.md"
+cp "${KIT_DIR}/skills/eshu/publish/scripts/testdata/pr-good.md" "${good_body}"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --body "${good_body}" --title "fix #123" 2>&1)"
+rc=$?
+assert_eq "${rc}" "1" "preflight --title RED: bare ticket title exits 1"
+assert_contains "${out}" "shape | FAIL |" "preflight --title RED: emits shape FAIL"
+assert_contains "${out}" "FAIL title:" "preflight --title RED: cites title failure"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --body "${good_body}" --title "fix(poller): cancel superseded reviews" 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight --title GREEN: descriptive title exits 0"
+assert_contains "${out}" "shape | PASS |" "preflight --title GREEN: emits shape PASS"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --body "${good_body}" 2>&1)"
+rc=$?
+assert_eq "${rc}" "0" "preflight body-only GREEN: exits 0"
+assert_contains "${out}" "title not checked" "preflight body-only: notes title was not checked"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --issue --body "${good_body}" --title "fix #123" 2>&1)"
+rc=$?
+assert_eq "${rc}" "2" "preflight --issue --title RED: rejects unsupported combination with exit 2"
+assert_contains "${out}" "--title is only supported for PR checks" "preflight --issue --title RED: explains rejection"
+
 printf '\nreviewd-parity-preflight: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]

@@ -2,18 +2,21 @@
 
 Pick the template for your kind of PR. Copy it. Replace every `REPLACE:` line.
 Delete a section that has nothing to say. Then run
-`scripts/check-shape.sh --pr <file>` on the text. Skip the check for a revert. A
+`scripts/check-shape.sh --pr --title "<pr title>" <file>` on the text. Skip the check for a revert. A
 body under 600 characters with no heading may omit the glance table.
 
-Rules for all four:
+Rules for all five:
 
 - The first line is `Refs #N.` or `Refs owner/repo#N.`. Use `Fixes #N.` only
   when the issue must close on merge.
-- The lead is bold and has 45 words or fewer.
-- The glance table has the header `| At a glance | |` and 4 rows. Each row is one
-  sentence. Put counts by package, file lists, and hashes in `<details>`, not in
-  the table.
-- Keep every prose paragraph under 600 characters.
+- The lead is bold and has 45 words or fewer. Explain what changed and why it
+  matters in plain words before naming internal symbols.
+- The glance table has the header `| At a glance | |` and 4 rows. Each cell is
+  one short sentence (aim for 160 characters or fewer and at most 2 code
+  identifiers; `check-shape.sh` warns on cells over 180 bytes). Put counts by package, file lists, raw `EXPLAIN` plans,
+  mutation lists, and hashes in `<details>`, not in the table.
+- Keep every prose paragraph under 600 characters and keep at most 3 backticked
+  identifiers in a single prose sentence outside `<details>`.
 
 ## Fix
 
@@ -47,6 +50,43 @@ REPLACE: how it broke. Quote the one failing line. Collapse the rest.
 
 <details>
 <summary>REPLACE: what is inside, such as gate output</summary>
+
+REPLACE
+
+</details>
+
+**NOT_CHECKED:** REPLACE: what you did not run, and why.
+````
+
+## Feature
+
+Use it when the PR adds new behavior, a new engine/adapter, or a new config or
+CLI surface.
+
+````markdown
+Refs #NNNN.
+
+**REPLACE: what a user or operator can now do, and why it matters.**
+
+| At a glance | |
+|---|---|
+| What's new | REPLACE: the added capability, in one short sentence. |
+| Surface | REPLACE: the config, CLI, API, or adapter touched. |
+| Proof | REPLACE: the main test and verification outcome. |
+| Risk | REPLACE: compatibility or rollback note, or "low" and why. |
+
+## Why
+
+REPLACE: the gap or problem this feature solves, in plain words before naming internal symbols.
+
+## What changed
+
+- REPLACE: the verb, the object, and the why.
+
+## Proof
+
+<details>
+<summary>REPLACE: checks, tests, and mutation probes run</summary>
 
 REPLACE
 

@@ -3,19 +3,21 @@
 # Copyright (c) 2025-2026 eshu-hq
 #
 # hooks/proof-gate.sh - PreToolUse static proof gate for `git push`,
-# `gh pr create`, and body-editing `gh pr edit` across all eshu-hq/* repos.
+# `gh pr create`, and body/title-editing `gh pr edit` across all eshu-hq/* repos.
 #
 # Runs zero tests (<1s): enforces reviewd proofreq parity, live-Postgres
 # enrollment, removed SQL CTE references, untested source diffs, added Go
-# escape hatches, PR body shape (`check-shape.sh --pr`), hot-path performance
-# and observability markers (`pr-performance-evidence`), cited commit SHAs,
-# and ## Proof rows.
+# escape hatches, PR title and body shape (`check-shape.sh --pr --title`),
+# hot-path performance and observability markers (`pr-performance-evidence`),
+# cited commit SHAs, and ## Proof rows.
 #
 # Fail-open contract: exits 0 outside Eshu-family repos, on missing python3,
-# on non-push/non-PR commands, on --dry-run/--delete pushes, on non-body PR
-# edits, on piped stdin (`--body-file -`) for body checks (diff checks still
-# run), and when KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set globally
-# or as a command-segment prefix. Per-check waiver: KIT_PROOF_GATE_SKIP=<check>[,...].
+# on non-push/non-PR commands, on --dry-run/--delete pushes, on PR edits that
+# change neither body nor title, when no literal title is supplied (`--fill`,
+# `--template`, `--web`, `--editor`, or dynamic `--title` expansions), on
+# piped stdin (`--body-file -`) for body checks (diff checks still run), and
+# when KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set globally or as a
+# command-segment prefix. Per-check waiver: KIT_PROOF_GATE_SKIP=<check>[,...].
 set -uo pipefail
 
 [ "${KIT_PROOF_GATE_OFF:-0}" = "1" ] && exit 0
