@@ -141,7 +141,7 @@ breaks them first.
 Run the shape check this skill ships with, from this skill's directory:
 
 ```bash
-bash scripts/check-shape.sh --pr body.md
+bash scripts/check-shape.sh --pr --title "<pr title>" body.md
 bash scripts/check-shape.sh --issue issue.md
 bash scripts/check-shape.sh --issue-checklist checklist.md
 ```

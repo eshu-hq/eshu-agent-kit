@@ -193,8 +193,10 @@ def _parse_gh_pr(mod, seg, tokens, idx, cur_dir, env_vars):
     info = {
         "kind": f"gh-pr-{subcmd}", "dir": cur_dir, "repo": repo, "base": "",
         "env": env_vars, "skip_body_shape": False, "body_kind": "none", "body_value": "",
+        "title": None, "title_dynamic": False,
     }
     has_body_flag = False
+    has_title_flag = False
 
     while idx < len(tokens):
         _, t, _ = tokens[idx]
@@ -213,6 +215,11 @@ def _parse_gh_pr(mod, seg, tokens, idx, cur_dir, env_vars):
         if t in ("-T", "--template", "-w", "--web", "-e", "--editor", "-f", "--fill", "--fill-first", "--fill-verbose") or t.startswith("--template="):
             info["skip_body_shape"] = True
             idx += 2 if (t in ("-T", "--template") and idx + 1 < len(tokens)) else 1
+            continue
+        hit, v, d, idx2 = mod.match_opt(tokens, idx, "-t", "--title")
+        if hit:
+            has_title_flag = True
+            info["title"], info["title_dynamic"], idx = v, d, idx2
             continue
         hit, v, d, idx2 = mod.match_opt(tokens, idx, "-b", "--body")
         if hit:
@@ -245,7 +252,10 @@ def _parse_gh_pr(mod, seg, tokens, idx, cur_dir, env_vars):
             continue
         idx += 1
 
-    return [] if (subcmd == "edit" and not has_body_flag) else [info]
+    if subcmd == "edit" and not (has_body_flag or has_title_flag):
+        return []
+    info["title_only_edit"] = subcmd == "edit" and has_title_flag and not has_body_flag
+    return [info]
 
 
 def collect_matches(mod, cmd, initial_dir="", inherited_env=None, depth=0):
@@ -392,8 +402,15 @@ def main():
 
             skip_raw = env.get("KIT_PROOF_GATE_SKIP", os.environ.get("KIT_PROOF_GATE_SKIP", ""))
             skip_shape = pg_mod.gate_parity.is_check_skipped("pr-shape", pg_mod.gate_parity.parse_skip_checks(skip_raw))
-            if body_file and not m.get("skip_body_shape") and not skip_shape and os.path.isfile(checker):
-                sh = subprocess.run(["bash", checker, "--pr", body_file], capture_output=True, text=True, errors="replace", check=False)
+            has_literal_title = m.get("title") is not None and not m.get("title_dynamic")
+            check_body = bool(body_file) and not m.get("skip_body_shape")
+            if (check_body or has_literal_title) and not skip_shape and os.path.isfile(checker):
+                cmd_args = ["bash", checker, "--pr"]
+                if has_literal_title:
+                    cmd_args.extend(["--title", m["title"]])
+                if check_body:
+                    cmd_args.append(body_file)
+                sh = subprocess.run(cmd_args, capture_output=True, text=True, errors="replace", check=False)
                 if sh.returncode != 0:
                     combined = (sh.stdout + "\n" + sh.stderr).strip()
                     fail_lines = [ln for ln in combined.splitlines() if ln.startswith("FAIL ")]
@@ -416,7 +433,7 @@ def main():
                         msg += "\nRe-read: " + ", ".join(reread)
                     blocks.append(msg)
 
-            if os.path.isdir(target_dir):
+            if not m.get("title_only_edit") and os.path.isdir(target_dir):
                 rc, _, err = _with_seg_env(
                     env,
                     lambda: pg_mod.evaluate(target_dir, m.get("base", ""), "pr", body_file, trusted_root=trusted_root),

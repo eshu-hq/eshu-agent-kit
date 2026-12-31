@@ -4,10 +4,12 @@
 #
 # check-shape.sh - advisory shape check for a PR body or issue draft.
 #
-# Usage: check-shape.sh [--pr|--issue|--issue-checklist] <file>
+# Usage: check-shape.sh [--pr|--issue|--issue-checklist] [--title <text>] [<file>]
 #
 # Run it on the draft before you capture a review receipt. It checks the shape
 # rules of the eshu-publish skill. Review wording with its repository guide.
+# Pass `--title <text>` with `--pr` (with or without `<file>`) to validate a PR
+# title for bare ticket numbers, private identifiers, length, and symbol soup.
 #
 #   FAIL: the text breaks a rule that makes it hard to read. Fix it.
 #   WARN: advice. Judge it.
@@ -28,20 +30,42 @@ set -euo pipefail
 
 mode="pr"
 file=""
+has_title=0
+title=""
+expect_title=0
 for arg in "$@"; do
+	if [ "${expect_title}" -eq 1 ]; then
+		title="${arg}"
+		has_title=1
+		expect_title=0
+		continue
+	fi
 	case "${arg}" in
 	--pr) mode="pr" ;;
 	--issue) mode="issue" ;;
 	--issue-checklist) mode="issue-checklist" ;;
+	--title) expect_title=1 ;;
+	--title=*)
+		title="${arg#--title=}"
+		has_title=1
+		;;
 	-h | --help)
-		sed -n '5,21p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '5,23p' "$0" | sed 's/^# \{0,1\}//'
 		exit 0
 		;;
 	*) file="${arg}" ;;
 	esac
 done
-if [ -z "${file}" ] || [ ! -f "${file}" ]; then
-	echo "usage: check-shape.sh [--pr|--issue|--issue-checklist] <file>" >&2
+if [ "${expect_title}" -eq 1 ]; then
+	echo "usage: check-shape.sh [--pr|--issue|--issue-checklist] [--title <text>] [<file>]" >&2
+	exit 2
+fi
+if [ -z "${file}" ] && { [ "${mode}" != "pr" ] || [ "${has_title}" -ne 1 ]; }; then
+	echo "usage: check-shape.sh [--pr|--issue|--issue-checklist] [--title <text>] [<file>]" >&2
+	exit 2
+fi
+if [ -n "${file}" ] && [ ! -f "${file}" ]; then
+	echo "usage: check-shape.sh [--pr|--issue|--issue-checklist] [--title <text>] [<file>]" >&2
 	exit 2
 fi
 
@@ -60,20 +84,62 @@ fi
 if [ -f "${pattern_lib}" ]; then
 	# shellcheck source=lib/private-identifier-pattern.sh
 	source "${pattern_lib}"
-	id_rc=0
-	id_hits="$(rg -n -e "${PRIVATE_IDENTIFIER_PATTERN}" "${file}" | cut -d: -f1)" || id_rc=$?
-	if [ "${id_rc}" -gt 1 ]; then
-		echo "FAIL private-identifier: the scan failed (exit ${id_rc}); the text was not verified"
-		extra_fails=1
-	elif [ -n "${id_hits}" ]; then
-		while IFS= read -r id_line; do
-			echo "FAIL private-identifier: line ${id_line} carries an environment or organization identifier; rephrase it (QA environment, production environment, repo-X)"
+	if [ -n "${file}" ]; then
+		id_rc=0
+		id_hits="$(rg -n -e "${PRIVATE_IDENTIFIER_PATTERN}" "${file}" | cut -d: -f1)" || id_rc=$?
+		if [ "${id_rc}" -gt 1 ]; then
+			echo "FAIL private-identifier: the scan failed (exit ${id_rc}); the text was not verified"
+			extra_fails=1
+		elif [ -n "${id_hits}" ]; then
+			while IFS= read -r id_line; do
+				echo "FAIL private-identifier: line ${id_line} carries an environment or organization identifier; rephrase it (QA environment, production environment, repo-X)"
+				extra_fails=$((extra_fails + 1))
+			done <<<"${id_hits}"
+		fi
+	fi
+	if [ "${has_title}" -eq 1 ]; then
+		tid_rc=0
+		printf '%s\n' "${title}" | rg -q -e "${PRIVATE_IDENTIFIER_PATTERN}" || tid_rc=$?
+		if [ "${tid_rc}" -gt 1 ]; then
+			echo "FAIL private-identifier: title scan failed (exit ${tid_rc}); the title was not verified"
 			extra_fails=$((extra_fails + 1))
-		done <<<"${id_hits}"
+		elif [ "${tid_rc}" -eq 0 ]; then
+			echo "FAIL private-identifier: title carries an environment or organization identifier; rephrase it (QA environment, production environment, repo-X)"
+			extra_fails=$((extra_fails + 1))
+		fi
 	fi
 else
 	echo "FAIL private-identifier: pattern lib not found at ${pattern_lib}; the text was not verified"
 	extra_fails=1
+fi
+
+if [ "${mode}" = "pr" ] && [ "${has_title}" -eq 1 ]; then
+	title_trimmed="$(printf '%s' "${title}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+	if [ -z "${title_trimmed}" ]; then
+		echo "FAIL title: PR title is empty; describe what changed in plain words"
+		extra_fails=$((extra_fails + 1))
+	elif printf '%s\n' "${title_trimmed}" | rg -qi '^((fix|feat|chore|docs|test|refactor|perf|ci|build|style|revert|refs|closes)(\([^)]*\))?[[:space:]]*:?[[:space:]]*)?#[0-9]+([[:space:],]+#[0-9]+)*\.?$'; then
+		echo "FAIL title: bare ticket number; describe what changed in plain words"
+		extra_fails=$((extra_fails + 1))
+	else
+		title_len="${#title_trimmed}"
+		if [ "${title_len}" -gt 80 ]; then
+			echo "WARN title: PR title is ${title_len} chars (aim for <=72, max 80); state one concrete outcome"
+		fi
+		bt_count="$(printf '%s' "${title_trimmed}" | awk '{ s = $0; c = 0; while (match(s, /`[^`]+`/)) { c++; s = substr(s, RSTART + RLENGTH) } print c }')"
+		sym_count="$({ printf '%s' "${title_trimmed}" | rg -o '([A-Z][a-z]+[A-Z][A-Za-z0-9]{12,}|[a-z]+_[a-z0-9_]{14,})' || true; } | wc -l | tr -d ' ')"
+		if [ "${bt_count}" -gt 1 ] || [ "${sym_count}" -ge 2 ]; then
+			echo "WARN title: PR title is symbol-heavy (${bt_count} backticked, ${sym_count} long internal symbols); lead with the plain-English outcome"
+		fi
+	fi
+fi
+
+if [ -z "${file}" ]; then
+	if [ "${extra_fails}" -eq 0 ]; then
+		echo "OK shape check passed (pr-title)"
+		exit 0
+	fi
+	exit 1
 fi
 
 LC_ALL=C awk -v mode="${mode}" -v extra_fails="${extra_fails}" '
@@ -90,6 +156,21 @@ function fencemark(s,   c, n) {
   mk_c = c; mk_n = n; mk_rest = substr(s, n + 1)
   return 1
 }
+function count_backticks(s,   c) {
+  c = 0
+  while (match(s, /`[^`]+`/)) {
+    c++
+    s = substr(s, RSTART + RLENGTH)
+  }
+  return c
+}
+function check_density(text,   n_sent, parts, j, bt) {
+  n_sent = split(text, parts, /[.!?]([ \t]+|$)/)
+  for (j = 1; j <= n_sent; j++) {
+    bt = count_backticks(parts[j])
+    if (bt > 3) warn("density", "a prose sentence packs " bt " backticked identifiers (max 3); explain in plain words or move details into <details>")
+  }
+}
 function flush(   first, w, len) {
   if (n > 0) {
     first = firstline
@@ -99,6 +180,7 @@ function flush(   first, w, len) {
       len = length(buf)
       if (len > 800) fail("paragraph", len " bytes in one paragraph, over 800; it starts: " substr(buf, 1, 50))
       else if (len > 600) warn("paragraph", len " bytes in one paragraph, over 600; split it or use a list")
+      if (mode == "pr") check_density(buf)
       if (!leadseen && !seenh2 && first ~ /^\*\*/ && buf ~ /\*\*$/) {
         leadseen = 1
         leadwords = split(buf, w, " ")
@@ -162,14 +244,25 @@ function flush(   first, w, len) {
   }
   if (line ~ /^#+[ \t]/) {
     flush()
+    in_glance = 0
     if (line ~ /^## /) {
       h2++; seenh2 = 1
       if (line ~ /^## Problem/) problem = 1
       if (line ~ /^## Acceptance criteria/) accept = 1
+      if (mode == "pr" && line ~ /:[ \t]*$/) warn("heading", "line " NR " heading ends with colon; use ## Proof and collapse raw evidence in <details>")
     }
     next
   }
-  if (line ~ /^\|[ \t]*At a glance[ \t]*\|/) glance = 1
+  if (line ~ /^\|[ \t]*At a glance[ \t]*\|/) { glance = 1; in_glance = 1 }
+  else if (in_glance && line !~ /^\|/) in_glance = 0
+  if (mode == "pr" && in_glance && line ~ /^\|/ && line !~ /^\|[ \t]*At a glance[ \t]*\|/ && line !~ /^\|[ \t:-]+\|/) {
+    ncells = split(line, cells, "|")
+    for (ci = 2; ci < ncells; ci++) {
+      cell = cells[ci]
+      gsub(/^[ \t]+|[ \t]+$/, "", cell)
+      if (length(cell) > 180) warn("glance-cell", "line " NR " At a glance cell is " length(cell) " bytes (aim for <=160); keep one short sentence and move detail into <details>")
+    }
+  }
   if (line ~ /NOT_CHECKED/) notchecked = 1
   total += length(line) + 1
   if (line ~ /^[ \t]*$/) { flush(); next }
