@@ -261,8 +261,8 @@ auth_bare="${work}/auth-bare.git"
 mkdir -p "${auth_repo}"
 git init -q --bare "${auth_bare}"
 git -C "${auth_repo}" init -q -b main
-git -C "${auth_repo}" config user.name "Allen Sanabria"
-git -C "${auth_repo}" config user.email "asanabria6910@gmail.com"
+git -C "${auth_repo}" config user.name "Test User"
+git -C "${auth_repo}" config user.email "test@example.invalid"
 git -C "${auth_repo}" remote add origin "${auth_bare}"
 printf 'base\n' >"${auth_repo}/f.txt"
 git -C "${auth_repo}" add f.txt && git -C "${auth_repo}" commit -q -m "base"
@@ -303,8 +303,8 @@ fi
 # GitHub noreply email is accepted.
 git -C "${auth_repo}" reset -q --hard origin/feat/author-guard
 printf 'noreply\n' >"${auth_repo}/f.txt"
-git -C "${auth_repo}" -c user.name="Allen Sanabria" -c user.email="12345+allen@users.noreply.github.com" add f.txt
-git -C "${auth_repo}" -c user.name="Allen Sanabria" -c user.email="12345+allen@users.noreply.github.com" commit -q -m "good author"
+git -C "${auth_repo}" -c user.name="Test User" -c user.email="12345+testuser@users.noreply.github.com" add f.txt
+git -C "${auth_repo}" -c user.name="Test User" -c user.email="12345+testuser@users.noreply.github.com" commit -q -m "good author"
 set +e
 printf '%s' "${auth_payload}" | bash "${repo}/.muse/hooks/pr-watch-guard.sh" 2>/dev/null
 nr_rc=$?
