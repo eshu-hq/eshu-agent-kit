@@ -2,7 +2,7 @@
 
 Pick the template for your kind of PR. Copy it. Replace every `REPLACE:` line.
 Delete a section that has nothing to say. Then run
-`scripts/check-shape.sh --pr <file>` on the text. Skip the check for a revert. A
+`scripts/check-shape.sh --pr --title "<pr title>" <file>` on the text. Skip the check for a revert. A
 body under 600 characters with no heading may omit the glance table.
 
 Rules for all five:
@@ -12,8 +12,8 @@ Rules for all five:
 - The lead is bold and has 45 words or fewer. Explain what changed and why it
   matters in plain words before naming internal symbols.
 - The glance table has the header `| At a glance | |` and 4 rows. Each cell is
-  one short sentence (aim for 160 characters or fewer, at most 2 code
-  identifiers). Put counts by package, file lists, raw `EXPLAIN` plans,
+  one short sentence (aim for 160 characters or fewer and at most 2 code
+  identifiers; `check-shape.sh` warns on cells over 180 bytes). Put counts by package, file lists, raw `EXPLAIN` plans,
   mutation lists, and hashes in `<details>`, not in the table.
 - Keep every prose paragraph under 600 characters and keep at most 3 backticked
   identifiers in a single prose sentence outside `<details>`.

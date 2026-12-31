@@ -1,6 +1,6 @@
 # Pull request
 
-The title and body must describe the final diff; rewrite both whenever review changes the work. Start from the matching skeleton in [pr-templates.md](pr-templates.md), fill in the blanks, and run `scripts/check-shape.sh --pr <file>` (skip for reverts).
+The title and body must describe the final diff; rewrite both whenever review changes the work. Start from the matching skeleton in [pr-templates.md](pr-templates.md), fill in the blanks, and run `scripts/check-shape.sh --pr --title "<pr title>" <file>` (skip for reverts).
 
 ## Title
 
@@ -9,7 +9,7 @@ sense in `git log` without opening the diff.
 
 - Aim for 72 characters or fewer (80 max).
 - Never use a bare ticket number (`fix #123` or `fix(poller): #123`).
-- Keep at most one code identifier in the title; lead with what changed for a
+- Aim for at most one code identifier in the title (`check-shape.sh` warns on >1 backticked identifier or >=2 long internal symbols); lead with what changed for a
   user or operator, not internal test or helper names
   (`fix(relationship): activate retracted generations so stale edges delete`,
   not `fix(relationship): call ActivateResolutionGeneration after RetractOrphanedSupersededCrossRepoDependencies`).
@@ -19,7 +19,7 @@ sense in `git log` without opening the diff.
 
 1. `Fixes #N.`, `Refs #N.`, or `Refs owner/repo#N.` as the first line (`scripts/dev/pre-enqueue-check.sh` requires a `#N` reference; use a closing keyword only when merge must close the issue).
 2. **Lead.** One or two bold sentences (<=45 words): what broke or changed, what this PR does, and why it matters in plain words.
-3. **At a glance.** Table headed `| At a glance | |` with 4 one-sentence rows (<=160 chars per cell, at most 2 identifiers) per [pr-templates.md](pr-templates.md).
+3. **At a glance.** Table headed `| At a glance | |` with 4 one-sentence rows (aim for <=160 chars and at most 2 identifiers per cell; `check-shape.sh` warns above 180 bytes) per [pr-templates.md](pr-templates.md).
 4. Decision or blocker for the reviewer, if any.
 5. `## Problem` or `## Why`. Explain what broke or what was missing in plain words before naming internal symbols; use a table for test-and-failure pairs.
 6. Mermaid diagram (or file tree / `diff` block for layout changes) when the Pictures rule in `SKILL.md` applies.

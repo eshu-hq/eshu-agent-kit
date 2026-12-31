@@ -13,8 +13,8 @@ branch — `refs/remotes/origin/HEAD` -> `origin/main` or `origin/master`, never
 running `python3 -I -B`, only when `KIT_GLOBAL_HOOK` is unset/empty, the target
 matches the trusted session root or a verified linked worktree of it with a
 `github.com/eshu-hq/*` origin, and no `node_modules/` path is tracked in `HEAD` or
-the index; otherwise runs built-in checks only), and runs `check-shape.sh --pr` on
-PR bodies. Exit 0 on allow, 2 on block.
+the index; otherwise runs built-in checks only), and runs `check-shape.sh --pr --title`
+on literal PR titles and bodies (dynamic `--title` values fail open). Exit 0 on allow, 2 on block.
 """
 import importlib.util
 import json

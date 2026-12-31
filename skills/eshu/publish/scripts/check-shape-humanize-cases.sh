@@ -60,7 +60,7 @@ expect_title "title: scoped bare ticket fails title-only" 1 "FAIL title" "fix(po
 expect_title "title: private identifier fails title-only" 1 "FAIL private-identifier" "fix(deploy): update ops""-qa host"
 expect_title "title: empty title fails" 1 "FAIL title" "   "
 expect_title "title: over 80 chars warns" 0 "WARN title" "feat(engine): add an extremely long compound title that lists three separate subsystems and internal flags" "${good}"
-expect_title "title: >1 backticked identifier warns" 0 "WARN title" 'fix(review): update `ActivateResolutionGeneration` and `ReplaceRepoDependency`' "${good}"
+expect_title "title: >1 backticked identifier warns" 0 "2 backticked" 'fix(review): update `Alpha` and `Beta`' "${good}"
 expect_title "title: >=2 long internal symbols warns" 0 "WARN title" "fix(review): call ActivateResolutionGeneration after RetractOrphanedCrossRepo" "${good}"
 expect_title_not "title: crisp human title is quiet" 0 "WARN title" "fix(relationship): activate retracted generations so stale edges delete" "${good}"
 expect_title_not "title: short title-only passes" 0 "FAIL" "fix(poller): cancel superseded reviews on repush"
