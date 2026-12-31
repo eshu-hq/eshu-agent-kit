@@ -83,6 +83,11 @@ while (($# > 0)); do
 	esac
 done
 
+if ((has_title == 1)) && [[ "${shape_mode}" != "pr" ]]; then
+	echo "error: --title is only supported for PR checks (cannot combine with --issue)" >&2
+	exit 2
+fi
+
 if [[ ! -d "${repo_arg}" ]]; then
 	echo "error: repo directory not found: ${repo_arg}" >&2
 	exit 2

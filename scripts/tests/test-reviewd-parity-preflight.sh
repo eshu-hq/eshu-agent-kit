@@ -476,6 +476,10 @@ out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --body "${good_body}" 2
 rc=$?
 assert_eq "${rc}" "0" "preflight body-only GREEN: exits 0"
 assert_contains "${out}" "title not checked" "preflight body-only: notes title was not checked"
+out="$(bash "${PREFLIGHT}" --repo "${r_enr}" --base main --issue --body "${good_body}" --title "fix #123" 2>&1)"
+rc=$?
+assert_eq "${rc}" "2" "preflight --issue --title RED: rejects unsupported combination with exit 2"
+assert_contains "${out}" "--title is only supported for PR checks" "preflight --issue --title RED: explains rejection"
 
 printf '\nreviewd-parity-preflight: %s passed, %s failed\n' "${passed}" "${failed}"
 [[ "${failed}" -eq 0 ]]
