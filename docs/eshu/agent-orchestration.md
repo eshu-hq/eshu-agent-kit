@@ -130,7 +130,7 @@ Organize multi-lane work as parallel DAG waves with disjoint file ownership (iso
 
 Blocking CI enforces Go tests, race detector, `golangci-lint` (including the
 500-line cap), `gofumpt`, structural drift gates (`static-contract-gates.yml`,
-`mcp-schema-drift.yml`, `golden-corpus-gate.yml`), security scans
+`mcp-schema-drift.yml`, `e2e-integration.yml`), security scans
 (`security-scan.yml`), `mkdocs --strict`, license/whitespace hygiene, and
 `verify-agent-hygiene.yml`. Independent `code-review` remains the semantic
 judgment gate.

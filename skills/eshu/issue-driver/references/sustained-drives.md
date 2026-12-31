@@ -20,7 +20,7 @@ Add an optional leading `TARGETS:` header beside `SESSION:` and `CONSENT:` in th
 /goal consent push, pr-create -- endpoint: issues <list> closed per issue-driver Completion Evidence.
 lane: <what this drive owns, or "per the claim comments on #N">.
 decision pointers: <comment ids or a design doc>.
-machine constraints: <e.g. worktree X only, checked before verify-golden-corpus-gate>.
+machine constraints: <e.g. worktree X only, checked before running the End-to-End Integration Suite>.
 ```
 
 For scripted launchers where the first prompt is fixed, pass `CLAUDE_GOAL_CONSENT="push, pr-create"` in the environment before launching `/goal <five-slot text>`. Use bare `/goal consent <acts>` (without ` -- <text>`) to extend consent mid-drive.

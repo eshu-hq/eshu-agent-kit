@@ -29,7 +29,7 @@ settings, retry classification, query builders, measured adapters).
 
 | Area | Owns |
 | --- | --- |
-| `go/internal/collector/` | Git collection, discovery, snapshotting, parsing inputs |
+| Standalone `eshu-collector-*` repos | Source collection, discovery, snapshotting, parsing inputs (verified via `eshu-sdk/collector/conformance`) |
 | `go/internal/parser/` | Parser registry, adapters, language behavior, SCIP support |
 | `go/internal/facts/` | Durable fact models and queue contracts |
 | `go/internal/storage/postgres/` | Facts, queue, status, content, recovery, decisions |
@@ -48,8 +48,8 @@ settings, retry classification, query builders, measured adapters).
 
 | Runtime | Responsibility | Command |
 | --- | --- | --- |
-| API | HTTP API, admin/query reads | Helm: `eshu api start`; direct: `/usr/local/bin/eshu-api` |
-| MCP Server | MCP tool server | Helm: `eshu mcp start --transport http`; Compose/direct: `/usr/local/bin/eshu-mcp-server` |
+| API (`eshu-api` satellite repo) | HTTP API, admin/query reads | Helm: `eshu api start`; direct: `/usr/local/bin/eshu-api` |
+| MCP Server (`eshu-mcp` satellite repo) | MCP tool server | Helm: `eshu mcp start --transport http`; Compose/direct: `/usr/local/bin/eshu-mcp-server` |
 | Ingester | Repo sync, parsing, fact emission | `/usr/local/bin/eshu-ingester` |
 | Reducer | Queue drain, graph projection, repair flows | `/usr/local/bin/eshu-reducer` |
 | Bootstrap Index | One-shot initial indexing | `/usr/local/bin/eshu-bootstrap-index` |
@@ -164,13 +164,13 @@ specialist handed only the symptom and raw observations.
 
 Two concurrent Docker/live-gate runs contend for CPU and Docker I/O even on
 disjoint ports, producing false drain failures (`fact_work_items_residual`) that
-mimic reducer bugs. `verify-golden-corpus-gate.sh` holds a per-clone mutex
-(`scripts/lib/live-gate-lock.sh`), and `guard-live-gate.sh` / `command-deny.sh`
-block overlapping runs, but a second clone has its own lock — serialize live
-gates explicitly across any fleet.
+mimic reducer bugs. The End-to-End Integration Suite runner holds a per-clone
+mutex (`scripts/lib/live-gate-lock.sh`), and `guard-live-gate.sh` /
+`command-deny.sh` block overlapping runs, but a second clone has its own lock —
+serialize live gates explicitly across any fleet.
 
 Before calling an intermittent failure a flake, rule out contention
-(`pgrep -f 'make pre-pr|verify-golden'` and host load). Load causes false
+(`pgrep -f 'make pre-pr|e2e-integration'` and host load). Load causes false
 failures; re-running unchanged is not evidence. Wall-time gates must own the
 host (load1 under half CPU count at start, end, and peak), run a control canary,
 and keep `t.Context()` out of `t.Cleanup` teardown I/O

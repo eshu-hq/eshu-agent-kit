@@ -38,7 +38,7 @@ paths:
 
 The scoped `AGENTS.md` example is `go/internal/reducer/AGENTS.md` for
 `foo.go` in that directory. Fact kinds and payload shapes live under
-`sdk/go/factschema`; a change there also loads `contract-rigor`.
+`eshu-sdk/factschema`; a change there also loads `contract-rigor`.
 
 ## `mcp-api` — Eshu query surface
 
@@ -104,16 +104,19 @@ Satellite runtime and collector repos scope their repo-local rule to
 `github.com/eshu-hq/eshu-sdk/otel` and `eshu-hq/.github`'s reusable
 `docs-check` workflow).
 
-## `golden-corpus` — Eshu gate paths
+## `e2e-and-contracts` — Eshu E2E and fixture paths
 
-Repo-local `eshu-golden-corpus.md`. **Load `golden-corpus-rigor`.**
+Repo-local `eshu-e2e-and-contracts.md`. **Load `e2e-integration-rigor`.**
 
 ```yaml
 ---
 paths:
-  - "go/cmd/golden-corpus-gate/**/*.go"
-  - "scripts/verify-golden-corpus-gate.sh"
-  - "scripts/lib/golden-corpus-*.sh"
+  - "e2e/**"
+  - "go/cmd/e2e-gate/**/*.go"
+  - "scripts/verify-e2e-integration*.sh"
+  - "testdata/snapshots/**"
+  - "testdata/fixtures/**"
+  - "testdata/cassettes/**"
 ---
 ```
 

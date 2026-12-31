@@ -10,7 +10,7 @@ Before every push (except row 4a, tier S, or an owner push order; see Rebase Wai
 - Git pre-push re-runs gosec, measurement citations, and docs build (no bypass marker).
 - `gosec` fails closed on SIGTERM (143), missing result, or unanalyzable package; rerun `make pre-push`. Packages exceeding `go/packages`' 16383-byte limit (`internal/storage/postgres`) scan via `go/_g<pid>` alias (`scanned via alias`).
 
-**Optional deeper preflights:** run `make pre-pr` for queue/lease/claim, schema DDL, hot-path Cypher/graph writes, `go/internal/ifa`, or reducer projection/materialization (adds hermetic Ifá rows; live Ifá cells run in CI). Prefer `make pre-pr-full` for package moves (build tags can hide files from `./...`).
+**Optional deeper preflights:** run `make pre-pr` for queue/lease/claim, schema DDL, hot-path Cypher/graph writes, or reducer projection/materialization (adds hermetic Determinism Matrix and Fault-Injection Suite checks; the full End-to-End Integration Suite runs in CI). Prefer `make pre-pr-full` for package moves (build tags can hide files from `./...`).
 
 **`main` ruleset** (`gh api repos/eshu-hq/eshu/rules/branches/main`): required contexts are `go-core-complete` and `go-race-complete` (`required-gates-complete` still runs, currently non-required). Strict mode is off and `main` has no merge queue — run the [pre-push merge step](https://github.com/eshu-hq/eshu/blob/main/docs/internal/testing/pre-push-merge.md) locally. Post-merge reds are tracked by the [Main Health Watcher](https://github.com/eshu-hq/eshu/blob/main/docs/internal/testing/main-health-watcher.md).
 

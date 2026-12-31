@@ -20,14 +20,14 @@ That symlinks the 12 rules into the repo's `.claude/rules/` plus the companion `
 | `cypher-graph` | graph writes, relationships | `cypher-query-rigor` |
 | `postgres` | Postgres schema, DDL, queue state | `postgres-rigor` |
 | `queue-concurrency` | reducer, projector, queues | `concurrency-deadlock-rigor` |
-| `golden-corpus` | cassettes, snapshots, gate scripts | `golden-corpus-rigor` |
+| `e2e-and-contracts` | E2E tests, fixturepacks, fixtures, snapshots, cassettes | `e2e-integration-rigor` |
 | `mcp-api` | MCP tools, HTTP query surface | `mcp-call-rigor` |
 | `security-gates` | scan workflow, Go toolchain | `security-scan-gates` |
 | `release` | Helm chart, Dockerfiles, publish workflow | `release` |
 
 Rules point; they never restate. The canon lives in `AGENTS.md`, the detail lives in the skill — a rule that repeats either becomes a contradiction waiting to happen.
 
-Eshu-only tree paths (`go/internal/…`, `sdk/go/factschema`, Eshu doc and script names) live in the [Eshu adapter](../templates/repo-overlay/eshu-adapter.md), applied as repo-local `.claude/rules/eshu-*.md` files. If a rule's globs match nothing in your repo, remove that symlink: a rule that never loads reads as coverage.
+Eshu-only tree paths (`go/internal/…`, `eshu-sdk/factschema`, Eshu doc and script names) live in the [Eshu adapter](../templates/repo-overlay/eshu-adapter.md), applied as repo-local `.claude/rules/eshu-*.md` files. If a rule's globs match nothing in your repo, remove that symlink: a rule that never loads reads as coverage.
 
 Codex does not read `.claude/rules/`. It resolves per-directory `AGENTS.md`
 automatically; Claude reads scoped `AGENTS.md` only when a rule or prompt points

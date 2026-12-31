@@ -6,13 +6,13 @@ Summary: [Contract System Contributor Summary](../contract-system-contributor-su
 
 > Every repository imports the contracts. No repository imports another repository.
 
-Collectors and reducers meet only in independently tagged contracts modules (`sdk/go/factschema`, `sdk/go/collector`), which import nothing under `go/internal/...`. Replaces `map[string]any` / `payloadString` lookups (which turn missing keys into silent empty-string graph identities) with typed payload structs, generated JSON Schemas, and classified `input_invalid` dead-lettering.
+Collectors and reducers meet only in independently tagged contracts modules (`eshu-sdk/factschema`, `eshu-sdk/collector` in `eshu-hq/eshu-sdk`, tagged `factschema/vX.Y.Z` and `collector/vX.Y.Z`), which import nothing under `go/internal/...`. Replaces `map[string]any` / `payloadString` lookups (which turn missing keys into silent empty-string graph identities) with typed payload structs, generated JSON Schemas, and classified `input_invalid` dead-lettering.
 
 ## 2. Five contract artifacts
 
-### 2.1 Contracts module (`sdk/go/factschema`)
+### 2.1 Contracts module (`eshu-sdk/factschema`)
 
-Layout: `envelope.go` (single envelope unifying `facts.Envelope` and `sdk/go/collector.Fact`), `decode.go` (kind-keyed decode registry), `<family>/v1/` (typed structs per kind, e.g. `aws/v1`, `incident/v1`), `schema/` (checked-in generated `<kind>.v1.schema.json`).
+Layout: `envelope.go` (single envelope unifying `facts.Envelope` and `eshu-sdk/collector.Fact`), `decode.go` (kind-keyed decode registry), `<family>/v1/` (typed structs per kind, e.g. `aws/v1`, `incident/v1`), `schema/` (checked-in generated `<kind>.v1.schema.json`), `fixturepack/` (lockstep replay/conformance fixture packs).
 - Required fields = non-pointer struct fields validated on decode; optional = pointers or `omitempty`.
 - Imports nothing under `go/internal/...`.
 - JSON Schemas generated from structs (`invopop/jsonschema`) and committed for non-Go collectors/conformance.
@@ -20,11 +20,11 @@ Layout: `envelope.go` (single envelope unifying `facts.Envelope` and `sdk/go/col
 
 ### 2.2 Decode seam
 
-Reducers code against the **latest** struct only; version shims live in `sdk/go/factschema` (`Decode<Kind>(env)` switches on `major(env.SchemaVersion)`, validates, converts via shims, or returns `ErrUnsupportedMajor`). Missing required fields or unsupported majors dead-letter as `input_invalid` (`go/internal/projector/failure/dead_letter_triage.go`).
+Reducers code against the **latest** struct only; version shims live in `eshu-sdk/factschema` (`Decode<Kind>(env)` switches on `major(env.SchemaVersion)`, validates, converts via shims, or returns `ErrUnsupportedMajor`). Missing required fields or unsupported majors dead-letter as `input_invalid` (`go/internal/projector/failure/dead_letter_triage.go`).
 
-### 2.3 Wire protocol (`sdk/go/collector`)
+### 2.3 Wire protocol (`eshu-sdk/collector`)
 
-`collector-sdk/v1alpha1` (`sdk/go/collector/types.go`) promotes to `v1`: bounded `Claim` (scope, generation, fencing token, attempt, deadline, config handle) -> `Result` (`complete | unchanged | partial | retryable | terminal`, facts, bounded statuses).
+`collector-sdk/v1alpha1` (`eshu-sdk/collector/types.go`) promotes to `v1`: bounded `Claim` (scope, generation, fencing token, attempt, deadline, config handle) -> `Result` (`complete | unchanged | partial | retryable | terminal`, facts, bounded statuses).
 - Host advertises accepted versions in `Contract` and dual-accepts `N` and `N-1` for >= 2 minor core releases (never dual-emits).
 - JSON over Postgres store-and-forward, not gRPC/proto3 (proto3 zero values reintroduce silent missing-field bugs). `proto/eshu/data_plane` is demoted (not source of truth).
 
@@ -38,8 +38,8 @@ Reducers code against the **latest** struct only; version shims live in `sdk/go/
 
 ### 2.5 Conformance and fixture packs
 
-1. `sdk/go/collector/conformance` (`conformance.Run`) validates fixture payloads against checked-in JSON Schemas (plus kind, version, confidence).
-2. Golden/reducer fixture packs release in lockstep with `sdk/go/factschema` for out-of-tree collector CI.
+1. `eshu-sdk/collector/conformance` (`conformance.Run`, Layer 2 Conformance Suite) validates fixture payloads against checked-in JSON Schemas (plus kind, version, confidence).
+2. Lockstep fixture packs (`eshu-sdk/factschema/fixturepack`) release with `eshu-sdk/factschema` for standalone collector CI and End-to-End Integration Suite verification.
 
 ## 3. Change matrix
 
@@ -72,7 +72,7 @@ Deprecation: `deprecated_in` / `removed_in` in registry v1.1; conformance warns;
 ## 6. Migration order & non-goals
 
 Incremental by family (no big-bang JSONB/cassette migration):
-1. Scaffold `sdk/go/factschema` (unified envelope, decode registry, schema gen).
+1. Scaffold `eshu-sdk/factschema` (unified envelope, decode registry, schema gen).
 2. Migrate AWS/IAM/security-group first (delete duplicated constants; add `input_invalid` tests).
 3. Land schema-diff gate with first schemas; payload-usage manifest after two families.
 4. Land additive registry v1 fields, guarantees doc, fixture packs, conformance payload validation.
@@ -85,7 +85,7 @@ Non-goals: not gRPC; not exactly-once; not a reducer plugin system (truth synthe
 
 | Asset | Disposition |
 | --- | --- |
-| `sdk/go/collector` & `conformance` | Wire-protocol half; extended with schema validation & fixture packs. |
+| `eshu-sdk/collector` & `conformance` | Wire-protocol half; extended with schema validation & fixture packs. |
 | `specs/fact-kind-registry.v1.yaml` | Kept; additive minor bump (`payload_schema`, deprecation fields). |
 | `facts.ClassifySchemaVersion` / admission | Unchanged; envelope gate above payload decode. |
 | `proto/eshu/data_plane/*` | Demoted; not source of truth. |

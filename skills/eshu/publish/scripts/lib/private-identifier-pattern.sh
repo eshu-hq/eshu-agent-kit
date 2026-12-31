@@ -29,7 +29,7 @@
 #
 # Deliberately NOT matched, by measurement (issue #7803): the generic
 # `r_<8 hex>` repository-id shape and 12-digit numbers. Both are dominated by
-# synthetic and golden-corpus values, so a shape guard would block legitimate
+# synthetic and End-to-End Integration Suite fixture values, so a shape guard would block legitimate
 # fixtures. Real hashed ids stay on the review pass and on the private denylist
 # named by ESHU_PRIVATE_IDENTIFIER_FILE (see verify-no-private-identifiers.sh).
 #

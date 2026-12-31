@@ -1,6 +1,6 @@
 ---
 name: contract-rigor
-description: Use when a fact kind, payload shape, sdk/go/factschema, sdk/go/collector, or specs/fact-kind-registry.v1.yaml changes. Covers major/minor/patch classification and the factschema-diff and payload-usage-manifest gates.
+description: Use when a fact kind, payload shape, eshu-sdk/factschema, eshu-sdk/collector, or specs/fact-kind-registry.v1.yaml changes, or when adding a new standalone collector. Covers semver rules, Conformance Suite, and contract gates.
 ---
 
 # Contract Rigor
@@ -8,157 +8,137 @@ description: Use when a fact kind, payload shape, sdk/go/factschema, sdk/go/coll
 Scope: this is the `eshu` layer of the kit. Relative `docs/` paths, `eshu-*` skill names (all renamed by now; see `skills/registry.md`), and eshu repo tooling (`scripts/`, `specs/`, `make`, `ci-gates`) resolve in the consuming repo checkout (see `skills/registry.md`).
 
 Contract System v1 makes the fact payload, not just the envelope, a versioned
-contract between collectors and the reducer. See
-`docs/internal/design/contract-system-v1.md` and `docs/internal/contract-system-contributor-summary.md` (kit mirrors: `docs/eshu/design/contract-system-v1.md`, `docs/eshu/contract-system-contributor-summary.md`)
-for the full design; this skill is the operating checklist for changes that
-touch it.
+contract between standalone collectors and the reducer. See
+`docs/internal/design/contract-system-v1.md` and
+`docs/internal/contract-system-contributor-summary.md` (kit mirrors:
+`docs/eshu/design/contract-system-v1.md`,
+`docs/eshu/contract-system-contributor-summary.md`) for the full design; this
+skill is the operating checklist for changes that touch it.
 
 ## Does my change touch the contract system?
 
 - A fact kind is added, renamed, removed, or its meaning changes.
 - A payload shape changes (field added, removed, renamed, retyped, or a stable
   key's derivation changes).
-- `sdk/go/factschema` or `sdk/go/collector` is edited.
-- `specs/fact-kind-registry.v1.yaml` is edited.
-- A fixture pack is added or changed.
-- An Odù (a fixture-pack entry) overlaps a cassette or the B-12
-  snapshot — when snapshots or cassettes are also touched, add
-  `golden-corpus-rigor` alongside this skill.
+- `eshu-sdk/factschema` or `eshu-sdk/collector` (in `eshu-hq/eshu-sdk`) is edited.
+- `specs/fact-kind-registry.v1.yaml` is edited, or a new standalone collector is added.
+- A fixture pack (`eshu-sdk/factschema/fixturepack`) is added or changed.
+- A fixture-pack entry overlaps an Expected Snapshot or named Scenario — load
+  `e2e-integration-rigor` alongside this skill.
 
-If yes to any, the rules below apply before the change is done. If the
-cited `scripts/`/`specs/` paths do not exist in the checkout, stop and report
-which gate you could not run — do not declare conformance by inspection.
+If yes to any, the rules below apply before the change is done. If cited
+`scripts/` or `specs/` paths do not exist in the checkout, stop and report
+which gate you could not run — never declare conformance by inspection.
 
 ## The one rule
 
 > Every repository imports the contracts. No repository imports another
 > repository.
 
-Collectors and the reducer meet only in the contracts module,
-`github.com/eshu-hq/eshu/sdk/go/factschema`. Families live at
-`sdk/go/factschema/<family>/v1` — today `sdk/go/factschema/aws/v1`. Neither
-side imports the other directly.
+Standalone `eshu-collector-*` repos and the `eshu` core reducer meet only in the
+independent `eshu-hq/eshu-sdk` modules: `github.com/eshu-hq/eshu-sdk/factschema`
+(families at `eshu-sdk/factschema/<family>/v1`, tagged `factschema/vX.Y.Z`) and
+`github.com/eshu-hq/eshu-sdk/collector` (tagged `collector/vX.Y.Z`). Neither side
+imports the other directly.
 
-## Typed structs only
+## Typed structs and version shims
 
-- Never hand-build a `map[string]any` for a fact kind that already has a typed
-  struct in `sdk/go/factschema/<family>/v1`. Build the payload from the struct.
-- Never read a typed kind's payload with a raw
-  `payloadString(env.Payload, "some_key")` lookup in a reducer handler. Decode
-  through the contracts seam instead, e.g. `factschema.DecodeAWSResource(env)`,
-  and use the returned struct's fields.
-- A kind without a typed struct yet is not a violation — the migration is
-  incremental, family by family (design doc section 7). Do not invent a struct
-  ahead of the migration; flag the gap and route it to the family's own
-  migration work instead of doing it inline on an unrelated change.
-
-## Version shims live in the contracts module
-
-Version handling belongs to the decode seam
-(`sdk/go/factschema/decode.go`, e.g. `DecodeAWSResource`), never in a reducer
-handler. A reducer handler codes against the **latest** struct only; when a
-payload majors, the contracts module gains a conversion shim and the reducer
-takes a dependency bump with no handler-code change. If you find a reducer
-handler branching on `schema_version` or holding its own upgrade/downgrade
-logic, that is a design violation — move the shim into the contracts module.
+- **Typed structs only:** never hand-build raw untyped maps for a fact kind that
+  has a typed struct in `eshu-sdk/factschema/<family>/v1`. Build payloads from
+  the struct, and decode in reducers through `factschema.Decode<Kind>(env)` —
+  never raw `payloadString(env.Payload, "key")` lookups. Do not invent a struct
+  ahead of an unmigrated family's own migration PR.
+- **Version shims live in `eshu-sdk/factschema`:** version handling belongs to
+  the decode seam (`eshu-sdk/factschema/decode.go`, e.g. `DecodeAWSResource`),
+  never in a reducer handler. Reducers code against the **latest** struct only;
+  a handler branching on `schema_version` is a design violation.
+- **Missing required fields dead-letter:** a missing required field on decode is
+  a classified `input_invalid` dead letter
+  (`go/internal/projector/failure/dead_letter_triage.go`,
+  `TriageClassInputInvalid`), never a silent empty string or zero value.
 
 ## Breaking-change definition
 
-Classify every payload schema change against this policy (design doc section
-5, contributor summary versioning cheat sheet):
+Classify every payload schema change against this policy (design doc section 4):
 
-- **Major** — remove a field, rename a field, narrow a field's type, or change
-  the meaning of a field, including changing how a stable key is derived.
-  Requires a conversion shim in the same contracts change.
-- **Minor** — an additive optional field. The reducer needs no change and
-  ignores a new field until a handler opts in. A new member of a closed
-  string enum is minor only where every reader of that enum keeps a member
-  it does not know rather than failing the read; today that holds for the
-  governance-audit stored-row reader (actor class, scope class, decision,
-  event type), where treating membership as read-side validation turned
-  every rolling upgrade that added a member into a 500 on the audit-list
-  page. For a fact-payload enum whose consumers still reject an
-  unfamiliar member, adding one is a major change until those readers are
-  made tolerant.
+- **Major** — remove or rename a field, narrow a field's type, or change the
+  meaning or stable-key derivation of a field. Requires a decode conversion shim
+  in the same `eshu-sdk/factschema` change.
+- **Minor** — an additive optional field (reducer needs no change until a
+  handler opts in). A new member of a closed string enum is minor only where
+  every reader keeps unknown members rather than failing the read (e.g.
+  governance-audit stored-row readers); otherwise treat it as major until
+  readers are tolerant.
 - **Patch** — docs only.
 
-These gates are live on `main` today (`specs/ci-gates.v1.yaml`, all `tier:
-pre-pr`/blocking, so part of what `required-gates-complete` waits on):
+## Contract gates
 
-- **`factschema-diff`** — `bash scripts/verify-factschema-diff.sh`
-  diffs generated JSON Schemas under `sdk/go/factschema/schema/` against the
-  merge-base with `origin/main` (no `factschema-*` release tag exists yet, so
-  the baseline is the branch point, not a tag); a removed/renamed/narrowed
-  field, a widened or newly-added required set, or a deleted schema file
-  without a major bump fails the build. See
-  `go/cmd/factschema-diff/README.md`.
-- **Conformance payload validation** — `sdk/go/collector/conformance` (see
-  `payload_validate.go`, `payload_schema_test.go`) validates fixture payloads
-  against the checked-in JSON Schemas, not only kind, version, and confidence
-  (design doc section 3.5). This is landed, not pending: a fixture whose
-  payload is missing a required field fails closed with the offending field
-  named. `scorecard-example-conformance` runs this for the out-of-tree
-  example collector (`examples/collector-extensions/scorecard`,
-  `fixturepack_pin_test.go` — see that package's README "Pinning story") so
-  external-collector conformance is a real running gate, not a manual step.
-- **`payload-usage-manifest`** —
-  `bash scripts/verify-payload-usage-manifest.sh` derives, from the typed
-  `factschema.Decode*` seams across reducer/projector/query/loader/
-  relationships/replay, which declared payload fields typed-decode handlers
-  actually read, and fails when a handler reads a field no checked-in JSON
-  Schema declares. This is the reverse direction from `factschema-diff` (a
-  consumer starting to require a field no schema promises). See
-  `go/internal/payloadusage/README.md` and
-  `go/internal/reducer/payload_usage_manifest_test.go`
-  (`TestPayloadUsageManifest`).
+These gates are blocking in CI (`specs/ci-gates.v1.yaml` in core and
+`eshu-hq/eshu-sdk` / collector CI):
+
+- **`factschema-diff`** — `bash scripts/verify-factschema-diff.sh` diffs
+  generated JSON Schemas under `eshu-sdk/factschema/schema/` against the prior
+  `factschema/v*` tag (or merge-base with `origin/main`). A removed, renamed, or
+  narrowed field, widened required set, or deleted schema without a major bump
+  fails the build.
+- **Layer 2 Conformance Suite** — `eshu-sdk/collector/conformance` validates
+  collector manifests, fact kinds, versions, confidences, and fixture payloads
+  against checked-in JSON Schemas. Missing required fields fail closed naming
+  the offending field. Lockstep fixture packs (`eshu-sdk/factschema/fixturepack`)
+  let every standalone collector prove in its own CI that emitted shapes match
+  what the target reducer consumes.
+- **`payload-usage-manifest`** — `bash scripts/verify-payload-usage-manifest.sh`
+  derives from typed `factschema.Decode*` seams which payload fields core
+  handlers read, and fails when a handler reads a field no checked-in JSON
+  Schema declares.
 - **`fact-kind-registry`** — `bash scripts/verify-fact-kind-registry.sh`
-  validates the typed fact-family contract declarations in Go source
-  (`contract.Declare` / `contract.Bind`) and regenerates
-  `specs/fact-kind-registry.v1.yaml` (generated, `version: "1.1.0"`), the
-  `specs/fact-kind-registry-contracts.d/` shards,
+  validates typed fact-family contract declarations (`contract.Declare` /
+  `contract.Bind`) and regenerates `specs/fact-kind-registry.v1.yaml`,
+  `specs/fact-kind-registry-contracts.d/`,
   `go/internal/facts/fact_kind_registry.generated.go`, and
-  `FACT_KIND_REGISTRIES.md`. Edit declarations, never the generated YAML.
-  The registry already carries the additive
-  `payload_schema:`, `deprecated_in:`, and `removed_in:` fields from the
-  v1.1.0 bump (a handful of AWS kinds set `payload_schema:` today); see the
-  registry file's own header comment and
-  `docs/public/reference/fact-schema-versioning.md`.
+  `FACT_KIND_REGISTRIES.md`. Edit declarations, never generated YAML.
 - **`contract-source-of-truth`** — `bash scripts/verify-contracttest.sh`
-  regenerates and diffs the contract test fixtures under
-  `go/internal/collector/contracttest/` against
-  `specs/fact-kind-registry.v1.yaml` / `specs/collector_fact_contract.v1.yaml`.
+  verifies contract test fixtures against `specs/fact-kind-registry.v1.yaml` and
+  `specs/collector_fact_contract.v1.yaml`.
 
-## Fixture packs and Odù
+When a fixture-pack change also touches replay inputs, named Scenarios, or the
+Expected Snapshot, load `e2e-integration-rigor` alongside this skill.
 
-An Odù is a fixture-pack entry. Fixture packs are released in
-lockstep with the contracts module so an external collector can pin a
-fixture-pack version and prove in its own CI that it emits exactly the shapes
-the target reducer release consumes (design doc section 3.5). Keep fixture
-packs in lockstep with the contracts release they describe — a fixture pack
-that outlives the schema version it was cut from is stale evidence, not a
-fixture. `examples/collector-extensions/scorecard` is the reference
-implementation of this pinning story, proved by the
-`scorecard-example-conformance` gate above.
+## Adding a New Collector (O(1) Core Cost)
 
-When a fixture pack change also touches a cassette or the B-12 snapshot
-(`testdata/golden/e2e-20repo-snapshot.json`), load `golden-corpus-rigor`
-in addition to this skill — that skill owns the golden-corpus gate contract.
+Adding a new collector must incur **O(1) core cost** — zero edits to `eshu` core
+bash scripts, core CI workflows, or legacy monolith collector lists:
 
-## Missing required fields dead-letter, they never silently zero out
-
-A missing required field on decode is a classified `input_invalid` dead letter
-(`go/internal/projector/failure/dead_letter_triage.go`, `TriageClassInputInvalid`),
-never a silent empty string or zero value. This is the accuracy guarantee the
-design exists to protect (design doc section 1): a collector that renames or
-drops a payload key must produce a visible, classified failure instead of a
-wrong graph identity that looks fine until someone traces it back.
+1. **Scaffold in a standalone repository:** create `eshu-collector-<source>`
+   from `templates/collector/` with zero edits to `eshu` core scripts or core CI.
+2. **Pin published SDK modules:** require published
+   `github.com/eshu-hq/eshu-sdk/collector` (`collector/vX.Y.Z`) and
+   `github.com/eshu-hq/eshu-sdk/factschema` (`factschema/vX.Y.Z`) in `go.mod` —
+   never commit `replace` directives.
+3. **Wire the Layer 2 Conformance Suite:** run `eshu-sdk/collector/conformance`
+   (`conformance.Run`) and pin lockstep `eshu-sdk/factschema/fixturepack`
+   fixtures in collector tests.
+4. **Use the reusable CI caller:** wire CI through
+   `eshu-hq/.github/.github/workflows/go-collector-ci.yml` pinned by peeled
+   commit SHA, plus repository hygiene and docs checks.
+5. **Declare producer grants cleanly:** declare producer grants for any
+   core-owned fact kinds in `manifest_test.go` and `grant_test.go`; never touch
+   core `eshu` CI or monolith collector lists.
 
 ## Workflow
 
-1. Confirm whether the change touches a fact kind, payload shape, `sdk/go/factschema`, `sdk/go/collector`, `specs/fact-kind-registry.v1.yaml`, or a fixture pack; if not, stop and skip this checklist.
-2. Classify the schema change as **Major**, **Minor**, or **Patch** against the policy above; done when any Major change includes a decode conversion shim in `sdk/go/factschema` and no reducer handler branches on `schema_version`.
-3. Update declarations and lockstep fixture packs (adding `golden-corpus-rigor` when cassettes or the B-12 snapshot also change), never hand-editing generated registry YAML; done when typed structs and `factschema.Decode*` seams match every changed field.
-4. Run the blocking contract gates below from the repo root; done when every touched gate exits 0 (if a cited script is absent in the checkout, stop and report which gate could not run):
+1. Confirm whether the change touches a fact kind, payload shape,
+   `eshu-sdk/factschema`, `eshu-sdk/collector`, `specs/fact-kind-registry.v1.yaml`,
+   a fixture pack, or a new collector; if not, skip this checklist.
+2. Classify schema changes as **Major**, **Minor**, or **Patch**; done when any
+   Major change includes a decode conversion shim in `eshu-sdk/factschema` and
+   no reducer handler branches on `schema_version`.
+3. Update declarations and lockstep `eshu-sdk/factschema/fixturepack` entries
+   (adding `e2e-integration-rigor` when the Expected Snapshot or named Scenarios
+   also change), never hand-editing generated registry YAML.
+4. Run the blocking contract gates in the touched repo(s); done when every gate
+   exits 0 (if a script is absent in the checkout, stop and report which gate
+   could not run):
 
 ```bash
 bash scripts/verify-factschema-diff.sh
@@ -167,12 +147,23 @@ bash scripts/verify-fact-kind-registry.sh
 bash scripts/verify-contracttest.sh
 ```
 
+## Failure And Recovery
+
+- **`factschema-diff` failure on a breaking change:** bump the payload major
+  version, add the conversion shim in `eshu-sdk/factschema/decode.go`, regenerate
+  schemas and lockstep `fixturepack` entries, and re-run `verify-factschema-diff.sh`.
+- **`payload-usage-manifest` failure:** either declare the missing field in
+  `eshu-sdk/factschema` (with a minor bump) or remove the undeclared read from
+  the reducer handler, then re-run `verify-payload-usage-manifest.sh`.
+- **Conformance Suite failure in a standalone collector:** inspect the named
+  missing required field or undeclared fact kind, update the collector manifest
+  or typed struct emission, and re-run `go test ./...`.
+
 ## Out of scope / related
 
-- Editing `go/internal/reducer` handler logic, collector internals, or
-  `sdk/go/factschema` code: that is family-migration work (design doc
-  section 7), not this skill's job to perform — this skill tells you the
-  rules to apply while doing it.
-- Cassette and B-12 snapshot mechanics: `golden-corpus-rigor`.
+- Family-migration implementation work across reducers or `eshu-sdk/factschema`:
+  this skill defines the rules to apply while doing it.
+- Expected Snapshot, named Scenarios, and End-to-End Integration Suite:
+  `e2e-integration-rigor`.
 - Go edits generally: `golang-engineering`.
 - MCP/API response shapes for fact-derived data: `mcp-call-rigor`.

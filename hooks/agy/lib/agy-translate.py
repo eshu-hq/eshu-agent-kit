@@ -190,7 +190,7 @@ def build_in(kind, d):
         path = path if path.startswith("/") or not cwd else cwd.rstrip("/") + "/" + path
         ev = "PostToolUse" if kind == "eshu-doc-staleness" else "PreToolUse"
         base.update(hook_event_name=ev, tool_name="Edit", tool_input={"file_path": path})
-    elif kind in ("guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate"):
+    elif kind in ("guard-live-gate", "pr-watch-guard", "issue-shape-guard", "command-deny", "proof-gate", "public-hygiene"):
         cmd = unquote(args.get("CommandLine"))
         if name != "run_command" or not cmd:
             return None
@@ -295,6 +295,7 @@ def build_out(kind, rc, out_path, err_path):
         "issue-shape-guard",
         "command-deny",
         "proof-gate",
+        "public-hygiene",
         "scheduled-prompt-guard",
     ):
         if rc != 2:

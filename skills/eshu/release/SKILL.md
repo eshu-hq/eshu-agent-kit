@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Use when cutting an Eshu release: bumping deploy/helm/eshu/Chart.yaml, tagging vX.Y.Z or an sdk/go module, and verifying the image, attestations, Helm OCI package, and GitHub Release."
+description: "Use when cutting an Eshu release: bumping deploy/helm/eshu/Chart.yaml, tagging vX.Y.Z or an eshu-sdk module (collector/vX.Y.Z, factschema/vX.Y.Z), and verifying the image, attestations, Helm OCI package, and GitHub Release."
 ---
 
 # Eshu Release And Deployment Pipeline
@@ -64,7 +64,7 @@ Validate:
 
 ```bash
 cd go
-go test ./cmd/eshu ./cmd/api ./cmd/mcp-server -count=1
+go test ./cmd/eshu/... -count=1
 cd ..
 helm lint deploy/helm/eshu
 git diff --check
@@ -124,35 +124,38 @@ git diff --check
 
 Open a PR from a branch or worktree. Do not push directly to `main`.
 
-## SDK Module Release (`sdk/go/collector`, `sdk/go/factschema`)
+## SDK Module Release (`eshu-sdk/collector`, `eshu-sdk/factschema`)
 
-The core release flow above tags the repository root (`vX.Y.Z`) for the
-Docker image, Helm chart, and CLI binaries. `sdk/go/collector` and
-`sdk/go/factschema` are separate public Go subdirectory modules, each tagged
-independently with the `<module-dir>/vX.Y.Z` format
-(`sdk/go/collector/v0.1.0`, `sdk/go/factschema/v0.1.0`, ...), never a bare
-`vX.Y.Z`. See `RELEASING.md` (kit mirror: `docs/eshu/RELEASING.md`) for the full
-preconditions, exact tag commands, the proxy-fetch verification, and the
-initial-version reasoning; the summary:
+The core release flow above tags the `eshu-hq/eshu` repository root (`vX.Y.Z`)
+for the Docker image, Helm chart, and CLI binaries (while satellite runtimes
+`eshu-api`, `eshu-mcp`, and `eshu-collector-*` release from their own
+repositories). `eshu-sdk/collector` and `eshu-sdk/factschema` live in the
+independent `eshu-hq/eshu-sdk` repository as public Go subdirectory modules,
+each tagged independently with `<module>/vX.Y.Z` (`collector/v0.1.0`,
+`factschema/v0.1.0`, ...), never a bare `vX.Y.Z`. See `RELEASING.md` (kit
+mirror: `docs/eshu/RELEASING.md`) for the full preconditions, exact tag
+commands, the proxy-fetch verification, and the initial-version reasoning; the
+summary:
 
-1. Land the release-worthy change with an updated
-   `sdk/go/collector/CHANGELOG.md` or `sdk/go/factschema/CHANGELOG.md` entry
-   (rename `[Unreleased]` to the chosen version) and a new row in
+1. Land the release-worthy change in `eshu-hq/eshu-sdk` with an updated
+   `collector/CHANGELOG.md` or `factschema/CHANGELOG.md` entry
+   (rename the Unreleased section to the chosen version) and a new row in
    `docs/public/extend/sdk-compatibility.md`.
-2. For a `sdk/go/factschema` release, confirm
+2. For an `eshu-sdk/factschema` release, confirm
    `.github/workflows/factschema-diff.yml` is green — it is that module's
    `buf breaking` equivalent and catches an unbumped major.
-3. After merge, from a clean fast-forwarded `main`:
+3. After merge, from a clean fast-forwarded `eshu-hq/eshu-sdk` `main`:
 
    ```bash
-   git tag sdk/go/collector/vX.Y.Z <sha>
-   git tag sdk/go/factschema/vX.Y.Z <sha>
-   git push origin sdk/go/collector/vX.Y.Z
-   git push origin sdk/go/factschema/vX.Y.Z
+   git tag collector/vX.Y.Z <sha>
+   git tag factschema/vX.Y.Z <sha>
+   git push origin collector/vX.Y.Z
+   git push origin factschema/vX.Y.Z
    ```
 
 4. Prove the tag is fetchable from a scratch module outside the repo
-   (`go get github.com/eshu-hq/eshu/sdk/go/collector@vX.Y.Z` in a throwaway
+   (`go get github.com/eshu-hq/eshu-sdk/collector@vX.Y.Z` and
+   `go get github.com/eshu-hq/eshu-sdk/factschema@vX.Y.Z` in a throwaway
    `go mod init`), and paste the resolved version in the release record.
 
 This tagging step is outward-facing and permanent once pushed (the Go module
@@ -214,4 +217,4 @@ gh attestation verify "oci://${IMAGE}" \
 
 - **Pre-tag validation failure (`helm lint`, `go test`, or `factschema-diff.yml`):** fix the chart, binary tests, or schema version bump in a follow-up PR and merge to `main` before tagging; never tag a red commit.
 - **Image signing or attestation verification failure:** inspect `.github/workflows/docker-publish.yml` for the tag run and confirm `github.repository` and `WORKFLOW_IDENTITY` match the pushed tag; do not claim release completion until `cosign verify` and `gh attestation verify` exit 0.
-- **Faulty artifact after a tag is pushed:** root `vX.Y.Z` and `sdk/go/<module>/vX.Y.Z` tags are permanent (and cached by Go module proxies); never delete or re-point a published tag—land the fix on `main` and cut the next patch version (`vX.Y.(Z+1)`).
+- **Faulty artifact after a tag is pushed:** root `vX.Y.Z` and `eshu-sdk` `<module>/vX.Y.Z` tags are permanent (and cached by Go module proxies); never delete or re-point a published tag—land the fix on `main` and cut the next patch version (`vX.Y.(Z+1)`).

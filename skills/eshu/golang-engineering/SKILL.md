@@ -1,6 +1,6 @@
 ---
 name: golang-engineering
-description: "Use when writing or changing any *.go or *_test.go file under go/ or sdk/go/: package and file naming, SPDX license headers, TDD, exported contracts, lint, the 40-file directory cap, compat-surface moves, and build-tag traps."
+description: "Use when writing or changing any *.go or *_test.go file under go/ or eshu-sdk/: package and file naming, SPDX license headers, TDD, exported contracts, lint, the 40-file directory cap, compat-surface moves, and build-tag traps."
 ---
 
 # Go engineering in Eshu
@@ -143,7 +143,7 @@ gates (slow ones deferred to CI with a printed reason), and
 docs-contradiction. Later pushes run focused proof only. `make pre-pr` and
 `make pre-pr-full` are not part of promotion: run them for a package move (use
 `pre-pr-full`), to reproduce a CI red, or when the owner asks. CI decides the merge (`docs/eshu/agent-git-hygiene.md` § When a PR may merge): a
-red Ifá/Odù, contract, performance, or end-to-end gate is a finding; when CI
+red Conformance Suite, Determinism Matrix, Fault-Injection Suite, contract, performance, or End-to-End Integration Suite gate is a finding; when CI
 fails, reproduce only that failing gate locally.
 
 - Go code changes require the repo lint entrypoint unless the user narrows
