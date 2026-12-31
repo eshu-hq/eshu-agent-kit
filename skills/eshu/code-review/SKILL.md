@@ -18,8 +18,8 @@ Load the project skills whose contracts match the diff, using root skill routing
    changed files, proof actually run, and open findings. Build the bounded
    [review packet](references/review-packet.md) for a separate reviewer or a
    self-review; never substitute chat history for it. Before any expensive
-   proof, run `bash ../publish/scripts/check-shape.sh --pr <body-file>` on the
-   PR body when one exists.
+   proof, run `bash ../publish/scripts/check-shape.sh --pr --title "<pr title>" <body-file>` on the
+   PR title and body when one exists.
    Re-measure each SHA, file list, and decision-bearing claim that the body or
    changed docs make at this head. A mismatch in a derivable figure is P3 and
    never restarts the review (see
@@ -95,9 +95,9 @@ every failing GHA check before merge even when your PR diff did not cause it
 check as pre-existing or unrelated; see [rebase-verify.md](../session-lifecycle/references/rebase-verify.md)).
 
 ```bash
-# Run from repo root — collect diff/surface packet, pre-check PR body shape, and select gates:
+# Run from repo root — collect diff/surface packet, pre-check PR title/body shape, and select gates:
 bash .agents/skills/code-review/scripts/review-context.sh --base origin/main --pr <number>
-bash .agents/skills/publish/scripts/check-shape.sh --pr <body-file>
+bash .agents/skills/publish/scripts/check-shape.sh --pr --title "<pr title>" <body-file>
 bash scripts/dev/select-gates.sh --base origin/main --tier pre-pr --explain
 
 # First-push promotion sequence after focused proof and clean preliminary review.

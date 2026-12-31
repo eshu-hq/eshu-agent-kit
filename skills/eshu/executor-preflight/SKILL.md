@@ -11,10 +11,10 @@ Run this on the final committed `HEAD` before handing a branch to a reviewer. As
 
 ## Steps
 
-1. **Run deterministic preflight on committed `HEAD`.** Run [preflight.sh](scripts/preflight.sh) (`--issue` for an issue draft, `--base <ref>` to override base, omit `--body` if no draft exists):
+1. **Run deterministic preflight on committed `HEAD`.** Run [preflight.sh](scripts/preflight.sh) (`--issue` for an issue draft, `--base <ref>` to override base, omit `--body`/`--title` if no draft exists):
 
    ```bash
-   bash .agents/skills/executor-preflight/scripts/preflight.sh --repo . --body <pr-body.md>
+   bash .agents/skills/executor-preflight/scripts/preflight.sh --repo . --title "<pr title>" --body <pr-body.md>
    ```
 
    `preflight.sh` binds `HEAD` and `BODY_SHA256` and runs `check-shape.sh` plus the registry, ledger, license-header, TODO, live-test, cited-SHA, and removed-SQL checks (`specs/ci-gates.v1.yaml` defers several of these from `make pre-push`, so this is their first local run). On exit 1, fix the failing row (e.g., `scripts/add-license-header.sh` or `scripts/generate-env-registry-doc.sh`), commit, and re-run from step 1.

@@ -423,7 +423,8 @@ def main():
                     reread, has_skill = pg_mod.rules.resolve_reread_paths(
                         repo_root, [".agents/skills/publish/references/pr-templates.md"]
                     )
-                    msg = f"proof-gate (pr-shape): {m['kind']} failed check-shape.sh --pr:\n{detail}"
+                    shape_cmd = "check-shape.sh --pr --title" if has_literal_title else "check-shape.sh --pr"
+                    msg = f"proof-gate (pr-shape): {m['kind']} failed {shape_cmd}:\n{detail}"
                     if not has_skill:
                         msg += (
                             "\nRemediation: Start the PR body with a Refs/Closes line, a bold one-sentence summary, "

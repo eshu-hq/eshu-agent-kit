@@ -13,10 +13,11 @@
 #
 # Fail-open contract: exits 0 outside Eshu-family repos, on missing python3,
 # on non-push/non-PR commands, on --dry-run/--delete pushes, on PR edits that
-# change neither body nor title, on dynamic `--title` expansions (only literal
-# titles are checked), on piped stdin (`--body-file -`) for body checks (diff
-# checks still run), and when KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 is
-# set globally or as a command-segment prefix. Per-check waiver: KIT_PROOF_GATE_SKIP=<check>[,...].
+# change neither body nor title, when no literal title is supplied (`--fill`,
+# `--template`, `--web`, `--editor`, or dynamic `--title` expansions), on
+# piped stdin (`--body-file -`) for body checks (diff checks still run), and
+# when KIT_PROOF_GATE_OFF=1 or CLAUDE_HOOK_ALLOW=1 is set globally or as a
+# command-segment prefix. Per-check waiver: KIT_PROOF_GATE_SKIP=<check>[,...].
 set -uo pipefail
 
 [ "${KIT_PROOF_GATE_OFF:-0}" = "1" ] && exit 0
