@@ -21,8 +21,8 @@ writes only to its data volume, so `runAsNonRoot` + `readOnlyRootFilesystem`
 with a `/tmp` emptyDir are safe).
 
 **Intentionally-vulnerable fixtures and examples** belong in `skip-dirs`, not
-"fixed": the govuln test corpus
-(`go/internal/collector/vulnerabilityintelligence/testdata`) embeds known CVEs
+"fixed": the govuln test corpus in the standalone vulnerability-intelligence
+collector repository (`eshu-collector-vuln-intel` testdata) embeds known CVEs
 to test the vuln collector, and the example collector-extension worker images
 run as root by design (documented, to read the mounted docker socket).
 

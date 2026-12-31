@@ -73,7 +73,7 @@ def entries(doc):
 
 
 me, pe = entries(managed), entries(project)
-assert me == pe and len(me) == 24, (sorted(me ^ pe), len(me))
+assert me == pe and len(me) == 25, (sorted(me ^ pe), len(me))
 for items in managed["hooks"].values():
     for item in items:
         for hook in item["hooks"]:

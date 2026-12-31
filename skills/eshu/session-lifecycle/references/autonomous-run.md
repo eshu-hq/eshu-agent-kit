@@ -88,17 +88,18 @@ Contents: [Steps](#steps), [Reply](#reply),
    matter how confident you are — then do it, and name it in the report:
 
    - deploys and remote-host actions
-   - **changing the golden standard** — the cassettes under `testdata/cassettes/`
-     or the B-12 snapshot — to match a design you researched rather than one the
-     owner settled
+   - **changing the Expected Snapshot or named Scenarios** — lockstep fixture
+     packs, replay inputs, or the Expected Snapshot — to match a design you
+     researched rather than one the owner settled
    - anything else a person outside this machine would see, other than the PR
      and issue acts above
 
-   That golden-standard entry is not a pre-merge/post-merge distinction, and it
+   That Expected Snapshot entry is not a pre-merge/post-merge distinction, and it
    is the one exception worth understanding rather than memorising. The safety
    story for solo work is "a wrong design gets caught by the gates". But
-   `golden-corpus-rigor` requires the cassettes and snapshot to move in
-   lockstep with projected truth, so an agent confidently building the wrong
+   `e2e-integration-rigor` requires the fixture packs, named Scenarios, and
+   Expected Snapshot to move in lockstep with projected truth, so an agent
+   confidently building the wrong
    thing will also update the artifacts that would have caught it. After that
    the gate floor defends the wrong design and every check is green. The
    remaining catch is a reader who did not build it, so the arbiter must review

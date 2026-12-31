@@ -38,7 +38,7 @@ case "$CMD" in *CLAUDE_HOOK_ALLOW=1*) exit 0 ;; esac
 # `*"make pre-pr"*` already matches `make pre-pr-full` (substring), so no
 # separate alternative: one pattern covers both preflight spellings.
 case "$CMD" in
-*"make pre-pr"* | *verify-golden-corpus-gate*) ;;
+*"make pre-pr"* | *verify-e2e-integration* | *verify-golden-corpus-gate*) ;;
 *) exit 0 ;;
 esac
 
@@ -63,12 +63,12 @@ done
 # Two kinds of signal, and each is waived only by the thing that invalidates it.
 #
 # `pgrep -x ci-gates` catches the FAST-GATE phase, and only that phase. The live
-# lane is scripts/verify-golden-corpus-gate.sh, invoked directly by
-# scripts/dev/pre-pr.sh; it contains no ci-gates reference and spawns no such
-# process. So while the live lane runs -- the phase that actually binds these
-# ports -- this check matches nothing. An earlier revision claimed the process
-# check covered the ports the hook could not see. It does not, and the port
-# probes below are what make that claim true instead.
+# E2E lane script (invoked directly by scripts/dev/pre-pr.sh) contains no
+# ci-gates reference and spawns no such process. So while the live lane runs --
+# the phase that actually binds these ports -- this check matches nothing. An
+# earlier revision claimed the process check covered the ports the hook could
+# not see. It does not, and the port probes below are what make that claim true
+# instead.
 #
 # Each default port is probed unless the command overrides THAT variable. A
 # caller who moved Postgres has not moved Bolt, so the Bolt probe still applies

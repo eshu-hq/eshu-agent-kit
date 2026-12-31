@@ -107,9 +107,9 @@ repro-first:
 
 Where each test lives follows the defect, not the symptom:
 
-- Defect in shared in-flight mechanics (materialized edges, determinism, the
-  contract layer) is pinned in `go/internal/ifa`, beside the mechanism it
-  covers.
+- Defect in shared in-flight mechanics (materialized edges, Determinism Matrix,
+  Fault-Injection Suite, or contract layer) is pinned beside the owning reducer
+  or projector mechanism it covers.
 - Defect in what one side writes or reads lives beside that producer or
   consumer. A defect spanning the boundary gets tests on both sides; never
   cover a two-sided defect with only the side that was easier to test.

@@ -97,23 +97,25 @@ These are blocking gates in `specs/ci-gates.v1.yaml`. They are part of what
 on in CI, and each has a `local.command` you can run directly to reproduce a
 red result:
 
-- `ifa-materialized-edge-coverage` -- materialized-edge family exhaustiveness
-  across `go/internal/ifa/materializededges`, `go/internal/reducer/...`, and
-  `go/internal/storage/cypher/...`.
-- `ifa-determinism` -- the graph-determinism matrix; a non-idempotent write
-  that only shows up on retry fails this, not a one-shot test.
-- `ifa-contract-layer` -- reducer contract-layer coverage
-  (`go/internal/ifa`, `go/internal/reducer/...`).
-- `golden-corpus-gate-neo4j` (B-7 on Neo4j) -- end-to-end replay proving collector fact
-  emission, graph write, and query/MCP response shape agree; see
-  `golden-corpus-rigor` for cassette/snapshot mechanics.
+- **Materialized-edge coverage** -- materialized-edge family exhaustiveness
+  across `go/internal/reducer/...` and `go/internal/storage/cypher/...`.
+- **Layer 3: Determinism Matrix** -- idempotent graph-write, retry, and
+  replay-order verification in `eshu` core; a non-idempotent write that only
+  shows up on retry fails this, not a one-shot test.
+- **Layer 4: Fault-Injection Suite** -- lease-expiry, transient failure,
+  recovery, and reducer contract-layer verification in `eshu` core
+  (`go/internal/reducer/...`).
+- **Layer 5: End-to-End Integration Suite** (Neo4j) -- Go-native cross-repo
+  replay proving collector fact emission, graph write, and query/MCP response
+  shape agree against the Expected Snapshot and named Scenarios; see
+  `e2e-integration-rigor` for fixture-pack and snapshot mechanics.
 
 Do not guess a gate's script name -- look up its `local.command` (and
 `test_command`) by `id` in `specs/ci-gates.v1.yaml` before running it:
 
 ```bash
 (cd go && go test ./internal/reducer/... ./internal/projector/... ./internal/query/... -count=1)
-rg -n -A 8 'id: ifa-(materialized-edge-coverage|determinism|contract-layer)' specs/ci-gates.v1.yaml
+rg -n -A 8 'determinism|fault|materialized-edge|e2e-integration' specs/ci-gates.v1.yaml
 ```
 
 ## Direct Graph Truth Checks
@@ -141,7 +143,7 @@ Do not infer truth from logs, confidence scores, or reducer completion alone.
 
 - **When tests pass, but direct graph inspection or query output disagrees:** trace the record from extraction through correlation, admission, materialization, and projection; fix the owning stage rather than patching API output, then recover with a fresh compose run.
 - **When a stale container or reducer run hides a regression:** rebuild and restart compose from a clean state after the final logic patch before accepting graph or API output as proof.
-- **When `ifa-determinism` fails on retry while one-shot tests pass:** inspect the graph write for non-idempotent edge/node mutation or order-dependent state, fix the projection write, and rerun the gate's `local.command` from `specs/ci-gates.v1.yaml`.
+- **When the Determinism Matrix fails on retry while one-shot tests pass:** inspect the graph write for non-idempotent edge/node mutation or order-dependent state, fix the projection write, and rerun the gate's `local.command` from `specs/ci-gates.v1.yaml`.
 
 ## Done Criteria
 

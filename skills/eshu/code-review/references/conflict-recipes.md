@@ -19,8 +19,8 @@ or a server-side merge (whether GitHub honors the attribute is unverified).
 Then keep both entries under `## Unreleased`, the PR's block below main's newest
 block. The file is outside the Markdown cap, which walks `go/` and `docs/` only.
 
-The two SDK changelogs, `sdk/go/collector/CHANGELOG.md` and
-`sdk/go/factschema/CHANGELOG.md`, are not union-merged and still conflict. They
+In `eshu-hq/eshu-sdk`, the two SDK changelogs, `collector/CHANGELOG.md` and
+`factschema/CHANGELOG.md`, are not union-merged and still conflict. They
 are versioned release documents that repeat headings per version, and the
 release skill reads them. Resolve a conflict there by hand: keep both entries
 and check each against its version section.
@@ -47,16 +47,16 @@ is P3 ([merge-bar](merge-bar.md#prose-form)).
 
 ## Collector content pin
 
-`go/internal/collector/repo/git/epoch/ledger.tsv` is generated and never
+In standalone git-collector repositories (e.g. `eshu-collector-git`), the
+generated content-version epoch ledger (`epoch/ledger.tsv`) is never
 hand-merged. Two PRs that both move collector output conflict on its
 `epoch` line; two that touch the same fixture file conflict on that bucket
-line. The shortcut is `bash scripts/dev/regen-conflicts.sh`, which
-does the take-main's-copy plus re-pin below and stages the result. By hand,
-take main's copy, then re-pin:
+line. When `scripts/dev/regen-conflicts.sh` is present, it runs the
+take-main's-copy plus re-pin steps below and stages the result. By hand,
+take main's copy, then re-pin inside that collector repository:
 
-1. `git checkout origin/main -- go/internal/collector/repo/git/epoch/ledger.tsv`
-2. From `go/`, run
-   `go test ./internal/collector/repo/git -run TestGenerationContentVersionPinsCollectorOutput -update-content-version-pin`.
+1. `git checkout origin/main -- <collector-epoch-ledger-path>`
+2. Run the repository's content-version pin test with `-update-content-version-pin`.
    It advances the epoch past main's when the PR's output moved on unchanged
    input, and keeps main's epoch for a fixture-only change. Add
    `-advance-content-epoch` only when the PR's own description says it edits a

@@ -1,7 +1,7 @@
 # Gate Contention Diagnosis
 
 Before labeling an intermittent failure a flake, check host load, concurrent
-`make pre-pr`/`make pre-pr-full`/golden-corpus live-gate processes, Docker
+`make pre-pr`/`make pre-pr-full` or End-to-End Integration Suite live-gate processes, Docker
 pressure, and free build-cache disk space. Live gates use fixed ports and
 compete for CPU and Docker I/O even with separate ports. The live-gate mutex
 covers only its script and clone; it does not coordinate other Docker-heavy

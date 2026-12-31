@@ -45,11 +45,12 @@ The X2 verifier fails when any of the following holds:
 2. **Code under-documents:** `instruments.go` registers an `eshu_dp_*` metric
    absent from X1.
 3. **Uninstrumented new stage file:** a new `*.go` file added since the base ref
-   under `go/internal/collector/`, `go/internal/reducer/`,
-   `go/internal/projector/`, `go/internal/correlation/`,
-   `go/internal/content/shape/`, or `go/cmd/collector-*/` lacks an X1 row naming
-   an `eshu_dp_*` metric or a `No-Observability-Change: <existing signals>`
-   positive assertion (blank or `TODO` fails).
+   under `go/internal/reducer/`, `go/internal/projector/`,
+   `go/internal/correlation/`, or `go/internal/content/shape/` lacks an X1 row
+   naming an `eshu_dp_*` metric or a `No-Observability-Change: <existing signals>`
+   positive assertion (blank or `TODO` fails). Standalone `eshu-collector-*`
+   repos enforce telemetry coverage via `eshu-sdk/otel` and
+   `docs/reference/telemetry.md`.
 4. **Stale X1 row:** an X1 stage row's file or glob no longer matches any file
    on disk (checked unconditionally against the whole tree).
 5. **Registered-but-unemitted instrument:** a synchronous field on `Instruments`

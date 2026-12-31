@@ -13,9 +13,9 @@ eshu-code-review	code-review
 eshu-contract-rigor	contract-rigor
 eshu-correlation-truth	correlation-truth
 eshu-diagnostic-rigor	diagnostic-rigor
+eshu-e2e-integration-rigor	e2e-integration-rigor
 eshu-executor-preflight	executor-preflight
 eshu-folder-doc-keeper	folder-doc-keeper
-eshu-golden-corpus-rigor	golden-corpus-rigor
 eshu-issue-driver	issue-driver
 eshu-mcp-call-rigor	mcp-call-rigor
 eshu-performance-rigor	performance-rigor

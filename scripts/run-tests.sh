@@ -69,6 +69,7 @@ suites=(
 	scripts/tests/test-watch-pr.sh
 	scripts/tests/test-cross-review.sh
 	scripts/tests/test-setup-local-codegraph.sh
+	scripts/tests/test-polyrepo-hygiene.sh
 	hooks/tests/test-doc-staleness-hook.sh
 	hooks/tests/test-goal-refresh-nudge-cases.sh
 	hooks/tests/test-goal-continue-hook.sh
@@ -86,6 +87,7 @@ suites=(
 	hooks/tests/test-issue-shape-guard.sh
 	hooks/tests/test-proof-gate.sh
 	hooks/tests/test-proof-gate-perf-evidence.sh
+	hooks/tests/test-public-hygiene.sh
 	hooks/tests/test-muse-wrappers.sh
 	hooks/tests/test-pr-watch-hooks.sh
 	hooks/tests/test-skill-nudge-docs.sh

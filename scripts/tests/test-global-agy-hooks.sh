@@ -185,7 +185,7 @@ cmds = (
     [h["command"] for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"]]
     + [h["command"] for h in doc["SessionStart"] + doc["PreInvocation"] + doc["Stop"]]
 )
-assert len(cmds) == 18, cmds
+assert len(cmds) == 19, cmds
 for c in cmds:
     assert "h=%s/.agy/hooks/" % sys.argv[2] in c and "KIT_GLOBAL_HOOK=1 exec" in c, c
 assert [h["timeout"] for h in doc["Stop"]] == [30] and [h["timeout"] for h in doc["PreInvocation"]] == [10, 10, 10] and [h["timeout"] for h in doc["SessionStart"]] == [10] and all(h["timeout"] == 10 for g in doc["PreToolUse"] + doc["PostToolUse"] for h in g["hooks"])

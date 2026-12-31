@@ -273,8 +273,9 @@ nudge_ids_for() { # /repo-relative-path -> sets IDS and NOTE
 	*/storage/cypher/* | *cypher* | */storage/neo4j/*) IDS="cypher-query-rigor" ;;
 	*/internal/reducer/* | */internal/projector/*) IDS="eshu-correlation-truth eshu-diagnostic-rigor" ;;
 	*/storage/postgres/* | *.sql) IDS="eshu-postgres-rigor" ;;
-	*/factschema/* | *fact-kind-registry* | *fixturepack*) IDS="eshu-contract-rigor" ;;
-	*/testdata/cassettes/* | */testdata/golden/* | *golden-corpus*) IDS="eshu-golden-corpus-rigor" ;;
+	*/factschema/* | *fact-kind-registry*) IDS="eshu-contract-rigor" ;;
+	*fixturepack*) IDS="eshu-contract-rigor eshu-e2e-integration-rigor" ;;
+	*/testdata/cassettes/* | */testdata/fixtures/* | */testdata/snapshots/* | */e2e/* | *e2e-integration*) IDS="eshu-e2e-integration-rigor" ;;
 	*/internal/mcp/* | */internal/query/*)
 		IDS="eshu-mcp-call-rigor"
 		NOTE="for tool contracts"

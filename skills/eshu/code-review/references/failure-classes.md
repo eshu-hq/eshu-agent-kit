@@ -5,7 +5,7 @@ where the proof lives:
 
 - false-green tests;
 - unexercised production subjects hidden behind helper tests;
-- golden-corpus or B-12 snapshot drift;
+- Expected Snapshot or End-to-End Integration Suite Scenario drift;
 - stale generated artifacts or stale discovery registries;
 - workflow or local-gate parity gaps;
 - NornicDB planner fallback or version-skewed optimizer assumptions;

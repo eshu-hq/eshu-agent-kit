@@ -10,7 +10,7 @@ performance. Check:
 - missing tests or tests that do not exercise the production subject;
 - raw evidence -> fact -> queue -> reducer/projector -> graph/content ->
   API/MCP agreement;
-- fixture intent, cassettes, B-12 golden snapshot, and replay coverage;
+- fixture intent, fixture packs, Expected Snapshot, named Scenarios, and End-to-End Integration Suite coverage;
 - tenant/repo scope boundaries, stale generations, unknown/ambiguous ownership,
   cycles, duplicates, empty state, invalid input, no-provider-key behavior, and
   deterministic evidence preservation;

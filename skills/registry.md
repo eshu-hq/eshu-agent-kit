@@ -30,7 +30,7 @@ Candidate-core annotations (recorded, not executed): `publish` (Wording, `wordin
 | eshu-postgres-rigor | postgres-rigor | eshu | moved |
 | cypher-query-rigor | cypher-query-rigor | eshu | moved |
 | eshu-correlation-truth | correlation-truth | eshu | moved |
-| eshu-golden-corpus-rigor | golden-corpus-rigor | eshu | moved |
+| eshu-e2e-integration-rigor | e2e-integration-rigor | eshu | moved |
 | eshu-mcp-call-rigor | mcp-call-rigor | eshu | moved |
 | eshu-security-scan-gates | security-scan-gates | eshu | moved |
 | eshu-folder-doc-keeper | folder-doc-keeper | eshu | moved |

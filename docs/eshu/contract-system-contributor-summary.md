@@ -6,22 +6,22 @@ Short guide to [Contract System v1](design/contract-system-v1.md) for collector 
 
 > Every repository imports the contracts. No repository imports another repository.
 
-Collectors and reducers meet only in `sdk/go/factschema` and `sdk/go/collector` — never duplicated payload-key string constants.
+Collectors and reducers meet only in `eshu-sdk/factschema` and `eshu-sdk/collector` (in `eshu-hq/eshu-sdk`) — never duplicated payload-key string constants.
 
 A fact has two versioned layers:
 1. **Envelope** (frozen): `fact_kind`, `schema_version`, `stable_fact_key`, `scope_id`, `generation_id`, `collector_kind`, `source_confidence`, `observed_at`, `is_tombstone`, `source_ref`, `payload`. Major mismatches fail admission.
-2. **Payload:** typed Go struct under `sdk/go/factschema/<family>/v1` + checked-in JSON Schema. Missing required fields dead-letter as `input_invalid`, never silent empty strings.
+2. **Payload:** typed Go struct under `eshu-sdk/factschema/<family>/v1` + checked-in JSON Schema + lockstep `eshu-sdk/factschema/fixturepack`. Missing required fields dead-letter as `input_invalid`, never silent empty strings.
 
 ## Collector & reducer rules
 
 **Collectors:**
-- Emit typed structs from `sdk/go/factschema` (never hand-built `map[string]any` for typed kinds).
+- Emit typed structs from `eshu-sdk/factschema` (never hand-built `map[string]any` for typed kinds).
 - Declare all kinds, versions, and confidences in the manifest; run `conformance.Run` / `eshu component conform` in CI (fails closed on undeclared kinds, unsupported versions, schema-invalid payloads).
 - Optional field addition = contracts minor bump (reducer untouched). Remove/rename/retype = contracts **major bump + conversion shim** (enforced by schema-diff gate).
 
 **Reducers:**
 - Decode via `factschema.Decode<Kind>(env)` to receive the **latest** struct; never index `env.Payload[...]` directly for typed kinds.
-- Version shims live in `sdk/go/factschema`, not handlers.
+- Version shims live in `eshu-sdk/factschema`, not handlers.
 - Any field a handler requires must be required in the schema (enforced by the payload-usage manifest gate).
 
 ## Platform guarantees

@@ -105,7 +105,7 @@ Read [scaled-runs.md](references/scaled-runs.md) before launching these runs.
    only the measured level of improvement and name the next measured bottleneck.
    Done when the before/after table and markers match the exact tested commit.
 2. **Run focused and performance-evidence gates.** Run focused reproduction and
-   required integration/golden checks, and put the performance and
+   required End-to-End Integration Suite checks, and put the performance and
    observability markers in the PR body (CI verifies them with
    `scripts/verify-performance-evidence.sh --pr-body`; never commit ephemeral
    evidence files into git):
@@ -127,5 +127,5 @@ Read [scaled-runs.md](references/scaled-runs.md) before launching these runs.
    CI/review truth and apply the declared retention mode at closeout. Done when
    live CI is green and retained resources match the run manifest.
 
-Add storage, Cypher, Go, concurrency, correlation, or golden-corpus skills when
+Add storage, Cypher, Go, concurrency, correlation, or e2e-integration-rigor skills when
 the touched contract needs them; their correctness requirements still apply.

@@ -16,7 +16,6 @@ HOT_PREFIXES = (
     "go/internal/storage/cypher/",
     "go/internal/storage/neo4j/",
     "go/internal/storage/postgres/",
-    "go/internal/collector/",
     "go/internal/graph/",
     "go/internal/projector/",
     "go/internal/reducer/",
@@ -32,7 +31,7 @@ RE_DOCKER_COMPOSE = re.compile(r"^docker-compose[^/]*\.ya?ml$")
 RE_HELM_CONFIG = re.compile(r"^deploy/helm/eshu/.*\.ya?ml$")
 LIVE_GATE_COORD_FILES = frozenset({
     "scripts/lib/live-gate-lock.sh",
-    "scripts/lib/golden-corpus-keep-marker.sh",
+    "scripts/lib/e2e-integration-keep-marker.sh",
 })
 
 RE_HOT_CONTENT = (

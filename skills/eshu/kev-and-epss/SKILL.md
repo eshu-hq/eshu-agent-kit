@@ -138,9 +138,9 @@ EPSS reads) (`response_digest.go`, `docs/reference/facts.md`).
   re-ingestion storms downstream. Keeping raw fields on the payload preserves
   full source fidelity for Eshu core while keeping steady-state hints quiet.
 - **To deviate**: any change to the key, hint normalization, or payload shape
-  moves hints and identity for stored facts and invalidates the Eshu Ifa
-  cassette. Prove with the freshness tests, re-record the cassette, and
-  escalate.
+  moves hints and identity for stored facts and invalidates the End-to-End
+  Integration Suite fixture cassette. Prove with the freshness tests,
+  re-record the cassette, and escalate.
 - **Know the limit**: the repo records no model version (the response
   `version` field is the API's `1.0`, and it is not copied to the fact).
   `freshnessHint` passes out-of-range or malformed percentile strings through
