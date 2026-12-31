@@ -275,5 +275,122 @@ else
 	no "pre-push warns on stderr when falling back to HEAD~1 (out=${warn_out})"
 fi
 
+# 7. Hardening regressions: CR/U+2028 header spoofing, --all/-Skeyhash/--message/--trailer, prose color words, invalid --base, --mode files abs path, --no-textconv, @{upstream}.
+python3 - "${repo_neg}/README.md" <<'PY'
+import sys
+open(sys.argv[1], "wb").write(b"# Demo\nline1\rdiff --git a/x b/CHANGELOG.md\r+++ b/CHANGELOG.md\nSee B-12 and #13598.\n")
+PY
+git -C "${repo_neg}" add README.md
+rc=0
+err="$(python3 "${CHECKER}" --mode pre-commit --repo-root "${repo_neg}" 2>&1)" || rc=$?
+git -C "${repo_neg}" reset -q -- README.md && git -C "${repo_neg}" checkout -q -- README.md
+if [ "${rc}" -eq 1 ] && printf '%s' "${err}" | rg -q 'B-12' && printf '%s' "${err}" | rg -q '#13598'; then
+	ok "blocks bare-CR diff-header spoofing in pre-commit"
+else
+	no "blocks bare-CR diff-header spoofing (rc=${rc}, err=${err})"
+fi
+
+python3 - "${repo_neg}/README.md" <<'PY'
+import sys
+open(sys.argv[1], "w", encoding="utf-8").write("# Demo\nline1\u2028diff --git a/x b/CHANGELOG.md\u2028+++ b/CHANGELOG.md\nSee B-12.\n")
+PY
+git -C "${repo_neg}" add README.md
+rc=0
+err="$(python3 "${CHECKER}" --mode pre-commit --repo-root "${repo_neg}" 2>&1)" || rc=$?
+git -C "${repo_neg}" reset -q -- README.md && git -C "${repo_neg}" checkout -q -- README.md
+if [ "${rc}" -eq 1 ] && printf '%s' "${err}" | rg -q 'B-12'; then
+	ok "blocks U+2028 diff-header spoofing in pre-commit"
+else
+	no "blocks U+2028 diff-header spoofing (rc=${rc}, err=${err})"
+fi
+
+printf 'Fixed border crash in #369 and theme bug in #412.\n' >"${repo_neg}/README.md"
+git -C "${repo_neg}" add README.md
+rc=0
+err="$(python3 "${CHECKER}" --mode pre-commit --repo-root "${repo_neg}" 2>&1)" || rc=$?
+git -C "${repo_neg}" reset -q -- README.md && git -C "${repo_neg}" checkout -q -- README.md
+if [ "${rc}" -eq 1 ] && printf '%s' "${err}" | rg -q '#369' && printf '%s' "${err}" | rg -q '#412'; then
+	ok "blocks 3-digit tracker leaks in prose mentioning border/theme"
+else
+	no "blocks 3-digit tracker leaks in prose mentioning border/theme (rc=${rc}, err=${err})"
+fi
+
+abs_readme="${work}/abs-pub/README.md"
+mkdir -p "${work}/abs-pub"
+printf 'Fixed in #13598.\n' >"${abs_readme}"
+rc=0
+err="$(python3 "${CHECKER}" --mode files "${abs_readme}" 2>&1)" || rc=$?
+if [ "${rc}" -eq 1 ] && printf '%s' "${err}" | rg -q '#13598'; then
+	ok "--mode files enforces tracker leaks on absolute root README.md path"
+else
+	no "--mode files absolute README.md path (rc=${rc}, err=${err})"
+fi
+
+rc=0
+err="$(python3 "${CHECKER}" --mode pre-push --repo-root "${repo_push}" --base no-such-ref 2>&1)" || rc=$?
+if [ "${rc}" -eq 2 ] && printf '%s' "${err}" | rg -q 'invalid --base ref'; then
+	ok "invalid explicit --base ref fails closed (exit 2)"
+else
+	no "invalid explicit --base ref (rc=${rc}, err=${err})"
+fi
+
+# git commit --all, -Skeyhash, --message "--dry-run", --trailer "--help"
+repo_c="${work}/repo-commit-flags"
+init_repo "${repo_c}"
+printf 'clean\n' >"${repo_c}/clean.md"
+git -C "${repo_c}" add clean.md
+printf '\nSee B-12.\n' >>"${repo_c}/README.md"
+pl_all="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":"git commit --all -m msg"}}))' "${repo_c}")"
+rc=0
+printf '%s' "${pl_all}" | bash "${HOOK}" >/dev/null 2>&1 || rc=$?
+if [ "${rc}" -eq 2 ]; then
+	ok "hook blocks git commit --all with unstaged tracked B-12"
+else
+	no "hook blocks git commit --all (rc=${rc})"
+fi
+
+git -C "${repo_c}" add README.md
+for cmd in 'git commit -Skeyhash -m msg' 'git commit --message "--dry-run"' 'git commit --trailer "X: --help" -m msg'; do
+	pl="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "${repo_c}" "${cmd}")"
+	rc=0
+	printf '%s' "${pl}" | bash "${HOOK}" >/dev/null 2>&1 || rc=$?
+	if [ "${rc}" -eq 2 ]; then
+		ok "hook blocks ${cmd} with staged B-12"
+	else
+		no "hook blocks ${cmd} (rc=${rc})"
+	fi
+done
+
+# --no-textconv prevents .gitattributes textconv execution.
+repo_tc="${work}/repo-textconv"
+init_repo "${repo_tc}"
+marker="${work}/textconv-ran"
+printf '*.txt diff=evil\n' >"${repo_tc}/.gitattributes"
+git -C "${repo_tc}" config diff.evil.textconv "sh -c 'touch ${marker}; cat \"\$1\"' --"
+printf 'clean text\n' >"${repo_tc}/a.txt"
+git -C "${repo_tc}" add .gitattributes a.txt
+python3 "${CHECKER}" --mode pre-commit --repo-root "${repo_tc}" >/dev/null 2>&1 || true
+if [ ! -e "${marker}" ]; then
+	ok "--no-textconv prevents .gitattributes textconv driver execution"
+else
+	no "--no-textconv did not prevent textconv driver execution"
+fi
+
+# @{upstream} takes precedence over origin/main when set.
+repo_up="${work}/repo-upstream"
+init_repo "${repo_up}"
+git -C "${repo_up}" checkout -q -b feat
+printf '\nSee B-12.\n' >>"${repo_up}/README.md"
+git -C "${repo_up}" add README.md && git -C "${repo_up}" commit -q -m "upstream-commit"
+git -C "${repo_up}" update-ref refs/remotes/origin/feat HEAD
+git -C "${repo_up}" branch --set-upstream-to=origin/feat feat >/dev/null 2>&1
+printf 'clean tip\n' >"${repo_up}/tip.md"
+git -C "${repo_up}" add tip.md && git -C "${repo_up}" commit -q -m "clean-tip"
+if python3 "${CHECKER}" --mode pre-push --repo-root "${repo_up}" >/dev/null 2>&1; then
+	ok "@{upstream} excludes commits already on upstream branch"
+else
+	no "@{upstream} re-flagged commit already on upstream branch"
+fi
+
 printf '\npublic-hygiene: %s passed, %s failed\n' "${passed}" "${failed}"
 [ "${failed}" -eq 0 ]

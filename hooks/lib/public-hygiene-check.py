@@ -9,6 +9,7 @@ Pure stdlib Python 3; fail-open outside eshu-hq/* repos in --mode hook unless
 KIT_PUBLIC_HYGIENE_FORCE=1.
 """
 import argparse, importlib.util, json, os, re, subprocess, sys
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 
@@ -30,7 +31,7 @@ PUBLIC_PREFIXES = ("docs/public/", "dashboards/", "observability/", ".github/wor
 PUBLIC_EXTS = {".md", ".mdx", ".json", ".yml", ".yaml"}
 RE_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 RE_COLOR_CTX = re.compile(
-    r"(?:color|fill|stroke|background|bg|border|outline|tint|hex|accent|palette|theme|style)\b[^;\n]*$",
+    r"(?:color|fill|stroke|background|bg|border|outline|tint|hex|accent|palette|theme|style)\s*['\"]?\s*[:=][^;\n]*$",
     re.IGNORECASE,
 )
 SPRINT_RE = re.compile(r"\b(?:B-\d+|C-\d+|PR-[A-Z]\d+|R-\d+|[Ii]f[a\u00e1]\s*[Pp]\d+|[Oo]d[u\u00f9]|(?<!-)rc-\d+)\b")
@@ -86,7 +87,9 @@ def scan_line(rel_path, lineno, line, check_tracker):
 
 def scan_diff_text(diff_text):
     out, cur_file, cur_exempt, cur_public, cur_line, in_header = [], "", True, False, 0, True
-    for raw in diff_text.splitlines():
+    for raw in diff_text.split("\n"):
+        if raw.endswith("\r"):
+            raw = raw[:-1]
         if raw.startswith("diff --git "):
             in_header = True
             cur_file, cur_exempt, cur_public = "", True, False
@@ -109,25 +112,44 @@ def scan_diff_text(diff_text):
 
 def scan_files(paths, base_dir=""):
     out = []
+    abs_base = os.path.abspath(base_dir) if base_dir else ""
     for raw_path in paths:
-        full = raw_path if os.path.isabs(raw_path) or not base_dir else os.path.join(base_dir, raw_path)
-        rel = _norm_rel(os.path.relpath(full, base_dir) if base_dir and os.path.exists(full) else raw_path)
-        if is_exempt(rel) or not os.path.isfile(full):
+        full = os.path.abspath(raw_path if os.path.isabs(raw_path) or not abs_base else os.path.join(abs_base, raw_path))
+        if not os.path.isfile(full):
+            continue
+        outside_base = False
+        if abs_base:
+            rel_raw = os.path.relpath(full, abs_base).replace("\\", "/")
+            outside_base = rel_raw == ".." or rel_raw.startswith("../")
+            rel = _norm_rel(raw_path if outside_base else rel_raw)
+        else:
+            rel = _norm_rel(raw_path)
+            outside_base = os.path.isabs(raw_path)
+        if is_exempt(rel):
             continue
         try:
             chunk = open(full, "rb").read()
         except OSError:
             continue
         if b"\x00" not in chunk[:8192]:
-            pub = is_public_tracker_path(rel)
-            for idx, line in enumerate(chunk.decode("utf-8", errors="replace").splitlines(), 1):
+            base = os.path.basename(full)
+            pub = is_public_tracker_path(rel) or (outside_base and base in PUBLIC_ROOT_FILES and "/internal/" not in full.replace("\\", "/"))
+            text = chunk.decode("utf-8", errors="replace")
+            for idx, line in enumerate(text.split("\n"), 1):
+                if line.endswith("\r"):
+                    line = line[:-1]
                 out.extend(scan_line(rel, idx, line, pub))
     return out
 
 def run_git(repo_dir, *args):
-    return subprocess.run(
+    res = subprocess.run(
         ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "diff.mnemonicPrefix=false", "-C", repo_dir, *args],
-        capture_output=True, text=True, errors="replace", check=False,
+        capture_output=True, text=False, check=False,
+    )
+    return SimpleNamespace(
+        returncode=res.returncode,
+        stdout=res.stdout.decode("utf-8", errors="replace"),
+        stderr=res.stderr.decode("utf-8", errors="replace"),
     )
 
 def resolve_push_base(repo_dir, base_override=""):
@@ -140,6 +162,7 @@ def resolve_push_base(repo_dir, base_override=""):
             rev = run_git(repo_dir, "rev-parse", "--verify", ref)
             if rev.returncode == 0 and rev.stdout.strip():
                 return rev.stdout.strip()
+            raise ValueError(f"invalid --base ref '{base_override}'")
     prev = run_git(repo_dir, "rev-parse", "--verify", "HEAD~1")
     if prev.returncode == 0 and prev.stdout.strip():
         sys.stderr.write("WARN public-hygiene: no upstream/origin base ref found; scanning HEAD~1..HEAD only (pass --base <ref> for full branch scan).\n")
@@ -184,6 +207,10 @@ def _parse_commit_flags(tokens, idx):
         t = tokens[idx][1]
         if t in GIT_COMMIT_SKIP:
             return None
+        if t == "--all":
+            include_all = True
+            idx += 1
+            continue
         if t in GIT_COMMIT_VAL:
             idx += 2
             continue
@@ -197,6 +224,8 @@ def _parse_commit_flags(tokens, idx):
                     return None
                 if ch == "a":
                     include_all = True
+                if ch == "S":
+                    break
                 if ch in GIT_COMMIT_SHORT_VAL:
                     if pos == len(chars) - 1:
                         idx += 1
@@ -335,8 +364,13 @@ def main(argv=None):
     if ns.mode == "hook":
         return run_hook_mode()
     if ns.mode == "files":
-        return report_findings(scan_files(ns.files), 1)
-    return report_findings(check_pre_commit(ns.repo_root, ns.files) if ns.mode == "pre-commit" else check_pre_push(ns.repo_root, ns.base), 1)
+        return report_findings(scan_files(ns.files, ns.repo_root), 1)
+    try:
+        findings = check_pre_commit(ns.repo_root, ns.files) if ns.mode == "pre-commit" else check_pre_push(ns.repo_root, ns.base)
+    except ValueError as exc:
+        sys.stderr.write(f"ERROR public-hygiene: {exc}\n")
+        return 2
+    return report_findings(findings, 1)
 
 if __name__ == "__main__":
     try:
