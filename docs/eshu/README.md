@@ -8,14 +8,14 @@ source in `eshu-hq/eshu` and are edited directly here; mirrored rows sync from
 
 | File | Eshu source | Status |
 | --- | --- | --- |
-| `agent-git-hygiene.md` | `docs/internal/agent-git-hygiene.md` (deleted upstream) | kit-owned |
-| `agent-guide.md` | `docs/internal/agent-guide.md` (deleted upstream) | kit-owned |
-| `agent-hooks-issues.md` | `docs/internal/agent-hooks-issues.md` (deleted upstream) | kit-owned |
-| `agent-orchestration.md` | `docs/internal/agent-orchestration.md` (deleted upstream) | kit-owned |
-| `agent-verification-details.md` | `docs/internal/agent-verification-details.md` (deleted upstream) | kit-owned |
+| `agent-git-hygiene.md` | none (kit-owned) | kit-owned |
+| `agent-guide.md` | none (kit-owned) | kit-owned |
+| `agent-hooks-issues.md` | none (kit-owned) | kit-owned |
+| `agent-orchestration.md` | none (kit-owned) | kit-owned |
+| `agent-verification-details.md` | none (kit-owned) | kit-owned |
 | `owner-order-tokens.md` | none (kit-authored) | kit-authored contract doc for owner push-order tokens |
-| `writing-for-agents.md` | `docs/internal/writing-for-agents.md` (deleted upstream) | kit-owned |
-| `design/reducer-target-tree.md` | `docs/internal/design/reducer-target-tree.md` (deleted upstream) | kit-owned (dirgate restack rule) |
+| `writing-for-agents.md` | none (kit-owned) | kit-owned |
+| `design/reducer-target-tree.md` | none (kit-owned) | kit-owned (dirgate restack rule) |
 | `orchestration-pr-ci-discipline.md` | `AGENTS.md` § Orchestration, PR, And CI Discipline | kit extract (skill names updated) |
 | `telemetry-discipline-precedent.md` | `docs/internal/telemetry-discipline-precedent.md` | kit-adjusted mirror (links kit `agent-guide.md`, fixed PR-body marker rule) |
 | `contract-system-contributor-summary.md` | `docs/internal/contract-system-contributor-summary.md` | kit-adjusted mirror (pruned to concise contract rules) |
