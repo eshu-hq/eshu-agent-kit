@@ -18,13 +18,22 @@ GIT_GLOBAL_VAL = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec
 GIT_PUSH_VAL = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 GIT_PUSH_SKIP = {"-n", "--dry-run", "-d", "--delete", "-h", "--help", "--version"}
 GIT_COMMIT_SKIP = {"--dry-run", "-h", "--help", "--version"}
+GIT_COMMIT_VAL = {
+    "-m", "--message", "-F", "--file", "-c", "--reedit-message", "-C", "--reuse-message",
+    "-t", "--template", "-u", "--untracked-files", "--author", "--date", "--fixup",
+    "--squash", "--pathspec-from-file", "--cleanup", "--trailer",
+}
+GIT_COMMIT_SHORT_VAL = frozenset({"m", "F", "c", "C", "t", "u"})
 EXEMPT_DIRS = {"releases", "adrs", "decisions", "testdata", "evals"}
 PUBLIC_ROOT_FILES = {"README.md", "CONTRIBUTING.md", "SECURITY.md", "SUPPORT.md"}
 PUBLIC_PREFIXES = ("docs/public/", "dashboards/", "observability/", ".github/workflows/")
 PUBLIC_EXTS = {".md", ".mdx", ".json", ".yml", ".yaml"}
 RE_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-RE_COLOR_CTX = re.compile(r"(?:color|fill|stroke|background|bg|border|tint|hex|accent|palette|theme)\s*['\"]?\s*[:=]\s*['\"]?$", re.IGNORECASE)
-SPRINT_RE = re.compile(r"\b(?:B-\d+|C-\d+|PR-[A-Z]\d+|R-\d+|[Ii]f[a\u00e1]\s*[Pp]\d+|[Oo]d[u\u00f9]|rc-\d+)\b")
+RE_COLOR_CTX = re.compile(
+    r"(?:color|fill|stroke|background|bg|border|outline|tint|hex|accent|palette|theme|style)\b[^;\n]*$",
+    re.IGNORECASE,
+)
+SPRINT_RE = re.compile(r"\b(?:B-\d+|C-\d+|PR-[A-Z]\d+|R-\d+|[Ii]f[a\u00e1]\s*[Pp]\d+|[Oo]d[u\u00f9]|(?<!-)rc-\d+)\b")
 AI_SENS_RE = re.compile(r"\b(?:Lane-[0-9]+[a-z]?|T0\s+census)\b")
 AI_INSENS_RE = re.compile(
     r"\barbiter\s+(?:delta|accept|ruling|verdict)\b|\bruling\s+a\d+\b|\bcodex\s+review\b|"
@@ -36,10 +45,13 @@ TRACKER_EXPLICIT_RE = re.compile(
     r"\beshu-hq/[A-Za-z0-9_.-]+#\d+\b|github\.com/eshu-hq/[A-Za-z0-9_.-]+/(?:issues|pull)/\d+\b|\b(?:issue|pr|epic)\s+#\d+\b",
     re.IGNORECASE,
 )
-RE_RAW_TRACKER = re.compile(r"(?<![A-Za-z0-9_&#])#(\d{3,5})(?![0-9A-Fa-f])")
+RE_RAW_TRACKER = re.compile(r"(?<![A-Za-z0-9_&#/])#(\d{3,5})(?![0-9A-Fa-f])")
 
 def _norm_rel(path):
-    return re.sub(r"^(?:\./)+", "", path.replace("\\", "/")).lstrip("/")
+    p = path.strip()
+    if len(p) >= 2 and p[0] == '"' and p[-1] == '"':
+        p = p[1:-1]
+    return re.sub(r"^(?:\./)+", "", p.replace("\\", "/")).lstrip("/")
 
 def is_exempt(path):
     rel = _norm_rel(path)
@@ -52,7 +64,7 @@ def is_exempt(path):
 def is_public_tracker_path(path):
     rel = _norm_rel(path)
     base = rel.rsplit("/", 1)[-1]
-    return base in PUBLIC_ROOT_FILES or (os.path.splitext(base)[1].lower() in PUBLIC_EXTS and any(rel.startswith(p) or ("/" + p) in rel for p in PUBLIC_PREFIXES))
+    return rel in PUBLIC_ROOT_FILES or (os.path.splitext(base)[1].lower() in PUBLIC_EXTS and any(rel.startswith(p) or ("/" + p) in rel for p in PUBLIC_PREFIXES))
 
 def scan_line(rel_path, lineno, line, check_tracker):
     out = [(rel_path, lineno, "sprint-code", m.group(0)) for m in SPRINT_RE.finditer(line)]
@@ -67,23 +79,29 @@ def scan_line(rel_path, lineno, line, check_tracker):
             if any(s <= m.start() and m.end() <= e for s, e in spans):
                 continue
             d = m.group(1)
-            if len(d) == 3 and (len(set(d)) == 1 or RE_COLOR_CTX.search(line[max(0, m.start() - 32):m.start()])):
+            if len(d) == 3 and (len(set(d)) == 1 or RE_COLOR_CTX.search(line[max(0, m.start() - 64):m.start()])):
                 continue
             out.append((rel_path, lineno, "tracker-leak", m.group(0)))
     return out
 
 def scan_diff_text(diff_text):
-    out, cur_file, cur_exempt, cur_public, cur_line = [], "", True, False, 0
+    out, cur_file, cur_exempt, cur_public, cur_line, in_header = [], "", True, False, 0, True
     for raw in diff_text.splitlines():
-        if raw.startswith("+++ "):
+        if raw.startswith("diff --git "):
+            in_header = True
+            cur_file, cur_exempt, cur_public = "", True, False
+        elif in_header and raw.startswith("+++ "):
             t = raw[4:].strip()
+            if len(t) >= 2 and t[0] == '"' and t[-1] == '"':
+                t = t[1:-1]
             cur_file = "" if t == "/dev/null" else _norm_rel(t[2:] if t.startswith("b/") else t)
             cur_exempt = not cur_file or is_exempt(cur_file)
             cur_public = (not cur_exempt) and is_public_tracker_path(cur_file)
         elif raw.startswith("@@ "):
+            in_header = False
             m = RE_HUNK.match(raw)
             cur_line = int(m.group(1)) if m else cur_line
-        elif raw.startswith("+") and not raw.startswith("+++ "):
+        elif not in_header and raw.startswith("+"):
             if not cur_exempt:
                 out.extend(scan_line(cur_file, cur_line, raw[1:], cur_public))
             cur_line += 1
@@ -107,10 +125,14 @@ def scan_files(paths, base_dir=""):
     return out
 
 def run_git(repo_dir, *args):
-    return subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", repo_dir, *args], capture_output=True, text=True, errors="replace", check=False)
+    return subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "diff.mnemonicPrefix=false", "-C", repo_dir, *args],
+        capture_output=True, text=True, errors="replace", check=False,
+    )
 
 def resolve_push_base(repo_dir, base_override=""):
-    for ref in ([base_override] if base_override else ["refs/remotes/origin/HEAD", "origin/main", "origin/master"]):
+    refs = [base_override] if base_override else ["@{upstream}", "refs/remotes/origin/HEAD", "origin/main", "origin/master"]
+    for ref in refs:
         mb = run_git(repo_dir, "merge-base", ref, "HEAD") if ref else None
         if mb and mb.returncode == 0 and mb.stdout.strip():
             return mb.stdout.strip()
@@ -119,19 +141,25 @@ def resolve_push_base(repo_dir, base_override=""):
             if rev.returncode == 0 and rev.stdout.strip():
                 return rev.stdout.strip()
     prev = run_git(repo_dir, "rev-parse", "--verify", "HEAD~1")
-    return prev.stdout.strip() if prev.returncode == 0 and prev.stdout.strip() else EMPTY_TREE
+    if prev.returncode == 0 and prev.stdout.strip():
+        sys.stderr.write("WARN public-hygiene: no upstream/origin base ref found; scanning HEAD~1..HEAD only (pass --base <ref> for full branch scan).\n")
+        return prev.stdout.strip()
+    return EMPTY_TREE
+
+def _diff_flags():
+    return ("--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 
 def check_pre_commit(repo_dir, files=None, include_all=False):
     if files:
         return scan_files(files, repo_dir)
     tgt = "HEAD" if include_all and run_git(repo_dir, "rev-parse", "--verify", "HEAD").returncode == 0 else "--cached"
-    res = run_git(repo_dir, "diff", tgt, "--unified=0", "--no-color", "--no-ext-diff")
+    res = run_git(repo_dir, "diff", tgt, *_diff_flags())
     return scan_diff_text(res.stdout) if res.returncode == 0 else []
 
 def check_pre_push(repo_dir, base_override=""):
     if run_git(repo_dir, "rev-parse", "--verify", "HEAD").returncode != 0:
         return []
-    res = run_git(repo_dir, "diff", f"{resolve_push_base(repo_dir, base_override)}..HEAD", "--unified=0", "--no-color", "--no-ext-diff")
+    res = run_git(repo_dir, "diff", f"{resolve_push_base(repo_dir, base_override)}..HEAD", *_diff_flags())
     return scan_diff_text(res.stdout) if res.returncode == 0 else []
 
 def _resolve_dir(base_dir, target):
@@ -149,6 +177,34 @@ def _load_shell_mod():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+def _parse_commit_flags(tokens, idx):
+    include_all = False
+    while idx < len(tokens) and tokens[idx][1] != "--":
+        t = tokens[idx][1]
+        if t in GIT_COMMIT_SKIP:
+            return None
+        if t in GIT_COMMIT_VAL:
+            idx += 2
+            continue
+        if t.startswith("--"):
+            idx += 1
+            continue
+        if t.startswith("-") and len(t) > 1:
+            chars = t[1:]
+            for pos, ch in enumerate(chars):
+                if ch == "h":
+                    return None
+                if ch == "a":
+                    include_all = True
+                if ch in GIT_COMMIT_SHORT_VAL:
+                    if pos == len(chars) - 1:
+                        idx += 1
+                    break
+            idx += 1
+            continue
+        idx += 1
+    return include_all
 
 def _parse_git_segment(tokens, idx, cur_dir, env_vars):
     git_dir = cur_dir
@@ -185,14 +241,8 @@ def _parse_git_segment(tokens, idx, cur_dir, env_vars):
                 idx += 1
         return [] if (len(pos) >= 2 and all(r.startswith(":") for r in pos[1:])) else [{"kind": "pre-push", "dir": git_dir, "env": env_vars, "include_all": False}]
     if sub == "commit":
-        include_all = False
-        while idx < len(tokens) and tokens[idx][1] != "--":
-            t = tokens[idx][1]
-            if t in GIT_COMMIT_SKIP:
-                return []
-            include_all |= t in ("-a", "--all") or (t.startswith("-") and not t.startswith("--") and "a" in t[1:])
-            idx += 1
-        return [{"kind": "pre-commit", "dir": git_dir, "env": env_vars, "include_all": include_all}]
+        include_all = _parse_commit_flags(tokens, idx)
+        return [] if include_all is None else [{"kind": "pre-commit", "dir": git_dir, "env": env_vars, "include_all": include_all}]
     return []
 
 def _collect_git_actions(mod, cmd, initial_dir="", inherited_env=None, depth=0):

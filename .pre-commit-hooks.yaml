@@ -1,13 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025-2026 eshu-hq
 - id: public-hygiene
-  name: Eshu public hygiene guard
-  description: Sub-second static check blocking internal sprint codes, raw tracker leaks in public docs/dashboards/workflows, and AI-session jargon
+  name: Eshu public hygiene guard (pre-commit)
+  description: Sub-second static check blocking internal sprint codes, raw tracker leaks in public docs/dashboards/workflows, and AI-session jargon on staged changes
   entry: hooks/lib/public-hygiene-check.py --mode pre-commit
   language: script
   always_run: true
   pass_filenames: false
-  stages: [pre-commit, pre-push]
+  stages: [pre-commit]
+  verbose: true
+- id: public-hygiene-push
+  name: Eshu public hygiene guard (pre-push)
+  description: Sub-second static check blocking internal sprint codes, raw tracker leaks in public docs/dashboards/workflows, and AI-session jargon on commits being pushed
+  entry: hooks/lib/public-hygiene-check.py --mode pre-push
+  language: script
+  always_run: true
+  pass_filenames: false
+  stages: [pre-push]
   verbose: true
 - id: proof-gate
   name: Eshu static proof gate
