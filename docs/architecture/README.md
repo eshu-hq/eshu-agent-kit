@@ -23,7 +23,7 @@ the version your repo pins.
   the kit. Ownership and sync rules live in [docs/eshu/README.md](../eshu/README.md).
 - **`templates/repo-overlay/`** — pin and pointer files a product repo copies
   in. Product repos own their overlay; this repo owns the shared material
-  ([AGENTS.md](../../AGENTS.md)).
+  ([AGENTS.md](https://github.com/eshu-hq/eshu-agent-kit/blob/main/AGENTS.md)).
 
 ## Boundaries
 
