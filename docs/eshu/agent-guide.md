@@ -41,7 +41,7 @@ settings, retry classification, query builders, measured adapters).
 | `go/internal/query/` | HTTP handlers, OpenAPI, query/read surfaces |
 | `go/internal/runtime/` | Admin, status, probes, retry policy, lifecycle |
 | `go/internal/status/` | Pipeline and request lifecycle reporting |
-| `go/internal/telemetry/` | OTEL tracing, metrics, structured logs |
+| `go/internal/telemetry/` | Core telemetry wiring via `eshu-sdk/otel` (`v0.2.0`), shared contracts, and domain-owned `metric.Meter` instrument sets |
 | `go/internal/truth/` | Canonical truth contracts |
 
 ## Runtime Contract
@@ -92,8 +92,15 @@ description** — never in public Markdown, `go/**/README.md`, or Go doc comment
 `docs/internal/observability/telemetry-coverage*.md` ledgers, PR descriptions,
 and commits). Record
 exact commands, measurements, and commit SHAs in the PR body (raw logs or
-`EXPLAIN` plans in CI artifacts, not git). For the X1–X4 telemetry contract and
-instrument conventions, see
+`EXPLAIN` plans in CI artifacts, not git). Every Eshu service and collector
+(`eshu` core, `eshu-api`, `eshu-workflow`, `eshu-mcp`, `eshu-extension-host`,
+`eshu-scanner-worker`, and standalone collectors) bootstraps OTEL, Prometheus,
+and JSON logging exclusively through `github.com/eshu-hq/eshu-sdk/otel`
+(`v0.2.0`) and `github.com/eshu-hq/eshu-sdk/runtimecontract/telemetrycontract`
+(`v0.8.0`) with domain-owned `metric.Meter` instrument sets (enforced by
+`depguard`, OTEL boundary tests, and `*.go`-only emission checks in
+`ci-gates telemetry-coverage`). For the X1–X4 telemetry contract and instrument
+conventions, see
 [Telemetry Discipline Precedent](telemetry-discipline-precedent.md) and load
 `telemetry-coverage-discipline`.
 

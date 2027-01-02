@@ -13,6 +13,11 @@ Use `docs/public/reference/local-testing.md` (repository-relative) as the gate s
 2. Run `go test -race` whenever a change touches goroutines, workers, channels, mutexes, atomics, shared mutable maps/slices, cancellation/deadlines, retry loops, or flaky concurrent paths.
 3. Format changed Go files with the repo formatter (`gofumpt` where configured, else `gofmt`).
 
+## `depguard` and telemetry gates
+
+- **OTEL runtime boundary:** `depguard` and OTEL boundary tests forbid direct non-test imports of `go.opentelemetry.io/otel/exporters/*` and custom `sdktrace.NewTracerProvider` or `sdkmetric.NewMeterProvider` construction outside `github.com/eshu-hq/eshu-sdk/otel` (`v0.2.0`) across `eshu` core and every satellite service or collector. Tests (`*_test.go`) may still construct in-memory `sdkmetric.ManualReader` or span-recorder providers for assertions.
+- **Go-only emission proof:** `ci-gates telemetry-coverage` (`trackedFilesForEmission`) scans `*.go` files only when verifying that registered metrics are emitted, so Markdown docs and ledgers cannot create false-positive emission coverage for dead instruments.
+
 ## Linter suppressions
 
 - Fix the underlying issue before suppressing; never disable a linter globally or add a bare `//nolint`.
