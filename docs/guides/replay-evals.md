@@ -1,6 +1,6 @@
 # Replay Evals
 
-Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and **Muse** by replaying prompts in isolated workspaces (`with-skill` vs `without-skill`), grading trajectory expectations, and blind A/B judging. Runs locally only (never in CI). Starter suites: [evals/README.md](../../evals/README.md). For description routing, see [Trigger evals](trigger-evals.md). Run `bash scripts/replay-eval.sh --help` for full subcommand usage.
+Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and **Muse** by replaying prompts in isolated workspaces (`with-skill` vs `without-skill`), grading trajectory expectations, and blind A/B judging. Runs locally only (never in CI). Starter suites: [evals/README.md](https://github.com/eshu-hq/eshu-agent-kit/blob/main/evals/README.md). For description routing, see [Trigger evals](trigger-evals.md). Run `bash scripts/replay-eval.sh --help` for full subcommand usage.
 
 ## Workflow
 
@@ -41,7 +41,7 @@ Measure whether loading a skill changes outcomes across **Claude**, **Agy**, and
 multi-condition (e.g. `A` full / `B` domain-only / `C` minimal root) doc
 ablations over `AGENTS.md`, `docs/`, `rules/`, and `skills/`, with
 cross-family blinded judging. Condition specs live in `evals/` (see
-[evals/ablate-conditions.example.json](../../evals/ablate-conditions.example.json));
+[evals/ablate-conditions.example.json](https://github.com/eshu-hq/eshu-agent-kit/blob/main/evals/ablate-conditions.example.json));
 re-running `materialize` after doc edits refreshes the orphan commits.
 
 1. `materialize --repo PATH --spec FILE --out MANIFEST` overlays each

@@ -1,7 +1,7 @@
 # Contributing
 
 Every change proves itself before merge. CI runs only the lanes a PR can affect
-(see [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the path
+(see [`.github/workflows/ci.yml`](https://github.com/eshu-hq/eshu-agent-kit/blob/main/.github/workflows/ci.yml) for the path
 filters; changes to `agents/agent-roles.py`, `agents/roles.json`, or
 `.agy/agents/**` trigger `shell`, `shell-tests`, and `docs`); `ci-complete` is
 the single required check. Tag pushes (`refs/tags/v*`) also run `release-check`,

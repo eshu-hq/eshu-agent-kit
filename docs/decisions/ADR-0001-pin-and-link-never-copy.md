@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Recorded in [AGENTS.md](../../AGENTS.md) ("Never copy kit
+Accepted. Recorded in [AGENTS.md](https://github.com/eshu-hq/eshu-agent-kit/blob/main/AGENTS.md) ("Never copy kit
 material into a product repo. Product repos pin a version and run
 `install.sh`.") and in the [skill registry](../../skills/registry.md)
 layer rule.

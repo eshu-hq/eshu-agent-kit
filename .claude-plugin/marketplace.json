@@ -9,7 +9,7 @@
     {
       "name": "eshu-agent-kit",
       "source": "./",
-      "description": "Eshu agent kit: 21 review, rigor, and workflow skills, 10 subagent roles, hook enforcement, and path-scoped rules for eshu-hq repos."
+      "description": "Eshu agent kit: 34 skills (8 portable core, 26 Eshu-specific), 11 subagent roles, hook enforcement, and path-scoped rules for eshu-hq repos."
     }
   ]
 }

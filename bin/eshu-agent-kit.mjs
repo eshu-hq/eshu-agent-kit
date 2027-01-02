@@ -59,6 +59,7 @@ function stagePackage() {
       ".opencode",
       "agents",
       "bin",
+      "docs",
       "hooks",
       "plugins",
       "rules",
@@ -68,6 +69,11 @@ function stagePackage() {
       "install.sh",
       "VERSION",
       "README.md",
+      "CHANGELOG.md",
+      "CONTRIBUTING.md",
+      "LICENSE",
+      "NOTICE",
+      "SECURITY.md",
       "package.json",
     ];
     for (const item of entries) {
