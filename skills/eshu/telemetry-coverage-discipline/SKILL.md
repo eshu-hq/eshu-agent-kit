@@ -141,7 +141,8 @@ coverage, consult "Limitations Of The X2 Gate" in
    (`scripts/docs-check.sh`) to verify `docs/reference/telemetry.md`, root
    `README.md`, `AGENTS.md`, `doc.go`, relative links, and `manifest.yaml`
    (`telemetry.metricsPrefix`), plus focused OTEL/Prometheus or `ManualReader`
-   delta tests and `depguard` lint (`GOWORK=off go test -race -count=1 ./...`).
+   delta and OTEL boundary tests (`GOWORK=off go test -race -count=1 ./...`)
+   plus `depguard` lint (`GOWORK=off golangci-lint run ./...`).
 3. **Dashboard, generator, or metric registry feeding panels (`eshu` core):**
    add template variables to `OPERATOR_DASHBOARD_METRIC_VARS` when needed, run
    the generator test mirror, regenerate, verify dashboard metrics, and confirm
@@ -153,10 +154,10 @@ coverage, consult "Limitations Of The X2 Gate" in
    bash scripts/verify-dashboard-metrics.sh
    ```
 
-4. **Go emission or OTEL bootstrap changes:** run focused production-path tests
-   and the repo lint entrypoint (`depguard` + OTEL boundary tests); done when
-   emission is verified on the owning dispatcher and zero forbidden OTEL
-   SDK/exporter imports exist outside `eshu-sdk/otel`.
+4. **Go emission or OTEL bootstrap changes:** run focused production-path and
+   OTEL boundary tests (`go test`) plus the repo lint entrypoint (`depguard`);
+   done when emission is verified on the owning dispatcher and zero forbidden
+   OTEL SDK/exporter imports exist outside `eshu-sdk/otel`.
 5. **Documentation changes:** run the repository docs build (or `docs-check`),
    `check-no-tracker-leaks.sh`, and `git diff --check`; done when all exit 0.
 

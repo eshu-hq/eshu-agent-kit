@@ -110,8 +110,9 @@ The X2 verifier fails when any of the following holds:
    cd go/tools && ESHU_TELEMETRY_COVERAGE_BASE=origin/main go run ./internal/devcmd/ci-gates telemetry-coverage --repo-root ../..
    ```
 
-   Also run the repo lint entrypoint so `depguard` and OTEL boundary tests confirm
-   no direct non-test OTEL SDK/exporter construction was introduced.
+   Also run the repo lint entrypoint (`depguard`) and Go OTEL boundary tests
+   (`go test`) to confirm no direct non-test OTEL SDK/exporter construction was
+   introduced.
 6. **Watch CI:** confirm `Static Contract Gates / Product Contract Gates`
    ("Verify telemetry coverage") and Go lint/boundary checks pass.
 7. **Update the operator dashboard (if operator-facing):** add the metric to
