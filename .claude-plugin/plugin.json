@@ -1,8 +1,8 @@
 {
   "name": "eshu-agent-kit",
   "displayName": "Eshu Agent Kit",
-  "version": "0.3.0",
-  "description": "Eshu agent kit: 22 review, rigor, and workflow skills, 10 subagent roles, hook enforcement, and path-scoped rules for eshu-hq repos.",
+  "version": "0.3.1",
+  "description": "Eshu agent kit: 34 skills (8 portable core, 26 Eshu-specific), 11 subagent roles, hook enforcement, and path-scoped rules for eshu-hq repos.",
   "author": {
     "name": "eshu-hq",
     "url": "https://github.com/eshu-hq/eshu-agent-kit"
