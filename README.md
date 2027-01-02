@@ -30,9 +30,9 @@ What this kit reads, what it installs or emits, and what it never touches:
 
 | Boundary | Exact behavior |
 | --- | --- |
-| **What it reads** | Local git metadata (`origin` URL, `HEAD`, linked worktrees, `.git/info/exclude`), `.agent-kit-version`, optional repo marker/table files (`.agents/require-worktree`, `.agents/nudge-table.sh`), harness hook JSON payloads on stdin, and installed harness model catalogs during interactive `--global` agent setup. |
+| **What it reads** | Local git metadata (`origin` URL, `HEAD`, linked worktrees, `.git/info/exclude`), `.agent-kit-version`, optional repo marker/table files (`.agents/require-worktree`, `.agents/nudge-table.sh`), harness hook JSON payloads on stdin, GitHub PR/thread metadata via `gh pr view` and `gh api graphql` when `pr-watch-guard.sh` checks a `git push`, and installed harness model catalogs during interactive `--global` agent setup. |
 | **What it installs / emits** | Symlinks or atomic copies of skills, role files, hooks, and rules into selected harness or repo directories; immutable staged copies under `~/.local/share/eshu-agent-kit/versions/<tag>/` (respecting `XDG_DATA_HOME` and `ESHU_AGENT_KIT_DATA_DIR`); `.agent-kit-version` and a managed block in `.git/info/exclude` in `--repo` mode; local goal, resume, and skill-marker files during active sessions; and content-free usage events (skill names, outcome labels, counters, timestamps, truncated session ID) in `skills-usage.jsonl` unless `ESHU_SKILLS_TELEMETRY_OFF=1`. |
-| **What it never touches** | Eshu APIs, databases, cluster credentials, prompt or file contents in telemetry, tracked `.gitignore` files, existing non-kit user files or modified copies during install/uninstall, or unrelated repos (hooks fail open outside their scope). |
+| **What it never touches** | Eshu APIs, databases, cluster credentials, prompt or file contents in telemetry, tracked `.gitignore` files, or existing non-kit user files and modified copies during install/uninstall. Eshu-scoped hooks fail open outside Eshu-family checkouts (except `pr-watch-guard.sh`, which runs on `git push` in any repo when installed). |
 
 Global hook installs (`--hooks --global`) are opt-in and never execute
 repo-supplied code (such as a repo's `.agents/nudge-table.sh`). See
@@ -46,8 +46,8 @@ portability tests a skill must pass before it can move to `skills/core/`.
 
 | Layer | Contents | Works on any repo? |
 | --- | --- | --- |
-| **Portable core** | `skills/core/` (8 skills: `architect`, `correct`, `explain`, `goal-creator`, `interrogate`, `ketchup`, `papercut`, `show-me-your-work`) plus opt-in generic guards (`worktree-edit-guard.sh` when `.agents/require-worktree` is set, and the owner-order path guard in `command-deny.sh`) | Yes. Zero coupling to Eshu product surfaces, CI gate names, or `eshu-hq` paths. |
-| **Eshu-internal harness** | `skills/eshu/` (26 skills covering code review, rigor, release, observability, vulnerability-intelligence collectors, and Eshu workflows), `agents/` (11 subagent roles), `rules/` (path-scoped Claude Code rules), `docs/eshu/` (process docs), and Eshu-scoped hooks (`skill-nudge.sh`, `guard-live-gate.sh`, `proof-gate.sh`, `public-hygiene.sh`, `issue-shape-guard.sh`, `pr-watch-guard.sh`, `owner-order-mint.sh`, `eshu-doc-staleness.sh`) | No. These cite Eshu surfaces, CI conventions, and `eshu-hq` repositories by design, and fail open outside Eshu-family checkouts. |
+| **Portable core** | `skills/core/` (8 skills: `architect`, `correct`, `explain`, `goal-creator`, `interrogate`, `ketchup`, `papercut`, `show-me-your-work`) plus opt-in generic guards (`worktree-edit-guard.sh` when `.agents/require-worktree` is set, the owner-order path guard in `command-deny.sh`, and `pr-watch-guard.sh`, which checks git author identity and unanswered P0/P1 PR threads via `gh` on `git push` in any repo) | Yes. Zero coupling to Eshu product surfaces, CI gate names, or `eshu-hq` paths. |
+| **Eshu-internal harness** | `skills/eshu/` (26 skills covering code review, rigor, release, observability, vulnerability-intelligence collectors, and Eshu workflows), `agents/` (11 subagent roles), `rules/` (path-scoped Claude Code rules), `docs/eshu/` (process docs), and Eshu-scoped hooks (`skill-nudge.sh`, `guard-live-gate.sh`, `proof-gate.sh`, `public-hygiene.sh`, `issue-shape-guard.sh`, `owner-order-mint.sh`, `eshu-doc-staleness.sh`) | No. These cite Eshu surfaces, CI conventions, and `eshu-hq` repositories by design, and fail open outside Eshu-family checkouts. |
 
 ## When it fits, and when it doesn't
 

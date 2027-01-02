@@ -178,7 +178,7 @@ kit_stage_local_checkout() {
 	tmp="$(mktemp -d "$vdir/.stage-local-XXXXXX")" || return 1
 	mkdir -p "$tmp/tree"
 	local item
-	for item in .agy .claude .claude-plugin .codex .cursor .opencode agents bin hooks plugins rules scripts skills templates install.sh VERSION README.md package.json; do
+	for item in .agy .claude .claude-plugin .codex .cursor .opencode agents bin docs hooks plugins rules scripts skills templates install.sh VERSION README.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE SECURITY.md package.json; do
 		if [ -e "$src/$item" ]; then
 			cp -Rp "$src/$item" "$tmp/tree/$item" || {
 				rm -rf "$tmp"

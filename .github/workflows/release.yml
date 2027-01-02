@@ -104,7 +104,7 @@ jobs:
           trap 'rm -rf "${stage_tmp}"' EXIT
           pkg_dir="${stage_tmp}/eshu-agent-kit-${RELEASE_TAG}"
           mkdir -p "${pkg_dir}"
-          for item in .agy .claude .claude-plugin .codex .cursor .opencode agents bin hooks plugins rules scripts skills templates install.sh VERSION README.md CHANGELOG.md LICENSE NOTICE SECURITY.md package.json; do
+          for item in .agy .claude .claude-plugin .codex .cursor .opencode agents bin docs hooks plugins rules scripts skills templates install.sh VERSION README.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE SECURITY.md package.json; do
             if [ -e "${item}" ]; then
               cp -Rp "${item}" "${pkg_dir}/${item}"
             fi
