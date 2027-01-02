@@ -53,6 +53,20 @@ regression failure already demonstrates that sensitivity.
   and external-quirk links. Delete inline comments that narrate obvious control
   flow; for constraint comments ("do not reorder", "must match X"), encode the
   constraint in a type, test, or lint before deleting the comment.
+- **Single telemetry runtime (`eshu-sdk/otel`).** Wire OpenTelemetry,
+  Prometheus, W3C propagation, and canonical JSON logging exclusively through
+  `github.com/eshu-hq/eshu-sdk/otel` (`v0.2.0`: `BootstrapService` /
+  `BootstrapCollector`) and
+  `github.com/eshu-hq/eshu-sdk/runtimecontract/telemetrycontract` (`v0.8.0`)
+  across `eshu` core, `eshu-api`, `eshu-workflow`, `eshu-mcp`,
+  `eshu-extension-host`, `eshu-scanner-worker`, and all standalone collectors.
+  Register metrics in domain-owned instrument packages/structs on
+  `metric.Meter` — never pile metrics into a monolithic `instruments.go` or
+  numbered `_02` shard files, and keep every non-test `.go` file `<= 800`
+  lines. `depguard` bans direct non-test imports of
+  `go.opentelemetry.io/otel/exporters/*`, and OTEL boundary tests (`go test`)
+  ban custom `sdktrace.NewTracerProvider` / `sdkmetric.NewMeterProvider`
+  construction outside `eshu-sdk/otel` (`telemetry-coverage-discipline`).
 
 Keep ownership boundaries intact. For workers, queues, transactions, retries,
 or shared-state changes, use `concurrency-deadlock-rigor` for the relevant proof.
@@ -147,8 +161,15 @@ red Conformance Suite, Determinism Matrix, Fault-Injection Suite, contract, perf
 fails, reproduce only that failing gate locally.
 
 - Go code changes require the repo lint entrypoint unless the user narrows
-  verification. See [verification](references/verification-and-linting.md) when
-  selecting the scope or diagnosing lint setup.
+  verification: `depguard` bans direct non-test
+  `go.opentelemetry.io/otel/exporters/*` imports outside `eshu-sdk/otel`, OTEL
+  boundary tests (`go test`) ban custom `sdktrace.NewTracerProvider` and
+  `sdkmetric.NewMeterProvider` construction outside `eshu-sdk/otel`, and in
+  `eshu` core `ci-gates telemetry-coverage` scans non-test `*.go` files only
+  via `trackedFilesForEmission` (excluding `*_test.go` and registration files)
+  so Markdown docs cannot satisfy emission coverage. See
+  [verification](references/verification-and-linting.md) when selecting the
+  scope or diagnosing lint setup.
 - Changed packages under `go/internal` or `go/cmd` need `doc.go`, `README.md`,
   and `AGENTS.md`; run `scripts/verify-package-docs.sh`. Update their contents
   when contracts or contributor guidance change, using `folder-doc-keeper`.
