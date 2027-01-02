@@ -28,7 +28,7 @@ and OTEL `depguard` / boundary checks before handoff.
 | Repo class | Operator telemetry doc | Verification gate |
 | --- | --- | --- |
 | Runtime services & collectors (`eshu-api`, `eshu-workflow`, `eshu-mcp`, `eshu-extension-host`, `eshu-scanner-worker`, and standalone collectors) | `docs/reference/telemetry.md` (linked from root `README.md`) documenting metrics, spans, log keys, `/metrics` or stdio delta surface, and env vars. | `eshu-hq/.github` reusable `docs-check` workflow (`.github/workflows/docs-check.yml` / `scripts/docs-check.sh`) enforces `README.md`, `AGENTS.md`, `docs/reference/telemetry.md`, `doc.go`, relative links, and `manifest.yaml` (`telemetry.metricsPrefix`); `depguard` / OTEL boundary tests enforce `eshu-sdk/otel` usage. |
-| `eshu` core (host & data plane) | `docs/public/reference/telemetry/` (`index.md` plus domain pages) documenting live core/host signals and linking out to satellite `docs/reference/telemetry.md` pages. | `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) checks `docs/internal/observability/telemetry-coverage*.md` against domain-owned instrument registrations under `go/internal/telemetry/`, newly added stage files, and `*.go`-only emission (`trackedFilesForEmission`); `operator-dashboard` checks `docs/dashboards/eshu-operator-overview.json`; `depguard` / OTEL boundary tests enforce `eshu-sdk/otel` usage. |
+| `eshu` core (host & data plane) | `docs/public/reference/telemetry/` (`index.md` plus domain pages) documenting live core/host signals and linking out to satellite `docs/reference/telemetry.md` pages. | `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) checks `docs/internal/observability/telemetry-coverage*.md` against domain-owned instrument registrations under `go/internal/telemetry/`, newly added stage files, and non-test `*.go`-only emission (`trackedFilesForEmission`); `operator-dashboard` checks `docs/dashboards/eshu-operator-overview.json`; `depguard` / OTEL boundary tests enforce `eshu-sdk/otel` usage. |
 
 ## `eshu-sdk/otel` bootstrap contract (mandatory everywhere)
 
@@ -76,7 +76,7 @@ logging runtime across `eshu` core, `eshu-api`, `eshu-workflow`, `eshu-mcp`,
 | Artifact | Contract |
 | --- | --- |
 | Coverage ledger (X1) | `docs/internal/observability/telemetry-coverage.md` and its linked part pages `docs/internal/observability/telemetry-coverage-*.md`: each stage names a real signal or a justified marker. |
-| Verifier (X2) | Go `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) and its Go test suite compare X1 ledgers, domain-owned instrument registrations, added stage-owner files, and `*.go`-only emission references (`trackedFilesForEmission`). |
+| Verifier (X2) | Go `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) and its Go test suite compare X1 ledgers, domain-owned instrument registrations, added stage-owner files, and non-test `*.go`-only emission references (`trackedFilesForEmission`). |
 | CI gate (X3) | `telemetry-coverage` (blocking, `specs/ci-gates.v1.yaml`), step "Verify telemetry coverage" in `.github/workflows/static-contract-gates.yml`, enforces X2. |
 | Dashboard (X4) | `docs/dashboards/eshu-operator-overview.json` and `scripts/generate-operator-dashboard.sh` expose operator-facing signals, gated by `operator-dashboard` and `scripts/verify-dashboard-metrics.sh` in the same workflow. |
 
@@ -113,10 +113,12 @@ metric or stage, read [the contributor workflow](references/new-metric.md).
 
 ## Evidence limits
 
-`ci-gates telemetry-coverage` scans `*.go` files only when checking emission
-(`trackedFilesForEmission`), so Markdown docs and coverage ledgers (`README.md`,
-`telemetry-coverage*.md`) cannot create false-positive emission coverage for
-dead instruments. A passing static verifier still does not prove emission runs
+`ci-gates telemetry-coverage` scans non-test `*.go` files only when checking
+emission (`trackedFilesForEmission`, excluding `*_test.go` and instrument
+registration files), so Markdown docs, coverage ledgers (`README.md`,
+`telemetry-coverage*.md`), and test-only references cannot create false-positive
+emission coverage for dead instruments. A passing static verifier still does not
+prove emission runs
 at runtime: it catches registered/documented metric drift, unemitted Go
 instruments, and added Go stage files without a coverage row, but misses stages
 added inside existing files, old gaps, label cardinality explosions, and
@@ -164,7 +166,7 @@ coverage, consult "Limitations Of The X2 Gate" in
 ## Failure And Recovery
 
 - **When `ci-gates telemetry-coverage` fails on an undocumented metric or new stage-owner file:** register the metric in the owning domain's instrument set on `metric.Meter` under `go/internal/telemetry/` (and shared constants in `telemetrycontract` / `go/internal/telemetry/contract/`) or add the stage row (or `No-Observability-Change: <existing eshu_dp_* signals>`) in the owning `docs/internal/observability/telemetry-coverage-*.md` part linked from `docs/internal/observability/telemetry-coverage.md`, then re-run `ci-gates telemetry-coverage` until exit 0.
-- **When `ci-gates telemetry-coverage` fails on an unemitted instrument:** `trackedFilesForEmission` scans `*.go` files only, so Markdown docs cannot mask dead fields; wire production Go emission at the owning dispatcher or delete the unused instrument and its X1/dashboard entries, then re-run until exit 0.
+- **When `ci-gates telemetry-coverage` fails on an unemitted instrument:** `trackedFilesForEmission` scans non-test `*.go` files only (excluding `*_test.go` and registration files), so Markdown docs and unit tests cannot mask dead fields; wire production Go emission at the owning dispatcher or delete the unused instrument and its X1/dashboard entries, then re-run until exit 0.
 - **When `depguard` or an OTEL boundary test fails on a direct OTEL SDK or exporter import:** remove direct non-test imports of `go.opentelemetry.io/otel/exporters/*` and custom `sdktrace.NewTracerProvider` / `sdkmetric.NewMeterProvider` calls, route bootstrap through `eshu-sdk/otel` (`BootstrapService` or `BootstrapCollector`), and re-run lint and boundary tests until exit 0.
 - **When `operator-dashboard` or `verify-dashboard-metrics.sh` fails on drift or a missing variable:** update `scripts/lib/operator-dashboard-metrics.sh` (`OPERATOR_DASHBOARD_METRIC_VARS`) and panel templates, regenerate via `scripts/generate-operator-dashboard.sh`, and confirm a second run produces zero diff.
 - **When `check-no-tracker-leaks.sh` fails on `no-observability-change:`:** remove the marker from public Markdown or Go doc comments; keep it only in PR descriptions, commit messages, or `docs/internal/observability/telemetry-coverage*.md` ledgers.

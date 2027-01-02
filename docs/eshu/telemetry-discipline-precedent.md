@@ -54,7 +54,7 @@ logging runtime across `eshu` core, `eshu-api`, `eshu-workflow`, `eshu-mcp`,
 | Stage | Artifact | Role |
 | --- | --- | --- |
 | X1 | `docs/internal/observability/telemetry-coverage.md` + `telemetry-coverage-*.md` parts | Source of truth mapping every reducer / projector / collector / parser stage to a metric, span, log key, or `No-Observability-Change:` marker. |
-| X2 | Go `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) + Go test suite | Static verifier checking X1 against domain-owned instrument registrations under `go/internal/telemetry/`, newly added stage files, dangling rows, and unemitted instruments across `*.go` files only (`trackedFilesForEmission`). |
+| X2 | Go `ci-gates telemetry-coverage` (`go/tools/internal/devcmd/ci-gates/telemetrycov/`) + Go test suite | Static verifier checking X1 against domain-owned instrument registrations under `go/internal/telemetry/`, newly added stage files, dangling rows, and unemitted instruments across non-test `*.go` files only (`trackedFilesForEmission`, excluding `*_test.go` and registration files). |
 | X3 | `"Verify telemetry coverage"` in `.github/workflows/static-contract-gates.yml` | Blocking CI gate running X2 on every PR and push to `main`. |
 | X4 | `docs/dashboards/eshu-operator-overview.json` + generator (`scripts/generate-operator-dashboard.sh`) | Operator dashboard surfacing `eshu_dp_active_generations{age_bucket="stuck"}` and `eshu_dp_generation_liveness_failures_total` as the top-row alarm. |
 
@@ -75,12 +75,13 @@ The X2 verifier fails when any of the following holds:
    `docs/reference/telemetry.md`.
 4. **Stale X1 row:** an X1 stage row's file or glob no longer matches any file
    on disk (checked unconditionally against the whole tree).
-5. **Registered-but-unemitted instrument (`*.go`-only emission scan):** a
-   synchronous field on an instrument struct is never referenced in non-registration
-   `*.go` files (`trackedFilesForEmission` scans `*.go` files only, so Markdown
-   docs such as `README.md` or `telemetry-coverage*.md` cannot create
-   false-positive emission coverage; observable instruments written via
-   `RegisterCallback` are exempt).
+5. **Registered-but-unemitted instrument (non-test `*.go`-only emission scan):** a
+   synchronous field on an instrument struct is never referenced in non-test,
+   non-registration `*.go` files (`trackedFilesForEmission` excludes `*_test.go`,
+   instrument registration files, and non-Go files such as `README.md` or
+   `telemetry-coverage*.md`, so neither docs nor tests can create false-positive
+   emission coverage; observable instruments written via `RegisterCallback` are
+   exempt).
 
 ## Contributor Runbook: How To Add A New Metric
 
@@ -127,8 +128,9 @@ The X2 verifier fails when any of the following holds:
 
 ## Limitations Of The X2 Gate
 
-`trackedFilesForEmission` excludes Markdown files so documentation references no
-longer hide unemitted metrics, but X2 remains static name/file analysis and does
+`trackedFilesForEmission` excludes Markdown and `*_test.go` files so
+documentation and test-only references no longer hide unemitted metrics, but X2
+remains static name/file analysis and does
 not replace human diff review. It does not catch:
 
 - A new pipeline stage added *inside* an existing Go file (`git diff --diff-filter=A`

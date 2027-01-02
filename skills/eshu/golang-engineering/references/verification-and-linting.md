@@ -15,8 +15,8 @@ Use `docs/public/reference/local-testing.md` (repository-relative) as the gate s
 
 ## `depguard` and telemetry gates
 
-- **OTEL runtime boundary:** `depguard` and OTEL boundary tests forbid direct non-test imports of `go.opentelemetry.io/otel/exporters/*` and custom `sdktrace.NewTracerProvider` or `sdkmetric.NewMeterProvider` construction outside `github.com/eshu-hq/eshu-sdk/otel` (`v0.2.0`) across `eshu` core and every satellite service or collector. Tests (`*_test.go`) may still construct in-memory `sdkmetric.ManualReader` or span-recorder providers for assertions.
-- **Go-only emission proof:** `ci-gates telemetry-coverage` (`trackedFilesForEmission`) scans `*.go` files only when verifying that registered metrics are emitted, so Markdown docs and ledgers cannot create false-positive emission coverage for dead instruments.
+- **OTEL runtime boundary:** `depguard` (lint) bans direct non-test imports of `go.opentelemetry.io/otel/exporters/*`, and OTEL boundary tests (`go test`) ban custom `sdktrace.NewTracerProvider` or `sdkmetric.NewMeterProvider` construction outside `github.com/eshu-hq/eshu-sdk/otel` (`v0.2.0`) across `eshu` core and every satellite service or collector. Tests (`*_test.go`) may still construct in-memory `sdkmetric.ManualReader` or span-recorder providers for assertions.
+- **Go-only emission proof:** in `eshu` core, `ci-gates telemetry-coverage` (`trackedFilesForEmission`) scans non-test `*.go` files only (excluding `*_test.go` and instrument registration files) when verifying that registered metrics are emitted, so neither Markdown docs nor unit tests can create false-positive emission coverage for dead instruments.
 
 ## Linter suppressions
 

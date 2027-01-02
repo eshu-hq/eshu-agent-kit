@@ -63,10 +63,10 @@ regression failure already demonstrates that sensitivity.
   Register metrics in domain-owned instrument packages/structs on
   `metric.Meter` — never pile metrics into a monolithic `instruments.go` or
   numbered `_02` shard files, and keep every non-test `.go` file `<= 800`
-  lines. Direct non-test imports of `go.opentelemetry.io/otel/exporters/*` and
-  custom `sdktrace.NewTracerProvider` / `sdkmetric.NewMeterProvider`
-  construction outside `eshu-sdk/otel` are banned by `depguard` and OTEL
-  boundary tests (`telemetry-coverage-discipline`).
+  lines. `depguard` bans direct non-test imports of
+  `go.opentelemetry.io/otel/exporters/*`, and OTEL boundary tests (`go test`)
+  ban custom `sdktrace.NewTracerProvider` / `sdkmetric.NewMeterProvider`
+  construction outside `eshu-sdk/otel` (`telemetry-coverage-discipline`).
 
 Keep ownership boundaries intact. For workers, queues, transactions, retries,
 or shared-state changes, use `concurrency-deadlock-rigor` for the relevant proof.
@@ -161,11 +161,14 @@ red Conformance Suite, Determinism Matrix, Fault-Injection Suite, contract, perf
 fails, reproduce only that failing gate locally.
 
 - Go code changes require the repo lint entrypoint unless the user narrows
-  verification (`depguard` enforces layer boundaries including the ban on
-  direct non-test OTEL SDK/exporter construction outside `eshu-sdk/otel`, and
-  `ci-gates telemetry-coverage` scans `*.go` files only via
-  `trackedFilesForEmission` so Markdown docs cannot satisfy emission coverage).
-  See [verification](references/verification-and-linting.md) when selecting the
+  verification: `depguard` bans direct non-test
+  `go.opentelemetry.io/otel/exporters/*` imports outside `eshu-sdk/otel`, OTEL
+  boundary tests (`go test`) ban custom `sdktrace.NewTracerProvider` and
+  `sdkmetric.NewMeterProvider` construction outside `eshu-sdk/otel`, and in
+  `eshu` core `ci-gates telemetry-coverage` scans non-test `*.go` files only
+  via `trackedFilesForEmission` (excluding `*_test.go` and registration files)
+  so Markdown docs cannot satisfy emission coverage. See
+  [verification](references/verification-and-linting.md) when selecting the
   scope or diagnosing lint setup.
 - Changed packages under `go/internal` or `go/cmd` need `doc.go`, `README.md`,
   and `AGENTS.md`; run `scripts/verify-package-docs.sh`. Update their contents
